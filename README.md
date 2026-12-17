@@ -12,9 +12,8 @@ database or hosted service.
 
 ## Status
 
-Pre-1.0 and under active development. The roadmap and the decisions behind it live
-in [`reboot/realignment.md`](reboot/realignment.md); all project decisions are recorded
-in [`docs/adr/`](docs/adr/).
+Pre-1.0 and under active development. All project decisions are recorded in
+[`docs/adr/`](docs/adr/).
 
 ## Install on Windows
 
@@ -69,7 +68,7 @@ decision-forge/
 │   └── e2e/          # Playwright E2E suite and demo harness
 ├── pkg/              # Shared Go domain, API, AI, RAG, export, and config packages
 ├── docs/             # ADR corpus, package map, export docs, and assets
-├── reboot/           # Reboot decisions, roadmap, and step results
+├── reboot/           # Reboot decisions, steps, and results
 ├── tools/            # Build, codegen, and release tooling
 └── tools.go          # Pinned Go tool dependencies
 ```
