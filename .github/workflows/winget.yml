@@ -1,0 +1,69 @@
+name: WinGet
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag to submit (for example v0.9.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winget-${{ github.event.workflow_run.head_branch || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Resolve stable release tag
+        id: release
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
+          PACKAGE_PUBLISHED: ${{ vars.WINGET_PACKAGE_PUBLISHED }}
+        run: |
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:RELEASE_TAG }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid release tag: '$tag'"
+          }
+          $skip = $false
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+            Write-Host "Skipping WinGet update for prerelease tag $tag."
+            $skip = $true
+          }
+          elseif ($env:PACKAGE_PUBLISHED -ne 'true') {
+            Write-Host "Skipping WinGet update: set repository variable WINGET_PACKAGE_PUBLISHED=true after the initial manifest is merged."
+            $skip = $true
+          }
+          "skip=$($skip.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$($tag.Substring(1))" >> $env:GITHUB_OUTPUT
+
+      - name: Submit WinGet manifest update
+        if: steps.release.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINGET_CREATE_GITHUB_TOKEN)) {
+            throw 'The WINGET_TOKEN repository secret is not configured.'
+          }
+          $url = "https://github.com/${{ github.repository }}/releases/download/v$env:VERSION/decision-forge-$env:VERSION-windows-x64-setup.exe"
+          Write-Host "Updating RomanKreisel.DecisionForge to $env:VERSION"
+          curl.exe -JLO https://aka.ms/wingetcreate/latest
+          .\wingetcreate.exe update RomanKreisel.DecisionForge `
+            --version $env:VERSION `
+            --urls $url `
+            --submit `
+            --no-open

@@ -76,19 +76,37 @@ jobs:
       - name: Install web UI dependencies
         run: npm --prefix apps/web-ui ci
 
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
       - name: Build desktop artifacts
         run: npm run build
+
+      - name: Build Windows installer
+        run: npm run build:installer
+
+      - name: Smoke-test Windows installer
+        shell: pwsh
+        run: |
+          $version = "${{ needs.verify-version.outputs.version }}"
+          & ./tools/smoke-release-installer.ps1 `
+            -InstallerPath "dist-release/decision-forge-$version-windows-x64-setup.exe" `
+            -Version $version
 
       - name: Package Windows x64 archive
         shell: pwsh
         run: |
           $version = "${{ needs.verify-version.outputs.version }}"
+          Copy-Item "dist-release\decision-forge-$version-windows-x64-setup.exe" .
           Compress-Archive -Path dfcli.exe,DecisionForge.exe,README.md,LICENSE.txt -DestinationPath "decision-forge-$version-windows-x64.zip"
 
       - uses: actions/upload-artifact@v7
         with:
           name: windows-x64
-          path: decision-forge-*-windows-x64.zip
+          path: |
+            decision-forge-*-windows-x64.zip
+            decision-forge-*-windows-x64-setup.exe
           if-no-files-found: error
 
   linux-macos:

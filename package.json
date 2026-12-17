@@ -23,6 +23,7 @@
     "build:openapi-client": "npm --prefix apps/web-ui run openapi:gen",
     "build:cli": "node tools/build-binaries.mjs",
     "build:cli:embedded": "node tools/build-binaries.mjs --skip-generate",
+    "build:installer": "node tools/build-installer.mjs",
     "lint": "npm run lint:web-ui && npm run lint:cli && npm run lint:e2e",
     "lint:web-ui": "npm --prefix apps/web-ui run lint",
     "lint:e2e": "npm --prefix apps/e2e run lint",

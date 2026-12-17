@@ -64,7 +64,39 @@ Releases are built by `.github/workflows/release.yml` from `v*` tags:
 
 1. Update `version.json` to the release version and merge the change to `main`.
 2. Create and push the matching tag, for example `git tag v0.9.1 && git push origin v0.9.1`.
-3. The workflow verifies the tag matches `version.json`, builds Windows x64, Linux x64, and macOS x64/arm64 archives with `SHA256SUMS`, and creates the GitHub Release. A suffix such as `-rc.1` marks it as a pre-release.
+3. The workflow verifies the tag matches `version.json`, builds Windows x64 (portable zip plus per-user Inno Setup installer), Linux x64, and macOS x64/arm64 archives with `SHA256SUMS`, and creates the GitHub Release. A suffix such as `-rc.1` marks it as a pre-release.
+4. The Windows installer is smoke-tested on the Windows runner before publication: silent per-user install, Start Menu shortcut, user PATH entry, `dfcli --version`, and silent uninstall. Builds are currently unsigned; Windows SmartScreen may warn on browser downloads.
+
+The Windows installer can also be built locally. Install Inno Setup 6.7 or newer
+(`winget install JRSoftware.InnoSetup`), run `npm run build`, then
+`npm run build:installer`. Artifacts go to `dist-release/`. To reproduce the
+release smoke test locally, install the built setup and run
+`pwsh -NoProfile -File tools/smoke-release-installer.ps1 -InstallerPath <setup.exe> -Version <version>`;
+the test refuses to run when DecisionForge is already installed.
+
+### WinGet
+
+WinGet updates are automated for every stable release after the initial package
+exists in `microsoft/winget-pkgs`:
+
+- Initial submission (one time): publish a stable release, then run
+  `wingetcreate new <installer-url>` and submit the resulting manifest PR for
+  `RomanKreisel.DecisionForge`. Use the installer asset
+  `decision-forge-<version>-windows-x64-setup.exe`. Review the generated
+  manifest before submitting: Inno installer type, user scope, interactive and
+  silent install modes, `UpgradeBehavior: install`, `Commands: [dfcli]`, silent
+  switches `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (`/SILENT` for
+  `silentWithProgress`), publisher `Roman Kreisel`, and MIT license. The
+  submitting account must complete Microsoft's one-time CLA process.
+- Enable automation: add a `WINGET_TOKEN` repository secret and set the
+  repository variable `WINGET_PACKAGE_PUBLISHED=true`. The token is a classic
+  GitHub PAT with the `public_repo` scope for the account that maintains the
+  package; fine-grained tokens are not supported by `wingetcreate`.
+- `.github/workflows/winget.yml` runs after a successful Release workflow and
+  opens a manifest update PR with the new version, asset URL, and SHA-256.
+  Prerelease tags are skipped. Use the workflow's manual dispatch with a tag to
+  retry a failed submission. The PR still needs WinGet validation and merge
+  before users see the update.
 
 ## Security
 

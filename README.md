@@ -16,6 +16,23 @@ Pre-1.0 and under active development. The roadmap and the decisions behind it li
 in [`reboot/realignment.md`](reboot/realignment.md); all project decisions are recorded
 in [`docs/adr/`](docs/adr/).
 
+## Install on Windows
+
+Windows 10/11 x64 builds are available from
+[GitHub Releases](https://github.com/RomanKreisel/decision-forge/releases):
+
+- `decision-forge-<version>-windows-x64-setup.exe` installs DecisionForge and
+  `dfcli` for the current user (no administrator prompt), adds a Start Menu
+  shortcut, and optionally adds `dfcli` to your `PATH`.
+- `decision-forge-<version>-windows-x64.zip` is the portable archive.
+
+```powershell
+winget install --id RomanKreisel.DecisionForge -e
+```
+
+Builds are currently unsigned, so Windows SmartScreen may warn when the
+installer is downloaded directly from a browser.
+
 ## Quick start
 
 Requirements: Go (see [`go.mod`](go.mod)), Node.js, and npm.

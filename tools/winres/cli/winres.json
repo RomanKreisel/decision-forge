@@ -28,7 +28,7 @@
           "version": "{{VERSION}}"
         },
         "description": "DecisionForge CLI",
-        "minimum-os": "win7",
+        "minimum-os": "win10",
         "execution-level": "asInvoker",
         "dpi-awareness": "per monitor v2"
       }
