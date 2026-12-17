@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/adrtemplate"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 )
 
 const (

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 )
 
 // Question bounds keep one interactive pause readable and prevent a runaway

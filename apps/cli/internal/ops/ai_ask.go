@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/apps/cli/internal/terminalmd"
-	"git.romankreisel.de/decision-forge/pkg/secrets"
+	"github.com/romankreisel/decision-forge/apps/cli/internal/terminalmd"
+	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
 
 // AIAskOptions configures `dfcli ai ask`.

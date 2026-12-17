@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/config"
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
 type stubHandler struct{}

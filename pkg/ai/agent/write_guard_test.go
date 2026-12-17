@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 func readToolMessage(id, ref string, elided bool) provider.Message {

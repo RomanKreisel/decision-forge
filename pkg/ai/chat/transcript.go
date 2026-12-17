@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // transcriptPath returns the JSONL transcript path.

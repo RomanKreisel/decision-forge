@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/openaicompat"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 const catalogFixture = `{"data":[

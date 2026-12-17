@@ -10,8 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	"git.romankreisel.de/decision-forge/pkg/adr/bodylinks"
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"gopkg.in/yaml.v3"
 )
 

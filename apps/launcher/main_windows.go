@@ -22,7 +22,7 @@ import (
 	"time"
 	"unsafe"
 
-	"git.romankreisel.de/decision-forge/pkg/webprotocol"
+	"github.com/romankreisel/decision-forge/pkg/webprotocol"
 	"golang.org/x/sys/windows"
 )
 

@@ -18,14 +18,14 @@ import (
 	"time"
 	"uuid"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/adrsummary"
-	"git.romankreisel.de/decision-forge/pkg/ai/agent"
-	"git.romankreisel.de/decision-forge/pkg/ai/prompts"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
-	"git.romankreisel.de/decision-forge/pkg/ai/tools"
-	"git.romankreisel.de/decision-forge/pkg/changes"
-	"git.romankreisel.de/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrsummary"
+	"github.com/romankreisel/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/ai/prompts"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/tools"
+	"github.com/romankreisel/decision-forge/pkg/changes"
+	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
 // Transcript and compaction constants per the plan (constants, not config).

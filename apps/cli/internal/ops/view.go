@@ -9,10 +9,10 @@ import (
 	"os"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/apps/cli/internal/terminalmd"
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/adrsummary"
-	"git.romankreisel.de/decision-forge/pkg/secrets"
+	"github.com/romankreisel/decision-forge/apps/cli/internal/terminalmd"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrsummary"
+	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
 
 // ViewOptions configures `dfcli adr view`.

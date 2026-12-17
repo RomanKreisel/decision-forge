@@ -1,0 +1,71 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web-ui/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install web UI dependencies
+        run: npm --prefix apps/web-ui ci
+
+      - name: Build CLI and embedded web UI
+        run: npm run build
+
+      - name: Build static ADR site
+        run: ./dfcli export site --out _site/adr --status all --summaries off --base-url https://romankreisel.github.io/decision-forge/adr/
+
+      - name: Assemble Pages site
+        run: |
+          cp marketing.html _site/index.html
+          mkdir -p _site/docs
+          cp -R docs/assets _site/docs/assets
+          cp LICENSE.txt _site/LICENSE.txt
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

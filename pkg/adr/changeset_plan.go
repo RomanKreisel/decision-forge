@@ -8,7 +8,7 @@ import (
 	"strings"
 	"uuid"
 
-	"git.romankreisel.de/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
 )
 
 // PlanChangeSet renders and validates a set of ADR writes without touching the

@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"math"
 
-	"git.romankreisel.de/decision-forge/pkg/adrsummary"
-	"git.romankreisel.de/decision-forge/pkg/api"
-	"git.romankreisel.de/decision-forge/pkg/rag"
-	"git.romankreisel.de/decision-forge/pkg/workspace"
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/romankreisel/decision-forge/pkg/adrsummary"
+	"github.com/romankreisel/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/rag"
+	"github.com/romankreisel/decision-forge/pkg/workspace"
 )
 
 // GetMaintenanceStatus reports the inventory of derived local state.

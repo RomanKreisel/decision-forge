@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
 func defaultStore(t *testing.T) (*Store, string) {

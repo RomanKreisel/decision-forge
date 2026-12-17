@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/adrtemplate"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 )
 
 // TargetStore reads and writes the files a chain points at. The repository and

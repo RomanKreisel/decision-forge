@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/spf13/cobra"
 )
 

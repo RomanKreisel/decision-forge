@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 	"gopkg.in/yaml.v3"
 )
 

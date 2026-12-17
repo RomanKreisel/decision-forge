@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/etag"
+	"github.com/romankreisel/decision-forge/pkg/etag"
 )
 
 // legacyEntry is the on-disk shape of the retired proposal revert journal

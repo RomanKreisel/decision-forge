@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/agent"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider/fake"
-	"git.romankreisel.de/decision-forge/pkg/ai/tools"
-	"git.romankreisel.de/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider/fake"
+	"github.com/romankreisel/decision-forge/pkg/ai/tools"
+	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
 func TestSessionIDIsStableAndRecoversFromMalformedFiles(t *testing.T) {

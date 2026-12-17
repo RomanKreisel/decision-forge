@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/adrtemplate"
+	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 )
 
 func writeADRFile(t *testing.T, dir, slug, id, title, status, date string) {

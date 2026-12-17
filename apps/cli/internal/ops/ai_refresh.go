@@ -9,10 +9,10 @@ import (
 	"strings"
 	"sync"
 
-	"git.romankreisel.de/decision-forge/pkg/adrsummary"
-	"git.romankreisel.de/decision-forge/pkg/parallel"
-	"git.romankreisel.de/decision-forge/pkg/rag"
-	"git.romankreisel.de/decision-forge/pkg/secrets"
+	"github.com/romankreisel/decision-forge/pkg/adrsummary"
+	"github.com/romankreisel/decision-forge/pkg/parallel"
+	"github.com/romankreisel/decision-forge/pkg/rag"
+	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
 
 // AIRefreshOptions configures `dfcli ai refresh`.

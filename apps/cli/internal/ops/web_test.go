@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/api"
 )
 
 // syncBuffer is a concurrency-safe writer for capturing RunWeb output while it

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"gopkg.in/yaml.v3"
 )
 

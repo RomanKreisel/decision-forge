@@ -14,9 +14,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.romankreisel.de/decision-forge/pkg/api"
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/romankreisel/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 type noopHandler struct{}

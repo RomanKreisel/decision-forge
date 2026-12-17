@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
 func TestCreateAdrToolWritesTrimmedLabels(t *testing.T) {

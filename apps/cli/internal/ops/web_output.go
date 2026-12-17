@@ -3,7 +3,7 @@ package ops
 import (
 	"fmt"
 
-	"git.romankreisel.de/decision-forge/pkg/webprotocol"
+	"github.com/romankreisel/decision-forge/pkg/webprotocol"
 )
 
 // webOutput is the split between the interactive human session and the

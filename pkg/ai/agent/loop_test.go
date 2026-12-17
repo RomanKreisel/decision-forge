@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider/fake"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider/fake"
 )
 
 // recordingObserver captures the run events a test asserts on.

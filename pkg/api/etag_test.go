@@ -3,7 +3,7 @@ package api
 import (
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 )
 
 func TestFormatETag(t *testing.T) {

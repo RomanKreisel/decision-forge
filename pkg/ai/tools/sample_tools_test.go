@@ -6,7 +6,7 @@ import (
 	"testing"
 	"uuid"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 )
 
 func seedSampleADR(t *testing.T, repo *adr.FSAdrRepository, title, date string) *adr.ADR {

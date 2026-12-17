@@ -3,7 +3,7 @@ package ops
 import (
 	"fmt"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 )
 
 // EditOptions configures RunEdit.

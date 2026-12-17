@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/openaicompat"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 // Plan selects the OpenCode base URL and catalog.

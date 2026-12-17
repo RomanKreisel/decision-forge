@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 )
 
 // install writes one pack's ADRs into dir, exactly as the CLI seeding does.

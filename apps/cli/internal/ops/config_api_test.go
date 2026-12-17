@@ -12,13 +12,13 @@ import (
 	"testing"
 	"uuid"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/adrtemplate"
-	aiopenrouter "git.romankreisel.de/decision-forge/pkg/ai/openrouter"
-	"git.romankreisel.de/decision-forge/pkg/api"
-	"git.romankreisel.de/decision-forge/pkg/changes"
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/secrets"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
+	aiopenrouter "github.com/romankreisel/decision-forge/pkg/ai/openrouter"
+	"github.com/romankreisel/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/changes"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
 
 func writeProjectConfig(t *testing.T, root, contents string) {

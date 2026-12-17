@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/parallel"
+	"github.com/romankreisel/decision-forge/pkg/parallel"
 )
 
 type fakeEmbedder struct {

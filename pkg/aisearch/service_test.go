@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
-	"git.romankreisel.de/decision-forge/pkg/ai/sessionid"
-	"git.romankreisel.de/decision-forge/pkg/rag"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/sessionid"
+	"github.com/romankreisel/decision-forge/pkg/rag"
 )
 
 type scriptedCompleter struct {

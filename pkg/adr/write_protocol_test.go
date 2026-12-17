@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 func seedADR(t *testing.T, repo *FSAdrRepository, id, title, body string) *ADR {

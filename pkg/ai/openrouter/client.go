@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/openaicompat"
+	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
 )
 
 const (

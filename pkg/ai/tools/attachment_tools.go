@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/ai/agent"
-	"git.romankreisel.de/decision-forge/pkg/changes"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/changes"
 )
 
 // aiAttachmentMaxBytes bounds one model-supplied attachment. Base64 in a tool

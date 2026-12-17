@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 )
 
 // maxExpressionRunes bounds one expression. It is generous for hand-written

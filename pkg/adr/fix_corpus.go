@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
 )
 
 // FixOptions scopes the fixer. UUIDs limits the rename step to the given

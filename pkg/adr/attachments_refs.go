@@ -1,7 +1,7 @@
 package adr
 
 import (
-	"git.romankreisel.de/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
 )
 
 // AttachmentRef is one parsed attachment destination. It is an alias for the

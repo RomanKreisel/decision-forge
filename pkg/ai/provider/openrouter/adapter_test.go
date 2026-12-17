@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/openrouter"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/openrouter"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 // Initial-request failures (authentication, rate limits, server errors) leave

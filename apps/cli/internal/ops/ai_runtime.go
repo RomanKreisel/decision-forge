@@ -4,8 +4,8 @@ import (
 	"context"
 	"os"
 
-	aiopenrouter "git.romankreisel.de/decision-forge/pkg/ai/openrouter"
-	"git.romankreisel.de/decision-forge/pkg/secrets"
+	aiopenrouter "github.com/romankreisel/decision-forge/pkg/ai/openrouter"
+	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
 
 // resolveAIForProject resolves the AI runtime for a project without going

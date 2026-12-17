@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/api"
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/api"
 )
 
 // SearchADRs runs the two-stage semantic search: cosine candidates from the

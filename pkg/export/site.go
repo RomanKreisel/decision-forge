@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/adr/bodylinks"
-	"git.romankreisel.de/decision-forge/pkg/version"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/version"
 )
 
 //go:embed assets/site.css assets/site.js assets/decision-forge.png

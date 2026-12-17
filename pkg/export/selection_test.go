@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 )
 
 func testADR(id, title, status string) *adr.ADR {

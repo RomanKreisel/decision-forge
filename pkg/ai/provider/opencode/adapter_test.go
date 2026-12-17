@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/opencode"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/opencode"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 func TestStreamChatSendsSessionAndNormalizesEvents(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/demopacks"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/demopacks"
 )
 
 // demoStagingDir is the staging directory (relative to .decision-forge/local)

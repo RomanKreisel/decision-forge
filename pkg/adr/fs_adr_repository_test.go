@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/adrtemplate"
+	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 )
 
 var _ AdrRepository = (*FSAdrRepository)(nil)

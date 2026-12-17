@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 )
 
 // cliHelpTool exposes the same help cobra prints for the dfcli command tree.

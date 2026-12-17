@@ -9,14 +9,14 @@ import (
 	"sort"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/adrsummary"
-	aiopencode "git.romankreisel.de/decision-forge/pkg/ai/opencode"
-	"git.romankreisel.de/decision-forge/pkg/ai/openrouter"
-	provideropencode "git.romankreisel.de/decision-forge/pkg/ai/provider/opencode"
-	provideropenrouter "git.romankreisel.de/decision-forge/pkg/ai/provider/openrouter"
-	"git.romankreisel.de/decision-forge/pkg/config"
-	exporter "git.romankreisel.de/decision-forge/pkg/export"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrsummary"
+	aiopencode "github.com/romankreisel/decision-forge/pkg/ai/opencode"
+	"github.com/romankreisel/decision-forge/pkg/ai/openrouter"
+	provideropencode "github.com/romankreisel/decision-forge/pkg/ai/provider/opencode"
+	provideropenrouter "github.com/romankreisel/decision-forge/pkg/ai/provider/openrouter"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	exporter "github.com/romankreisel/decision-forge/pkg/export"
 )
 
 // ExportOptions configures `dfcli export site`.

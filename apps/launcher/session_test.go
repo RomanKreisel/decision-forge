@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/webprotocol"
+	"github.com/romankreisel/decision-forge/pkg/webprotocol"
 )
 
 // protocolRecorder captures scanner callbacks in order.
