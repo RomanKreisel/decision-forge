@@ -2,6 +2,11 @@
 
 **Architecture decisions, documented where they belong — and kept usable.**
 
+[![Watch the DecisionForge demo on YouTube](https://img.youtube.com/vi/n3R9uOvf2kI/maxresdefault.jpg)](https://youtu.be/n3R9uOvf2kI)
+
+**Watch the 90-second demo** — plain Markdown records, semantic answers, a guided ADR
+interview, reviewable AI edits, print/static export, and the CLI.
+
 DecisionForge is a workspace for Architecture Decision Records (ADRs) that stay in your
 repository as plain Markdown files, versioned by Git like everything else you build.
 Around that corpus it adds the things teams actually miss: a way to find past decisions,

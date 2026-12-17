@@ -107,12 +107,13 @@ These apply to every future cut, including the next re-render:
 ## Artifact
 
 The video, captions, and poster are generated artifacts and are intentionally
-not committed. Render them with the demo harness; the published copies are:
+not committed. Render them with the demo harness into `tmp/demo-video/`:
 
-- Video: `docs/assets/decision-forge-demo.mp4`
-- Captions: `docs/assets/decision-forge-demo.srt`
-- Poster: `docs/assets/decision-forge-demo-poster.png`
-- Credits: [`docs/demo/CREDITS.md`](CREDITS.md)
+- Video: `tmp/demo-video/decision-forge-demo.mp4`
+- Published copy: [Watch the demo on YouTube](https://youtu.be/n3R9uOvf2kI)
+- Captions: `tmp/demo-video/decision-forge-demo.srt`
+- Poster: `tmp/demo-video/decision-forge-demo-poster.png`
+- Credits: [`CREDITS.md`](CREDITS.md)
 
 ## Rebuild
 
