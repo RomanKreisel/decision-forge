@@ -19,19 +19,26 @@ does not pick up this directory.
 ## Run
 
 ```bash
-node apps/e2e/demo/tts.cjs      # generate Sarah's per-line audio + timeline
-node apps/e2e/demo/record.cjs   # seed a project, record each shot
-node apps/e2e/demo/assemble.cjs # trim, mix music/voice, mux, write SRT
+node apps/e2e/demo/tts.cjs        # generate Sarah's per-line audio + timeline
+node apps/e2e/demo/record.cjs     # seed a project, record each shot
+node apps/e2e/demo/assemble.cjs   # trim, mix music/voice, mux, write SRT + poster
+node apps/e2e/demo/screenshots.cjs # refresh the committed README/marketing stills
 ```
 
 `smoke.cjs` is a slower end-to-end sanity check of the same UI flow without
 video.
 
 The generated result is `tmp/demo-video/decision-forge-demo.mp4` with the SRT
-at `tmp/demo-video/decision-forge-demo.srt`. The published copies under
-`docs/assets/` are generated artifacts and are intentionally not committed;
-copy them there after a render if you need them in the docs. The narration is
+at `tmp/demo-video/decision-forge-demo.srt` and the poster frame at
+`tmp/demo-video/decision-forge-demo-poster.png`. The video, captions, and
+poster are generated artifacts and are intentionally not committed; the
+published copy is [on YouTube](https://youtu.be/n3R9uOvf2kI). The narration is
 Kokoro-82M voice `af_sarah` (Apache 2.0), generated locally at speed 0.95.
+
+`screenshots.cjs` recreates the documentation stills in `docs/assets/` from the
+same seeded demo project and fake AI provider. It writes to `docs/assets` by
+default; pass an output directory to review the captures elsewhere first:
+`node apps/e2e/demo/screenshots.cjs tmp/screenshots-check`.
 
 ## How amendments work
 

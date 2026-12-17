@@ -89,6 +89,32 @@
 
     .optional strong { color: var(--ink); }
 
+    .video-embed {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      margin: 18px 0 10px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #000;
+    }
+
+    .video-embed iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+
+    .video-note {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+    }
+
     section { margin-top: 40px; }
 
     h2 {
@@ -294,6 +320,10 @@
 
       .read-view figure { margin-top: 0; }
 
+      .video-embed { display: none; }
+
+      .video-note { font-size: 9pt; }
+
       .cards {
         grid-template-columns: 1fr 1fr;
         gap: 5mm 8mm;
@@ -332,6 +362,14 @@
       </div>
       <p class="optional"><strong>Works without AI. Gets sharper with it.</strong> The files, search, lint, and review flow are fully local. AI adds semantic answers and editing when you enable it.</p>
     </header>
+
+    <section>
+      <h2>Watch it in 90 seconds</h2>
+      <div class="video-embed">
+        <iframe src="https://www.youtube-nocookie.com/embed/n3R9uOvf2kI" title="DecisionForge demo video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+      </div>
+      <p class="video-note"><a href="https://youtu.be/n3R9uOvf2kI">Watch the demo on YouTube</a> — plain Markdown records, semantic answers, a guided ADR interview, reviewable AI edits, export, and the CLI.</p>
+    </section>
 
     <section class="read-view">
       <figure>

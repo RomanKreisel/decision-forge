@@ -11,6 +11,7 @@ const musicFile = path.join(workDir, 'music', 'pleasant-porridge.mp3');
 const ffmpeg = path.join(process.env.LOCALAPPDATA, 'Temp', 'opencode', 'df-ffmpeg', 'node_modules', 'ffmpeg-static', 'ffmpeg.exe');
 const finalVideo = path.join(workDir, 'decision-forge-demo.mp4');
 const finalSrt = path.join(workDir, 'decision-forge-demo.srt');
+const posterFile = path.join(workDir, 'decision-forge-demo-poster.png');
 const transcriptFile = path.join(workDir, 'decision-forge-demo.txt');
 const creditsFile = path.join(workDir, 'CREDITS.md');
 
@@ -279,7 +280,14 @@ function main() {
   ].join('\n'), 'utf8');
 
   const actual = durationOf(finalVideo);
+  run([
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-ss', '2.6', '-i', finalVideo,
+    '-frames:v', '1', '-vf', 'scale=1920:1080',
+    posterFile,
+  ]);
   log(`final ${finalVideo} (${actual.toFixed(2)}s)`);
+  log(`poster ${posterFile}`);
   log(`subtitles ${finalSrt}`);
 }
 
