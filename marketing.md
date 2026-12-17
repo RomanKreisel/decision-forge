@@ -18,15 +18,15 @@
 
 <p align="center"><sub><a href="https://youtu.be/n3R9uOvf2kI">Watch the 90-second demo on YouTube</a> — plain Markdown records, semantic answers, a guided ADR interview, reviewable AI edits, export, and the CLI.</sub></p>
 
-![A decision in the read view](docs/assets/adr-read.png)
-
-<p align="center"><sub>The read view: context, alternatives, consequences, and the people who agreed. This is why decisions are worth writing down.</sub></p>
-
 ---
 
 ## ADRs are agent context
 
 Coding agents are fast, but they don't know why the system looks the way it does. A stable corpus of Architecture Decision Records (ADRs) gives them a reference to stay close to the decided architecture — and gives you a way to find where the code has drifted from it before it ships.
+
+![A decision in the read view](docs/assets/adr-read.png)
+
+<p align="center"><sub>The read view: context, alternatives, consequences, and the people who agreed. This is why decisions are worth writing down.</sub></p>
 
 ## Code tells you what. ADRs tell you why.
 
