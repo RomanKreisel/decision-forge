@@ -91,51 +91,9 @@ jobs:
           path: decision-forge-*-windows-x64.zip
           if-no-files-found: error
 
-  linux:
+  linux-macos:
     needs: verify-version
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/web-ui/package-lock.json
-
-      - name: Install root dependencies
-        run: npm ci
-
-      - name: Install web UI dependencies
-        run: npm --prefix apps/web-ui ci
-
-      - name: Build desktop artifacts
-        run: npm run build
-
-      - name: Package Linux x64 archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${{ needs.verify-version.outputs.version }}"
-          tar -czf "decision-forge-$version-linux-x64.tar.gz" dfcli README.md LICENSE.txt
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: linux-x64
-          path: decision-forge-*-linux-x64.tar.gz
-          if-no-files-found: error
-
-  macos:
-    needs: verify-version
-    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -164,23 +122,33 @@ jobs:
           npm run build:specgen
           npm run build:web-ui
 
-      - name: Build macOS CLI binaries
+      - name: Build release CLI binaries
         run: |
+          node tools/build-release.mjs --goos linux --goarch amd64 --out dist-release/dfcli-linux-amd64
           node tools/build-release.mjs --goos darwin --goarch amd64 --out dist-release/dfcli-darwin-amd64
           node tools/build-release.mjs --goos darwin --goarch arm64 --out dist-release/dfcli-darwin-arm64
 
-      - name: Package macOS archives
+      - name: Package Linux and macOS archives
         shell: bash
         run: |
           set -euo pipefail
           version="${{ needs.verify-version.outputs.version }}"
-          mkdir -p stage-x64 stage-arm64
-          cp dist-release/dfcli-darwin-amd64 stage-x64/dfcli
-          cp dist-release/dfcli-darwin-arm64 stage-arm64/dfcli
-          cp README.md LICENSE.txt stage-x64/
-          cp README.md LICENSE.txt stage-arm64/
-          tar -czf "decision-forge-$version-macos-x64.tar.gz" -C stage-x64 dfcli README.md LICENSE.txt
-          tar -czf "decision-forge-$version-macos-arm64.tar.gz" -C stage-arm64 dfcli README.md LICENSE.txt
+          mkdir -p stage-linux stage-macos-x64 stage-macos-arm64
+          cp dist-release/dfcli-linux-amd64 stage-linux/dfcli
+          cp dist-release/dfcli-darwin-amd64 stage-macos-x64/dfcli
+          cp dist-release/dfcli-darwin-arm64 stage-macos-arm64/dfcli
+          for dir in stage-linux stage-macos-x64 stage-macos-arm64; do
+            cp README.md LICENSE.txt "$dir/"
+          done
+          tar -czf "decision-forge-$version-linux-x64.tar.gz" -C stage-linux dfcli README.md LICENSE.txt
+          tar -czf "decision-forge-$version-macos-x64.tar.gz" -C stage-macos-x64 dfcli README.md LICENSE.txt
+          tar -czf "decision-forge-$version-macos-arm64.tar.gz" -C stage-macos-arm64 dfcli README.md LICENSE.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-x64
+          path: decision-forge-*-linux-x64.tar.gz
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
         with:
@@ -189,7 +157,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [verify-version, windows, linux, macos]
+    needs: [verify-version, windows, linux-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
