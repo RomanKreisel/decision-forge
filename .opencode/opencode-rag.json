@@ -1,0 +1,210 @@
+{
+  "indexing": {
+    "includeExtensions": [
+      ".ts",
+      ".tsx",
+      ".js",
+      ".jsx",
+      ".mjs",
+      ".cjs",
+      ".py",
+      ".java",
+      ".go",
+      ".md",
+      ".mdx",
+      ".c",
+      ".h",
+      ".cpp",
+      ".cc",
+      ".cxx",
+      ".hpp",
+      ".hxx",
+      ".cs",
+      ".aspx",
+      ".razor",
+      ".cshtml",
+      ".json",
+      ".html",
+      ".htm",
+      ".css",
+      ".xml",
+      ".csproj",
+      ".sln",
+      ".rs",
+      ".rb",
+      ".kt",
+      ".kts",
+      ".swift",
+      ".tex",
+      ".pdf",
+      ".docx",
+      ".doc",
+      ".xls",
+      ".xlsx",
+      ".sh",
+      ".bash",
+      ".zsh",
+      ".php",
+      ".ps1",
+      ".psm1",
+      ".psd1",
+      ".ini",
+      ".cfg",
+      ".yaml",
+      ".yml",
+      ".toml",
+      ".sql",
+      ".ssl",
+      "dockerfile",
+      "containerfile",
+      ".dockerfile",
+      ".containerfile"
+    ],
+    "excludeDirs": [
+      "node_modules",
+      ".git",
+      ".opencode",
+      "dist",
+      "build",
+      "__pycache__",
+      ".venv",
+      ".claude",
+      ".github",
+      "memory:",
+      "wasm",
+      ".commandcode",
+      ".agents",
+      "graphify-out",
+      ".vscode",
+      ".vs",
+      ".idea",
+      ".next",
+      ".nuxt",
+      ".turbo",
+      ".angular",
+      ".svelte-kit",
+      ".gradle",
+      ".dart_tool",
+      ".cache",
+      ".decision-forge/ai-settings.yml",
+      ".decision-forge/chat",
+      ".decision-forge/ui-state.yml",
+      "apps/web-ui/src/app/core/api/generated",
+      "dfcli",
+      "docs/assets/decision-forge-demo-poster.png",
+      "docs/assets/decision-forge-demo.mp4",
+      "docs/assets/decision-forge-demo.srt",
+      "pkg/adrtemplate/adr-template.md",
+      "pkg/version/version_gen.go",
+      "public",
+      "test-results",
+      "tmp",
+      "swagger-ui",
+      ".embeddings",
+      ".summaries",
+      "playwright-report",
+      "coverage"
+    ],
+    "chunkOverlap": 0,
+    "minFileSizeBytes": 0,
+    "concurrency": 8,
+    "embedBatchSize": 10,
+    "embedConcurrency": 3,
+    "ollamaMaxBatchSize": 100,
+    "excludeFiles": [
+      ".decision-forge/ai-settings.yml",
+      ".decision-forge/ui-state.yml",
+      ".DS_Store",
+      ".env",
+      ".env.*",
+      ".eslintcache",
+      ".openapi-gen.lock",
+      "*.log",
+      "*.syso",
+      "*~",
+      "cli.exe",
+      "cli.exe~",
+      "DecisionForge.exe",
+      "dfcli",
+      "dfcli.exe",
+      "docs/assets/decision-forge-demo-poster.png",
+      "docs/assets/decision-forge-demo.mp4",
+      "docs/assets/decision-forge-demo.srt",
+      "pkg/adrtemplate/adr-template.md",
+      "pkg/version/version_gen.go",
+      "Thumbs.db",
+      "marketing.pdf",
+      "*.embedding.*.json",
+      "*.summary.*.json",
+      "pkg/rag/eval/queries.json"
+    ]
+  },
+  "chunking": {
+    "nodeTypes": {},
+    "parsers": {}
+  },
+  "vectorStore": {
+    "path": "./.opencode/rag_db"
+  },
+  "retrieval": {
+    "topK": 20,
+    "minScore": 0.35,
+    "hybridSearch": {
+      "enabled": true,
+      "keywordWeight": 0.4
+    }
+  },
+  "openCode": {
+    "enabled": true,
+    "maxContextChunks": 10,
+    "readOverride": true,
+    "autoIndex": {
+      "enabled": true,
+      "debounceMs": 2000,
+      "intervalMs": 300000,
+      "watcher": "chokidar"
+    }
+  },
+  "imageDescription": {
+    "enabled": false,
+    "timeoutMs": 60000,
+    "think": false,
+    "numCtx": 2048
+  },
+  "decision": {
+    "enabled": false,
+    "timeoutMs": 120000,
+    "keepAlive": "30m",
+    "routeBeforeAsking": false
+  },
+  "shellGuard": {
+    "enabled": false,
+    "threshold": 0.5,
+    "timeoutMs": 10000,
+    "onError": "allow",
+    "cacheTtlMs": 600000
+  },
+  "description": {
+    "enabled": false,
+    "think": false,
+    "numCtx": 4096,
+    "timeoutMs": 60000,
+    "maxContentChars": 4000
+  },
+  "wikiMode": {
+    "enabled": false
+  },
+  "mcp": {
+    "enabled": false
+  },
+  "setup": {
+    "autoScaffold": true
+  },
+  "logging": {
+    "level": "info",
+    "logFilePath": "./.opencode/opencode-rag.log"
+  },
+  "embedding": {
+    "vectorDimension": 4096
+  }
+}

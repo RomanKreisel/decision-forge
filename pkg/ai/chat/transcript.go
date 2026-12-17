@@ -1,0 +1,185 @@
+package chat
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"git.romankreisel.de/decision-forge/pkg/config"
+	"git.romankreisel.de/decision-forge/pkg/fsutil"
+)
+
+// transcriptPath returns the JSONL transcript path.
+func (s *Service) transcriptPath() string {
+	return filepath.Join(s.stateDir, transcriptFile)
+}
+
+// appendTurn appends one turn to the JSONL transcript. Appends are cheap and
+// crash-safe; compaction and clear rewrite the file atomically.
+func (s *Service) appendTurn(turn Turn) error {
+	if err := os.MkdirAll(s.stateDir, 0o755); err != nil {
+		return fmt.Errorf("create chat state directory: %w", err)
+	}
+	line, err := json.Marshal(turn)
+	if err != nil {
+		return fmt.Errorf("marshal chat turn: %w", err)
+	}
+	file, err := os.OpenFile(s.transcriptPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("open chat transcript: %w", err)
+	}
+	defer file.Close()
+	if _, err := file.Write(append(line, '\n')); err != nil {
+		return fmt.Errorf("append chat turn: %w", err)
+	}
+	return nil
+}
+
+// loadTurns reads all persisted turns. A missing transcript is an empty
+// conversation.
+func (s *Service) loadTurns() ([]Turn, error) {
+	file, err := os.Open(s.transcriptPath())
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open chat transcript: %w", err)
+	}
+	defer file.Close()
+	var turns []Turn
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var turn Turn
+		if err := json.Unmarshal(line, &turn); err != nil {
+			return nil, fmt.Errorf("parse chat transcript: %w", err)
+		}
+		turns = append(turns, turn)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read chat transcript: %w", err)
+	}
+	return turns, nil
+}
+
+// History returns the persisted conversation.
+func (s *Service) History() ([]Turn, error) {
+	s.transMu.Lock()
+	defer s.transMu.Unlock()
+	return s.loadTurns()
+}
+
+// Clear deletes the persisted conversation. Applied ADR/template contents and
+// the change store stay; use Settle to keep pending changes and discard undo.
+func (s *Service) Clear() error {
+	s.transMu.Lock()
+	defer s.transMu.Unlock()
+	if err := os.Remove(s.transcriptPath()); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("clear chat transcript: %w", err)
+	}
+	if err := os.Remove(s.sessionPath()); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("clear chat session: %w", err)
+	}
+	return nil
+}
+
+// Settle keeps every pending change and discards the undo store, then clears
+// the transcript. It is refused while a run is active.
+func (s *Service) Settle() (int, error) {
+	// Hold the run guard across the settle so a new run cannot start between
+	// the active check and the store deletion. A run already in progress still
+	// refuses the clear.
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	if s.active {
+		return 0, ErrRunActive
+	}
+	pending, err := s.changes.PendingCount()
+	if err != nil {
+		return 0, err
+	}
+	if err := s.changes.SettleAll(); err != nil {
+		return 0, err
+	}
+	if err := s.Clear(); err != nil {
+		return 0, err
+	}
+	return pending, nil
+}
+
+// compactIfNeeded summarizes the oldest transcript segment with one
+// non-streaming provider call when the turn count exceeds the cap, replacing
+// the segment with a single summary turn (atomic rewrite).
+func (s *Service) compactIfNeeded(ctx context.Context, prov compactCompleter, cfg *config.Config) error {
+	s.transMu.Lock()
+	defer s.transMu.Unlock()
+	turns, err := s.loadTurns()
+	if err != nil {
+		return err
+	}
+	if len(turns) <= CompactionTriggerTurns {
+		return nil
+	}
+	cut := len(turns) - CompactionKeepTurns
+	segment := turns[:cut]
+	segmentText, err := json.Marshal(segment)
+	if err != nil {
+		return fmt.Errorf("marshal compacted segment: %w", err)
+	}
+	summaryText, usage, usageErr := prov.CompleteChat(ctx, cfg.EffectiveAIChatModel(), []provider.Message{
+		{Role: provider.RoleSystem, Content: cfg.AICompactionPrompt},
+		{Role: provider.RoleUser, Content: string(segmentText)},
+	}, true)
+	_ = usage
+	if usageErr != nil {
+		// Compaction must not block chatting: keep the full transcript this
+		// round and try again on a later turn.
+		return nil
+	}
+	summary := summaryText
+	rewritten := make([]Turn, 0, CompactionKeepTurns+1)
+	rewritten = append(rewritten, Turn{
+		Role:      "summary",
+		Content:   summary,
+		Timestamp: s.now().UTC(),
+	})
+	rewritten = append(rewritten, turns[cut:]...)
+	return s.rewriteTurns(rewritten)
+}
+
+// rewriteTurns atomically replaces the transcript file.
+func (s *Service) rewriteTurns(turns []Turn) error {
+	if err := os.MkdirAll(s.stateDir, 0o755); err != nil {
+		return fmt.Errorf("create chat state directory: %w", err)
+	}
+	var buf []byte
+	for _, turn := range turns {
+		line, err := json.Marshal(turn)
+		if err != nil {
+			return fmt.Errorf("marshal chat turn: %w", err)
+		}
+		buf = append(buf, line...)
+		buf = append(buf, '\n')
+	}
+	return fsutil.WriteFileAtomic(s.transcriptPath(), buf, 0o644)
+}
+
+// compactCompleter is the non-streaming completion surface used for
+// compaction (provider.Provider).
+type compactCompleter interface {
+	CompleteChat(ctx context.Context, model string, messages []provider.Message, jsonResponseFormat bool) (string, provider.Usage, error)
+}
+
+// configCompaction is the config surface compaction needs.
+type configCompaction interface {
+	GetChatModel() string
+	GetCompactionPrompt() string
+}

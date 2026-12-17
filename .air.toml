@@ -1,0 +1,54 @@
+# Live reload for the Go backend during development (`npm run dev:api`).
+#
+# The Angular dev server (`npm run dev:web`) serves the UI with HMR on :4200 and
+# proxies /api to the port below. Only .go changes trigger rebuilds, and the
+# Angular sources (apps/web-ui) are excluded, so editing the UI never restarts
+# the backend and defeats HMR.
+root = "."
+tmp_dir = "tmp"
+
+[build]
+cmd = "go build -o ./tmp/dfcli-dev ./apps/cli"
+entrypoint = ["./tmp/dfcli-dev"]
+args_bin = ["web", "--no-browser", "-p", "4300"]
+include_ext = ["go"]
+# air compares these entries against the OS-native relative path, so the
+# frontend needs both separators. Without the backslash variant it walks
+# apps/web-ui/node_modules on Windows.
+exclude_dir = [
+  ".angular",
+  ".git",
+  "apps/web-ui",
+  'apps\web-ui',
+  "dist",
+  "docs",
+  "node_modules",
+  "plans",
+  "reboot",
+  "reviews",
+  "tmp",
+]
+# Test-only changes do not affect the running server.
+exclude_regex = ["_test\\.go$"]
+exclude_unchanged = true
+delay = 300
+# Keep the previous server running while a build is broken so the browser UI
+# stays usable and the port stays bound.
+stop_on_error = false
+# Graceful SIGINT on POSIX; Windows always uses TASKKILL for the process tree.
+send_interrupt = true
+kill_delay = 500
+
+[build.windows]
+cmd = "go build -o ./tmp/dfcli-dev.exe ./apps/cli"
+entrypoint = ["./tmp/dfcli-dev.exe"]
+
+[misc]
+clean_on_exit = true
+startup_banner = ""
+
+[screen]
+# `npm run dev` runs air next to the Angular dev server; clearing the screen on
+# rebuild would wipe the frontend log output.
+clear_on_rebuild = false
+keep_scroll = true

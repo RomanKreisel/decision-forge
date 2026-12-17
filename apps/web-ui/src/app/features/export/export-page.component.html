@@ -1,0 +1,500 @@
+<section class="export-page" data-testid="export-page">
+  <header class="page-head">
+    <h1>{{ 'export.title' | transloco }}</h1>
+    <p class="intro">{{ 'export.intro' | transloco }}</p>
+  </header>
+
+  @if (exportService.catalogLoading() && !exportService.catalogLoaded()) {
+    <div class="loading" role="status" data-testid="export-loading">
+      <mat-progress-spinner mode="indeterminate" diameter="28" aria-hidden="true" />
+      <span>{{ 'export.loading' | transloco }}</span>
+    </div>
+  } @else if (exportService.catalogError(); as failure) {
+    <div class="error-panel" role="alert" data-testid="export-catalog-error">
+      <mat-icon aria-hidden="true">error_outline</mat-icon>
+      <div>
+        <p>{{ failureKey(failure) | transloco }}</p>
+        @if (failure.message) {
+          <p class="detail">{{ failure.message }}</p>
+        }
+        @if (failure.code) {
+          <p class="detail"><code>{{ failure.code }}</code></p>
+        }
+      </div>
+      <button mat-stroked-button type="button" (click)="exportService.loadCatalog()" data-testid="export-retry">
+        {{ 'export.retry' | transloco }}
+      </button>
+    </div>
+  } @else if (exportService.catalogLoaded() && catalog().items.length === 0) {
+    <div class="empty-panel" data-testid="export-empty">
+      <mat-icon aria-hidden="true">inventory_2</mat-icon>
+      <div>
+        <h2>{{ 'export.empty.title' | transloco }}</h2>
+        <p>{{ 'export.empty.hint' | transloco }}</p>
+      </div>
+    </div>
+  } @else {
+    <section class="publish-warning" aria-labelledby="publish-warning-title" data-testid="export-warning">
+      <div class="warning-head">
+        <mat-icon aria-hidden="true">warning</mat-icon>
+        <h2 id="publish-warning-title">{{ 'export.warning.title' | transloco }}</h2>
+      </div>
+      <p id="publish-warning-body">{{ 'export.warning.lead' | transloco }}</p>
+      
+      <p class="warning-published" data-testid="export-metadata-disclosure">{{ 'export.warning.published' | transloco }}</p>
+      <p class="warning-examples">{{ 'export.warning.examples' | transloco }}</p>
+      <p class="not-control">{{ 'export.warning.notControl' | transloco }}</p>
+      <mat-checkbox
+        [checked]="acknowledged()"
+        (change)="acknowledged.set($event.checked)"
+        aria-describedby="publish-warning-body"
+        data-testid="export-ack"
+      >
+        {{ 'export.warning.ack' | transloco }}
+      </mat-checkbox>
+      @if (!acknowledged()) {
+        <p class="ack-required" data-testid="export-ack-required">
+          {{ 'export.warning.ackRequired' | transloco }}
+        </p>
+      }
+    </section>
+
+    <section class="options" aria-labelledby="export-options-title">
+      <h2 id="export-options-title">{{ 'export.options.title' | transloco }}</h2>
+      <fieldset class="option-fieldset format-options">
+        <legend>{{ 'export.options.format' | transloco }}</legend>
+        <mat-radio-group
+          [value]="format()"
+          [disabled]="jobActive()"
+          [attr.aria-label]="'export.options.format' | transloco"
+          (change)="setFormat($event.value)"
+        >
+          <mat-radio-button value="zip" data-testid="export-format-zip">
+            <span class="option-label">{{ 'export.options.formatZip' | transloco }}</span>
+          </mat-radio-button>
+          <mat-radio-button value="print" data-testid="export-format-print">
+            <span class="option-label">{{ 'export.options.formatPrint' | transloco }}</span>
+          </mat-radio-button>
+        </mat-radio-group>
+        <p class="hint" data-testid="export-format-hint">{{ 'export.options.formatHint' | transloco }}</p>
+      </fieldset>
+      <div class="options-grid">
+        <mat-form-field appearance="outline">
+          <mat-label>{{ 'export.options.siteTitle' | transloco }}</mat-label>
+          <input
+            matInput
+            [value]="siteTitle()"
+            [placeholder]="'export.options.siteTitlePlaceholder' | transloco"
+            [disabled]="jobActive()"
+            (input)="onTitleInput($event)"
+            data-testid="export-site-title"
+          />
+        </mat-form-field>
+        <fieldset class="option-fieldset">
+          <legend>{{ 'export.options.language' | transloco }}</legend>
+          <mat-radio-group
+            [value]="language()"
+            [disabled]="jobActive()"
+            [attr.aria-label]="'export.options.language' | transloco"
+            (change)="setSiteLanguage($event.value)"
+          >
+            <mat-radio-button value="en" data-testid="export-language-en">
+              {{ 'export.options.langEn' | transloco }}
+            </mat-radio-button>
+            <mat-radio-button value="de" data-testid="export-language-de">
+              {{ 'export.options.langDe' | transloco }}
+            </mat-radio-button>
+          </mat-radio-group>
+          <p class="hint">{{ 'export.options.languageHint' | transloco }}</p>
+        </fieldset>
+      </div>
+
+      <fieldset class="option-fieldset summary-options">
+        <legend>{{ 'export.options.summaries' | transloco }}</legend>
+        <p class="hint" id="summary-mode-hint">{{ 'export.options.summariesHint' | transloco }}</p>
+        <mat-radio-group
+          [value]="summaryMode()"
+          [disabled]="jobActive()"
+          [attr.aria-label]="'export.options.summaries' | transloco"
+          aria-describedby="summary-mode-hint"
+          (change)="setSummaryMode($event.value)"
+        >
+          <mat-radio-button value="off" data-testid="export-summary-off">
+            <span class="option-label">{{ 'export.options.summaryOff' | transloco }}</span>
+            <span class="option-hint">{{ 'export.options.summaryOffHint' | transloco }}</span>
+          </mat-radio-button>
+          <mat-radio-button value="auto" data-testid="export-summary-auto">
+            <span class="option-label">{{ 'export.options.summaryAuto' | transloco }}</span>
+            <span class="option-hint">{{ 'export.options.summaryAutoHint' | transloco }}</span>
+          </mat-radio-button>
+          <mat-radio-button value="require" data-testid="export-summary-require">
+            <span class="option-label">{{ 'export.options.summaryRequire' | transloco }}</span>
+            <span class="option-hint">{{ 'export.options.summaryRequireHint' | transloco }}</span>
+          </mat-radio-button>
+        </mat-radio-group>
+        @if (catalog().aiAvailable) {
+          <p class="hint good" data-testid="export-ai-available">{{ 'export.options.aiAvailable' | transloco }}</p>
+          @if (catalog().summaryModel; as model) {
+            <p class="hint">{{ 'export.options.summaryModel' | transloco: { model } }}</p>
+          }
+        } @else {
+          <p class="hint warn" data-testid="export-ai-unavailable">{{ 'export.options.aiUnavailable' | transloco }}</p>
+        }
+      </fieldset>
+
+      @if (!isPrint()) {
+        <mat-checkbox
+          [checked]="searchEnabled()"
+          [disabled]="jobActive()"
+          (change)="searchEnabled.set($event.checked)"
+          data-testid="export-search"
+        >
+          {{ 'export.options.search' | transloco }}
+        </mat-checkbox>
+        <p class="hint">{{ 'export.options.searchHint' | transloco }}</p>
+      }
+    </section>
+
+    <section class="selection" aria-labelledby="export-selection-title">
+      <div class="selection-head">
+        <h2 id="export-selection-title">{{ 'export.selection.title' | transloco }}</h2>
+        <p class="selection-count" data-testid="export-selection-count">
+          {{ 'export.selection.count' | transloco: { selected: selectedCount(), total: catalog().items.length } }}
+        </p>
+      </div>
+
+      <fieldset class="status-seeds">
+        <legend>{{ 'export.selection.statusLegend' | transloco }}</legend>
+        <p class="hint" id="status-seed-hint">{{ 'export.selection.statusHint' | transloco }}</p>
+        <div class="status-options" aria-describedby="status-seed-hint">
+          <mat-checkbox
+            [checked]="allStatuses()"
+            [disabled]="jobActive()"
+            (change)="toggleAllStatuses($event)"
+            data-testid="export-status-all"
+          >
+            {{ 'export.selection.allStatuses' | transloco }}
+          </mat-checkbox>
+          @for (status of statusOrder; track status) {
+            <mat-checkbox
+              [checked]="statusChecked(status)"
+              [disabled]="jobActive()"
+              (change)="toggleStatus(status, $event)"
+              [attr.data-testid]="'export-status-' + status"
+            >
+              {{ ('adr.status.' + status) | transloco }}
+            </mat-checkbox>
+          }
+        </div>
+      </fieldset>
+
+      <div class="selection-actions">
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="jobActive()"
+          (click)="selectAll()"
+          data-testid="export-select-all"
+        >
+          {{ 'export.selection.selectAll' | transloco }}
+        </button>
+        <button
+          mat-button
+          type="button"
+          [disabled]="jobActive()"
+          (click)="clearSelection()"
+          data-testid="export-clear"
+        >
+          {{ 'export.selection.clear' | transloco }}
+        </button>
+        <mat-form-field appearance="outline" class="filter-field">
+          <mat-label>{{ 'export.selection.filterLabel' | transloco }}</mat-label>
+          <mat-icon matPrefix aria-hidden="true">filter_alt</mat-icon>
+          <input
+            matInput
+            [value]="filter()"
+            [placeholder]="'export.selection.filterPlaceholder' | transloco"
+            (input)="onFilterInput($event)"
+            data-testid="export-filter"
+          />
+        </mat-form-field>
+      </div>
+
+      <p class="hint">{{ 'export.selection.includeHint' | transloco }}</p>
+
+      @if (!selection().empty && referenceCount() > 0) {
+        <p class="reference-count" data-testid="export-reference-count">
+          {{ 'export.selection.referenceCount' | transloco: { count: referenceCount() } }}
+        </p>
+      }
+      @if (selection().empty) {
+        <p class="empty-selection" role="status" data-testid="export-empty-selection">
+          {{ 'export.selection.emptySelection' | transloco }}
+        </p>
+      }
+      @if (blockedExcludes().length > 0) {
+        <div class="blocked-excludes" role="status" data-testid="export-blocked-excludes">
+          @for (blocked of blockedExcludes(); track blocked.id) {
+            <p>
+              {{ 'export.selection.excludedBlocked' | transloco: { title: blocked.title, titles: blocked.referrers } }}
+            </p>
+          }
+        </div>
+      }
+      @if (localWarnings().length > 0) {
+        <ul class="local-warnings" data-testid="export-local-warnings">
+          @for (warning of localWarnings(); track $index) {
+            <li>
+              @switch (warning.code) {
+                @case ('unresolvedReference') {
+                  {{ 'export.selection.unresolvedReference' | transloco: { title: itemTitle(warning.adrId ?? ''), destination: warning.destination ?? '' } }}
+                }
+                @case ('unknownInclude') {
+                  {{ 'export.selection.unknownInclude' | transloco: { id: warning.adrId ?? '' } }}
+                }
+                @case ('unknownExclude') {
+                  {{ 'export.selection.unknownExclude' | transloco: { id: warning.adrId ?? '' } }}
+                }
+                @default {
+                  {{ 'export.warnings.generic' | transloco }}
+                }
+              }
+            </li>
+          }
+        </ul>
+      }
+
+      @if (groups().length === 0) {
+        <p class="empty" data-testid="export-no-matches">{{ 'export.selection.noMatches' | transloco }}</p>
+      } @else {
+        @for (group of groups(); track group.status) {
+          <section
+            class="status-group"
+            [attr.data-testid]="'export-group-' + group.status"
+            [attr.aria-labelledby]="'export-group-title-' + group.status"
+          >
+            <h3 [id]="'export-group-title-' + group.status">
+              {{ ('adr.status.' + group.status) | transloco }}
+              <span class="group-count">{{ 'export.selection.groupCount' | transloco: { count: group.items.length } }}</span>
+            </h3>
+            <ul class="adr-list">
+              @for (item of group.items; track item.id) {
+                <li class="adr-row" [class.locked]="isLocked(item.id)">
+                  <mat-checkbox
+                    [checked]="isIncluded(item.id)"
+                    [disabled]="rowDisabled(item.id)"
+                    [aria-describedby]="lockNoteId(item.id)"
+                    (change)="toggleAdr(item, $event)"
+                    [attr.data-testid]="'export-adr-' + item.id"
+                  >
+                    <span class="adr-title">{{ item.title }}</span>
+                  </mat-checkbox>
+                  <div class="adr-meta">
+                    <span class="status-chip">{{ ('adr.status.' + item.status) | transloco }}</span>
+                    <span class="date">{{ item.date }}</span>
+                    @if (selection().reasons[item.id]; as reason) {
+                      <span class="reason" [attr.data-testid]="'export-reason-' + item.id">
+                        {{ reasonKey(reason) | transloco }}
+                      </span>
+                    }
+                    <span class="summary-state">{{ summaryKey(item) | transloco }}</span>
+                    @if (item.notes) {
+                      <span class="meta-flag" [attr.data-testid]="'export-notes-' + item.id">
+                        {{ 'export.selection.hasNotes' | transloco }}
+                      </span>
+                    }
+                    @if (roleCount(item) > 0) {
+                      <span class="meta-flag">
+                        {{ 'export.selection.hasRoles' | transloco: { count: roleCount(item) } }}
+                      </span>
+                    }
+                  </div>
+                  @if (isLocked(item.id)) {
+                    <p class="lock-note" [id]="'export-lock-' + item.id" [attr.data-testid]="'export-lock-' + item.id">
+                      <mat-icon aria-hidden="true">lock</mat-icon>
+                      @if (lockMoreCount(item.id) === 0) {
+                        {{ 'export.selection.lockedBy' | transloco: { titles: lockFirstTitle(item.id) } }}
+                      } @else {
+                        {{ 'export.selection.lockedByMany' | transloco: { title: lockFirstTitle(item.id), count: lockMoreCount(item.id) } }}
+                      }
+                    </p>
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      }
+    </section>
+
+    @if (job() || exportService.expired() || exportService.jobError()) {
+      <section
+        #jobPanel
+        class="job-panel"
+        tabindex="-1"
+        aria-labelledby="export-job-title"
+        data-testid="export-job"
+      >
+        <h2 id="export-job-title">{{ 'export.job.title' | transloco }}</h2>
+
+        @if (job(); as currentJob) {
+          <p class="job-status" role="status" data-testid="export-job-status">
+            <strong>{{ jobStatusKey(currentJob.status) | transloco }}</strong>
+            @if (currentJob.status === 'queued' || currentJob.status === 'running') {
+              <span class="stage">{{ jobStageKey() | transloco }}</span>
+              @if (currentJob.progress.total > 0) {
+                <span class="progress-text">
+                  {{ 'export.job.progress' | transloco: { completed: currentJob.progress.completed, total: currentJob.progress.total } }}
+                </span>
+              }
+            }
+          </p>
+
+          @if (currentJob.status === 'queued' || currentJob.status === 'running') {
+            <mat-progress-bar
+              [mode]="currentJob.progress.total > 0 ? 'determinate' : 'indeterminate'"
+              [value]="progressPercent()"
+              [attr.aria-label]="'export.job.progressLabel' | transloco"
+              data-testid="export-progress"
+            />
+          }
+          @if (currentJob.progress.message) {
+            <p class="hint">{{ currentJob.progress.message }}</p>
+          }
+          @if (currentJob.status === 'succeeded') {
+            @if (isPrint()) {
+              <p class="success" data-testid="export-job-succeeded">{{ 'export.print.ready' | transloco }}</p>
+              <p class="hint" data-testid="export-print-hint">{{ 'export.print.hint' | transloco }}</p>
+            } @else {
+              <p class="success" data-testid="export-job-succeeded">{{ 'export.job.succeeded' | transloco }}</p>
+              <p class="restyle-hint" data-testid="export-restyle-hint"><mat-icon aria-hidden="true">palette</mat-icon> {{ 'export.restyleHint' | transloco }}</p>
+            }
+          }
+          @if (currentJob.status === 'canceled') {
+            <p class="hint" data-testid="export-job-canceled">{{ 'export.job.canceled' | transloco }}</p>
+          }
+          @if (currentJob.status === 'failed') {
+            <div class="error-panel" role="alert" data-testid="export-job-failed">
+              <mat-icon aria-hidden="true">error_outline</mat-icon>
+              <div>
+                <p>{{ jobErrorKey() | transloco }}</p>
+                @if (currentJob.error; as jobError) {
+                  <p class="detail"><code>{{ jobError.code }}</code> {{ jobError.message }}</p>
+                  @if (jobError.referrers && jobError.referrers.length > 0) {
+                    <p class="detail">{{ jobError.referrers.join(', ') }}</p>
+                  }
+                }
+              </div>
+            </div>
+          }
+          @if (currentJob.warnings.length > 0) {
+            <div class="job-warnings" data-testid="export-job-warnings">
+              <h3>{{ 'export.job.warnings' | transloco }}</h3>
+              <ul>
+                @for (warning of currentJob.warnings; track $index) {
+                  <li>
+                    <strong>{{ warningKey(warning.code) | transloco }}:</strong>
+                    {{ warning.message }}
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+        }
+
+        @if (exportService.expired()) {
+          <p class="error-panel" role="alert" data-testid="export-expired">
+            <mat-icon aria-hidden="true">schedule</mat-icon>
+            <span>{{ 'export.job.expired' | transloco }}</span>
+          </p>
+        }
+        @if (exportService.jobError(); as failure) {
+          <div class="error-panel" role="alert" data-testid="export-job-error">
+            <mat-icon aria-hidden="true">error_outline</mat-icon>
+            <div>
+              <p>{{ failureKey(failure) | transloco }}</p>
+              @if (failure.message) {
+                <p class="detail">{{ failure.message }}</p>
+              }
+              @if (failure.code) {
+                <p class="detail"><code>{{ failure.code }}</code></p>
+              }
+              @if (failure.referrers && failure.referrers.length > 0) {
+                <p class="detail">{{ failure.referrers.join(', ') }}</p>
+              }
+            </div>
+          </div>
+        }
+        @if (exportService.expired() || exportService.jobError()) {
+          <button mat-stroked-button type="button" (click)="resetJob()" data-testid="export-restart">
+            {{ 'export.job.startAgain' | transloco }}
+          </button>
+        }
+      </section>
+    }
+
+    <div class="export-actions" data-testid="export-actions">
+      <p class="footer-count" aria-live="polite" aria-atomic="true" data-testid="export-footer-count">
+        {{ 'export.selection.count' | transloco: { selected: selectedCount(), total: catalog().items.length } }}
+        @if (referenceCount() > 0) {
+          <span class="reference-inline">
+            {{ 'export.selection.referenceCount' | transloco: { count: referenceCount() } }}
+          </span>
+        }
+      </p>
+      @if (!acknowledged()) {
+        <p class="ack-hint">{{ 'export.warning.ackRequired' | transloco }}</p>
+      }
+      <div class="footer-buttons">
+        @if (jobActive()) {
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="!canCancel()"
+            (click)="cancelExport()"
+            data-testid="export-cancel"
+          >
+            @if (cancelling()) {
+              <mat-progress-spinner mode="indeterminate" diameter="18" aria-hidden="true" />
+            }
+            {{ 'export.cancel' | transloco }}
+          </button>
+        }
+        @if (printSucceeded()) {
+          <button
+            mat-flat-button
+            type="button"
+            (click)="openPrintView()"
+            data-testid="export-open-print"
+          >
+            <mat-icon aria-hidden="true">print</mat-icon>
+            {{ 'export.print.open' | transloco }}
+          </button>
+        } @else if (exportService.canDownload()) {
+          <button
+            mat-flat-button
+            type="button"
+            [disabled]="downloading()"
+            (click)="downloadExport()"
+            data-testid="export-download"
+          >
+            <mat-icon aria-hidden="true">download</mat-icon>
+            {{ (downloading() ? 'export.downloading' : 'export.download') | transloco }}
+          </button>
+        }
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="startDisabled()"
+          (click)="startExport()"
+          data-testid="export-start"
+        >
+          @if (starting()) {
+            <mat-progress-spinner mode="indeterminate" diameter="18" aria-hidden="true" />
+          }
+          {{ (isPrint() ? 'export.print.prepare' : (starting() ? 'export.starting' : 'export.start')) | transloco }}
+        </button>
+      </div>
+    </div>
+  }
+</section>

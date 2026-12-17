@@ -1,0 +1,41 @@
+{
+  "trigger": "merge-delete",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "55555555-5555-4555-8555-555555555555"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "55555555-5555-4555-8555-555555555555",
+        "status": "accepted",
+        "body": "## Context\n\nMerged analytics context.\n\n## Decision\n\nDuckDB is the embedded reporting store.\n\n## Consequences\n\nMerged consequences.",
+        "summary": "Merge the successor content into the survivor"
+      }
+    },
+    {
+      "tool": "decision-forge.delete_adr",
+      "args": {
+        "reference": "66666666-6666-4666-8666-666666666666",
+        "summary": "Remove the merged successor"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "55555555-5555-4555-8555-555555555555",
+        "title": "Use DuckDB for embedded reporting",
+        "summary": "Adopt the successor title now that it is removed"
+      }
+    }
+  ],
+  "finalText": "I merged the successor content into the survivor, removed the successor, and adopted its title. Reverting all undecided changes should restore both files.",
+  "usage": {
+    "promptTokens": 420,
+    "completionTokens": 180,
+    "totalTokens": 600
+  }
+}

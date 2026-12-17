@@ -1,0 +1,28 @@
+@if (shutdown()) {
+  <div class="shutdown-banner" role="status" data-testid="shutdown-banner">{{ 'lifecycle.serverShutdown' | transloco }}</div>
+}
+<div class="df-app-shell" [attr.inert]="shutdown() ? '' : null">
+  @if (!introDone()) {
+    <df-intro-overlay />
+  }
+  <a class="df-skip-link" href="#main-content">{{ 'nav.skipToContent' | transloco }}</a>
+  <header class="df-shell-header">
+    <df-app-header />
+  </header>
+  <div
+    class="df-shell-body"
+    [class.chat-open]="chat.drawerOpen()"
+    [class.chat-maximized]="chat.maximized()"
+  >
+    <main id="main-content" class="df-content" tabindex="-1">
+      @if (authRequired() && !shutdown()) {
+        <div class="network-banner" role="alert">{{ 'lifecycle.authRequired' | transloco }}</div>
+      }
+      @if (unreachable() && !shutdown() && !authRequired()) {
+        <div class="network-banner" role="alert">{{ 'errors.network.unreachable' | transloco }}</div>
+      }
+      <router-outlet />
+    </main>
+    <df-chat-drawer />
+  </div>
+</div>

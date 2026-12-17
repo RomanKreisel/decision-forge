@@ -1,0 +1,11 @@
+# OpenCodeRAG workspace state (machine-local, regenerated on install)
+node_modules/
+package.json
+package-lock.json
+bun.lock
+rag_db/
+opencode-rag.log
+*.bak
+
+# Agent wiki (local-only; never commit)
+wiki/

@@ -1,0 +1,50 @@
+{
+  "trigger": "draft an adr",
+  "stepDelayMs": 120,
+  "steps": [
+    { "tool": "decision-forge.read_config", "args": {} },
+    { "tool": "decision-forge.read_template", "args": {} },
+    { "tool": "decision-forge.read_adr_samples", "args": {} },
+    {
+      "tool": "decision-forge.ask_user",
+      "args": {
+        "question": "What does the access pattern look like?",
+        "options": ["Many reads, few changes", "Write-heavy", "Mixed"],
+        "allowText": true
+      }
+    },
+    {
+      "tool": "decision-forge.ask_user",
+      "args": {
+        "question": "What rules out Redis?",
+        "options": ["Another service", "Cost", "Latency"],
+        "allowText": false
+      }
+    },
+    {
+      "tool": "decision-forge.create_adr",
+      "args": {
+        "id": "4c07b931-5e16-4b09-9ab4-d588abcec68d",
+        "title": "Use an in-memory HTTP response cache instead of Redis",
+        "status": "proposed",
+        "body": "## Context\n\nRepeated reads of the live match feed and scoreboard hit the primary database even when the underlying data has not changed. The same small set of objects is read many times and changes infrequently, and read volume spikes during matches. A shared Redis cache would remove that load, but it adds a service to deploy, monitor, and secure, plus a new failure mode on the read path.\n\n## Decision\n\nAdd a bounded in-process HTTP response cache to the API layer. Cache only idempotent GET responses for the live match feed and scoreboard, with a short TTL and single-flight protection so a cold key does not stampede the database. Do not add Redis in this phase; the cache is per instance and is warmed on demand.\n\n## Alternatives Considered\n\n| Alternative | Pros | Cons |\n| --- | --- | --- |\n| Redis-backed cache | Shared across instances, survives restarts | Another service to deploy, monitor, and secure; new failure mode; more operational surface |\n| No cache | No new code or state | Database load and latency remain; match spikes still hit the primary |\n| In-memory response cache | No new infrastructure; fast; simple to reason about | Per-instance and cold after restart; memory must be bounded |\n\n## Consequences\n\n### Positive\n\n- Repeated reads are served without touching the primary database.\n- No new service, deployment, or network hop on the read path.\n- The cache policy is explicit and bounded.\n\n### Negative\n\n- Each instance has its own cache, so hit rates are lower behind a load balancer.\n- A restart starts cold, and the first request per key pays the database cost.\n- Memory usage must be capped and monitored.\n",
+        "decision-makers": [
+          { "name": "Roman Kreisel", "email": "mail@romankreisel.de", "stance": "agree" },
+          { "name": "Jean-Luc Picard", "email": "jean-luc.picard@starfleet.example", "stance": "agree" },
+          { "name": "Kathryn Janeway", "email": "kathryn.janeway@starfleet.example", "stance": "agree" }
+        ],
+        "consulted": [
+          { "name": "Spock", "email": "spock@vulcan.example" },
+          { "name": "Nyota Uhura", "email": "nyota.uhura@starfleet.example" }
+        ],
+        "informed": [
+          { "name": "Data", "email": "data@starfleet.example" },
+          { "name": "Miles O'Brien", "email": "miles.obrien@starfleet.example" }
+        ],
+        "summary": "Use an in-memory HTTP response cache instead of Redis"
+      }
+    }
+  ],
+  "finalText": "I drafted the ADR and added it to the change journal. Review the diff before keeping it.",
+  "usage": { "promptTokens": 820, "completionTokens": 180, "totalTokens": 1000 }
+}

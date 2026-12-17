@@ -1,0 +1,120 @@
+---
+id: 7a8c8f45-d0e3-4ec0-bb6f-64aab5946658
+status: accepted
+supersededBy: ""
+date: 2026-10-29
+decision-makers:
+  - name: Roman Kreisel
+    email: mail@romankreisel.de
+    stance: agree
+notes: |-
+  Reboot decision. RAG is gated by its outcome metric; the evaluation below records the measured result.
+labels:
+  - Data
+  - Performance
+  - AI
+---
+
+# Whole-Document Semantic Retrieval with an In-Memory Index
+
+## Context
+
+Keyword search over a few hundred Markdown files is fast and predictable, but it fails when the user's words do not match the document's words. Semantic retrieval can close that gap, at the cost of an embedding provider, token spend, an index lifecycle, and a new failure mode.
+
+The pre-mortem set a concrete gate: semantic search must beat the keyword baseline on a fixed query set, or it is dropped from v1. This record defines what "semantic search" means so the comparison is honest.
+
+## Decision
+
+Retrieval is **whole-document, in-memory, and gated**.
+
+### Document embeddings
+
+- Embed each complete ADR Markdown file, including its frontmatter, as one input.
+- Do not split, truncate, or background-ingest documents. A provider rejection (for example, an input exceeding its context limit) makes semantic search unavailable for that query and triggers the keyword fallback.
+- Re-embed a document only when its Markdown SHA-256 changes or its cache for the configured embedding model is absent or invalid.
+
+### Embeddings and search model
+
+- Use OpenRouter's OpenAI-compatible embeddings and chat-completions endpoints with separate configurable model IDs: `ai_embedding_model` and `ai_search_model`. Both roles use the existing OpenRouter keychain credential; the models are independently selected in project Settings.
+- The defaults are `openai/text-embedding-3-small` and `openai/gpt-6-luna`.
+- The search model both orders semantic results and, when it decides the query is a question, produces a short textual answer based on the full ADR bodies of the supplied candidates. The answer (if any) is shown before the ordered hits.
+- Embed the query for each semantic search. Query vectors are not cached.
+- `ai_search_prompt` and `ai_search_answer_prompt` are editable in Settings next to the chat system prompt, each with a reset to the built-in default exposed by `promptDefaults`; they remain config-file keys for CLI-only use. Legacy `ai_search_rerank_*` keys are accepted for compatibility and rewritten on save.
+- Model IDs are part of document-cache identity. Selecting another embedding model uses a distinct set of sidecars; old sidecars remain disposable.
+
+### Index and search response
+
+- The index is **in memory only**: a flat list of vectors and metadata with brute-force cosine similarity over the current corpus.
+- Apply the selected ADR status filters before passing results to the LLM. Send all eligible ADRs at or above the relevance threshold (40% cosine similarity), but at least the top ten when available, to the configured search model.
+- The search model returns the ordered candidates together with a coarse relevance rating (`high`, `medium`, `low`) per record, and may include a short textual `answer` when it decides the query is a question. Invalid output retains cosine order and omits ratings and answer; the UI never derives a percentage from cosine similarity, because cosine order and model order can differ.
+- Semantic results keep the model order. The keyword-mode title/date/status sorting is not applied while semantic mode is active. The answer, when present, is displayed before the ordered results, and previous hits stay visible while the next query runs.
+- Semantic search runs on a dedicated `/search` page and is triggered explicitly — by Enter or a button, never by debounced typing — and is gated by `ai_enabled` plus a configured key. The search field keeps focus when a semantic search starts. Keyword search remains the always-available, immediate baseline.
+
+### Cache and refresh
+
+- Each sidecar is stored in the hidden `.embeddings/` subdirectory of the ADR directory and named with the ADR filename, a slug of the full embedding model ID, and a short hash of that model ID: `.embeddings/<adr>.md.embedding.<model-slug>-<model-hash>.json`.
+- Sidecar JSON stores a schema version, exact model ID, SHA-256 of raw Markdown, UTC generation date, and the vector. Writes use the shared atomic-write helper. Corrupt or stale cache entries are recomputed; no partial corpus is presented as a successful semantic result.
+- `<adr_dir>/.gitignore` ignores `.embeddings/`. `dfcli init` creates or safely updates it, including for already-initialized projects; the cache writer also ensures the rule exists for older projects.
+- Renames and deletes remove only matching sidecars (including sidecars stored beside the ADR). A corpus rescan may remove orphaned sidecars left by external file edits.
+
+### Evaluation result
+
+The gate was measured on 2026-11-09 with the harness in `pkg/rag/eval` (`go run ./pkg/rag/eval -keychain`), 20 natural-language queries against this repository's own corpus, top-3 hit rate, defaults `openai/text-embedding-3-small` and `openai/gpt-6-luna`:
+
+| Retriever | Top-3 hit rate | Average latency |
+|-----------|----------------|-----------------|
+| Keyword baseline (title/status/date substring) | 0% | < 1 ms |
+| Semantic (whole-document embeddings + LLM order) | 100% | ~7.3 s |
+
+Provider usage for the run: 398,162 prompt tokens and 11,263 completion tokens, about $0.04 at the listed prices. The gate passes: semantic retrieval beats the keyword baseline by a clear margin. The baseline scores zero because natural-language questions share no literal substring with the records, which is exactly the failure semantic retrieval exists to close.
+
+The ~7.3 s average latency is dominated by reranking, which sends the ten candidate records as compact metadata (id, reference, title, status, date); the answer step sends the full body of every ranked hit, so the answer is grounded in the complete ADR text rather than metadata alone. This is acceptable for an explicit search action but is a known cost; sending titles plus excerpts to the answer step instead is a possible follow-up that does not change the decision recorded here.
+
+### Keyword baseline
+
+- The title/status/date substring search remains available and unchanged when AI is off or semantic search is unavailable.
+- The evaluation set is 20 realistic questions with expected ADR targets, compared on top-3 hit rate, latency, and measured OpenRouter cost.
+
+### Failure behavior
+
+- AI disabled, key missing, embedding/index failure, quota/provider error, or oversized ADR: the SPA keeps the keyword results and shows a visible "semantic search unavailable" notice. It never returns partial semantic results or an empty page because embedding failed.
+- If embeddings succeed but search-model ordering or answering fails, or returns invalid output, the cosine order is shown with the `search-ordering-unavailable` notice rather than discarding the semantic results. No answer is shown in that fallback.
+
+## Alternatives Considered
+
+| Alternative | Pros | Cons |
+|-------------|------|------|
+| Whole-document embeddings plus in-memory cosine (chosen) | Simple lifecycle; whole ADRs are intentionally kept modest; no vector database | Less precise than chunk citations; provider context limits can reject unusually long ADRs |
+| Section chunks | Precise citations | Chunking and overlap add machinery that current ADR sizes do not justify |
+| Sentence-level chunks | Very precise | Loses context; many more vectors; noisy retrieval |
+| Persistent vector database | Scales; survives restart | New infrastructure and a second source of truth for a corpus that fits in memory |
+| Keyword search only | No provider, no cost, predictable | Fails on vocabulary mismatch; leaves the differentiator on the table |
+| Hosted retrieval service | Managed quality | Sends the corpus to a third party; another account and dependency |
+
+## Consequences
+
+### Positive
+
+- Search results point at the complete ADR, which the user can inspect in the UI.
+- The sidecars make embedding work proportional to changed documents, not corpus size on each query.
+- The keyword baseline makes the gate falsifiable.
+- Failure degrades instead of breaking search.
+
+### Negative
+
+- Two retrieval paths to test and explain.
+- The whole-document strategy depends on ADRs fitting the selected model's context limit.
+- Cache files must be invalidated correctly on source-content or model changes.
+- Search-model ordering and question answering over full candidate records dominate semantic-search latency; a smaller payload would reduce it.
+
+### Neutral
+
+- The index is rebuilt on every start; there is no index file to repair.
+- Privacy: complete ADR Markdown is sent to OpenRouter when semantic search is explicitly enabled and used. The Settings UI states this before use.
+
+## Relations
+
+- [AI as a Gated Capability](ai-as-a-gated-capability_a21aed8d-c67f-410e-b380-db6ef15442b1.md) — the release gate.
+- [Own Agent Loop with an OpenAI-Compatible Client](own-agent-loop-with-an-openai-compatible-client_e64270c4-9dae-4fcd-a0a5-ce5ee816194d.md) — the `search_adrs` tool.
+- [Filesystem as the Only Storage and Configuration Source](filesystem-as-the-only-storage-and-configuration-source_5c8fcb7a-17bb-4aae-9ea2-7152e636a28f.md) — the cache location.
+- [Secrets in the OS Keychain](secrets-in-the-os-keychain_208591fc-0ee5-4c2a-9552-707dacfc864f.md) — the embedding credential.

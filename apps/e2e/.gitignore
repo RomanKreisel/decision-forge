@@ -1,0 +1,4 @@
+# Playwright/E2E build and runtime artifacts
+.build/
+test-results/
+playwright-report/

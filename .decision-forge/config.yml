@@ -1,0 +1,19 @@
+version: 1
+adr_dir: docs/adr
+templates:
+    - name: Default ADR template
+      path: templates/adr-template.md
+labels:
+    - Process
+    - Technology
+    - Product
+    - Data
+    - Security
+    - Performance
+    - Reliability
+    - Operations
+    - Quality
+    - UX
+    - AI
+attachments:
+    max_file_bytes: 10485760

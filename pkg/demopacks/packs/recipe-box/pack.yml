@@ -1,0 +1,17 @@
+schema: 1
+id: "recipe-box"
+product: "Recipe and meal-planning web app"
+stack: "PHP / Laravel"
+summary: "A small subscription product for household meal planning, with pricing, EU hosting, and image storage decisions."
+focus: "pricing, GDPR, growth"
+size: "small"
+adr_count: 8
+status_counts:
+  accepted: 6
+  superseded: 1
+  rejected: 1
+  deprecated: 0
+  proposed: 0
+date_range:
+  - "2024-09-02"
+  - "2025-06-20"

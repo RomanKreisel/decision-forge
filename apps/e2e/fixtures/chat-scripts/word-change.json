@@ -1,0 +1,25 @@
+{
+  "trigger": "word-change",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "11111111-1111-4111-8111-111111111111"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "11111111-1111-4111-8111-111111111111",
+        "body": "## Context\n\nOriginal context.\n\n## Decision\n\nKeep the changed text.",
+        "summary": "Change one word in the decision"
+      }
+    }
+  ],
+  "finalText": "I changed one word in the decision.",
+  "usage": {
+    "promptTokens": 160,
+    "completionTokens": 40,
+    "totalTokens": 200
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "trigger": "calc:",
+  "steps": [
+    { "tool": "decision-forge.calculate", "args": { "expression": "18000 + 14000" } },
+    { "tool": "decision-forge.calculate", "args": { "expression": "5 * 3 - 2" } }
+  ],
+  "finalText": "The estimates total 32000, and the second expression evaluates to 13.",
+  "usage": { "promptTokens": 120, "completionTokens": 30, "totalTokens": 150 }
+}

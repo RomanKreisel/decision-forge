@@ -1,0 +1,22 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "go-dev-mcp": {
+      "type": "local",
+      "command": ["godevmcp", "serve"],
+      "enabled": true
+    }
+  },
+  "lsp": {
+    "gopls": {
+      "command": ["gopls"],
+      "extensions": [".go"]
+    }
+  },
+  "formatter": {
+    "go": {
+      "command": ["gofmt"],
+      "extensions": [".go"]
+    }
+  }
+}

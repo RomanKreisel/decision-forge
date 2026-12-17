@@ -1,0 +1,12 @@
+# Fixture Decisions
+
+> 2 decisions exported from DecisionForge on 2026-01-02.
+
+## accepted
+
+- [Alpha Decision](adr/11111111-1111-4111-8111-111111111111.md) — 2026-01-02
+
+## proposed
+
+- [Beta Decision](adr/22222222-2222-4222-8222-222222222222.md) — 2026-01-01
+

@@ -1,0 +1,82 @@
+[
+  {
+    "query": "why do we store everything as plain files instead of a database",
+    "expected": ["5c8fcb7a-17bb-4aae-9ea2-7152e636a28f"]
+  },
+  {
+    "query": "how are optimistic locking conflicts detected when two editors save",
+    "expected": ["4b5490ac-9a68-4634-a0d8-0386c53971d8", "c3e71e3f-5a8d-4f2b-8c1e-7d4a8b6f0e32"]
+  },
+  {
+    "query": "where is the API key kept so it never ends up in git",
+    "expected": ["208591fc-0ee5-4c2a-9552-707dacfc864f"]
+  },
+  {
+    "query": "can the product still be used without any AI provider configured",
+    "expected": ["9ebfc48d-1fae-4811-b773-a9f681bc5cfa"]
+  },
+  {
+    "query": "what format must the frontmatter of a decision record follow",
+    "expected": ["d61e771e-9924-47ba-b70a-a373923631bd"]
+  },
+  {
+    "query": "how do links between records stay valid after a rename",
+    "expected": ["c291c775-a909-4239-9e95-55e3950d69ba", "49655ebc-a545-4027-90a0-287edeb73dd0"]
+  },
+  {
+    "query": "which agent architecture runs the assistant loop",
+    "expected": ["e64270c4-9dae-4fcd-a0a5-ce5ee816194d"]
+  },
+  {
+    "query": "how is retrieval chunked and indexed for semantic search",
+    "expected": ["7a8c8f45-d0e3-4ec0-bb6f-64aab5946658"]
+  },
+  {
+    "query": "why is the frontend written in Angular with signals",
+    "expected": ["8a0de2ea-df9c-42b1-9d8f-a018989b425f"]
+  },
+  {
+    "query": "how is the user interface translated into multiple languages",
+    "expected": ["f24a29c0-0ec8-4e50-93c2-5e58ab16ebdc", "7ba2e4ec-6224-4649-9758-b1edd3c30db7"]
+  },
+  {
+    "query": "what belongs inside the product scope and what is explicitly excluded",
+    "expected": ["7cca6cdb-67e7-4fde-b6a0-1ca9bb8b6500"]
+  },
+  {
+    "query": "does the tool support multiple organizations or tenants",
+    "expected": ["115e5844-3282-4851-b646-b0697c0786c2"]
+  },
+  {
+    "query": "how do attachments stay associated with the record that owns them",
+    "expected": ["0913570f-9085-4d86-90e2-68b7566a6008"]
+  },
+  {
+    "query": "which protocol streams assistant responses to the browser",
+    "expected": ["ce31ca8f-d881-439c-8c27-8a7565469af4"]
+  },
+  {
+    "query": "can an AI change a record without the user confirming the diff",
+    "expected": ["13d8f47d-a020-4a7d-9f8b-6d465e03223c"]
+  },
+  {
+    "query": "why does the local service only listen on loopback",
+    "expected": ["464b92fa-4525-44a9-bc64-c1639e8bbee3", "312e5f9d-d5b9-47e0-99c6-faff21926268"]
+  },
+  {
+    "query": "how is the OpenAPI contract generated and the client kept in sync",
+    "expected": ["9881906d-7432-40f8-9bc3-ecbd3bac5a2f", "ad74362d-6375-436b-bd26-5dd3daee0560"]
+  },
+  {
+    "query": "why was the CLI deliberately kept small without search commands",
+    "expected": ["1ca8b748-a82e-4a23-8366-1e787956989d"]
+  },
+  {
+    "query": "how are Markdown edits previewed while writing",
+    "expected": ["def41877-6837-4d16-b345-efc909742307"]
+  },
+  {
+    "query": "which component library does the web interface use",
+    "expected": ["a4b8c2d0-1e3f-4a5b-9c7d-8e9f0a1b2c3d"]
+  }
+]

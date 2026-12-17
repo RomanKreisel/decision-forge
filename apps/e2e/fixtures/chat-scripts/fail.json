@@ -1,0 +1,11 @@
+{
+  "trigger": "fail",
+  "stepDelayMs": 400,
+  "deltaSize": 1000,
+  "steps": [
+    { "text": "Let me read that decision first. " },
+    { "tool": "decision-forge.read_adr", "args": { "reference": "does-not-exist" } }
+  ],
+  "finalText": "The lookup failed, so I cannot quote that decision.",
+  "usage": { "promptTokens": 140, "completionTokens": 45, "totalTokens": 185 }
+}

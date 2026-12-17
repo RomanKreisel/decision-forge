@@ -1,0 +1,15 @@
+{
+  "trigger": "write-guard",
+  "steps": [
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "11111111-1111-4111-8111-111111111111",
+        "body": "## Context\n\nThis write must be refused because the ADR was not read in this run.\n",
+        "summary": "Try to write without reading"
+      }
+    }
+  ],
+  "finalText": "I could not write without reading the ADR first.",
+  "usage": { "promptTokens": 180, "completionTokens": 60, "totalTokens": 240 }
+}

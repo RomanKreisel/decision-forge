@@ -1,0 +1,6 @@
+{
+  "trigger": "e2e-rerank-prompt",
+  "steps": [],
+  "finalText": "{\"hits\":[{\"id\":\"66666666-6666-4666-8666-666666666666\",\"rating\":\"high\"},{\"id\":\"55555555-5555-4555-8555-555555555555\",\"rating\":\"medium\"},{\"id\":\"44444444-4444-4444-8444-444444444444\",\"rating\":\"low\"}]}",
+  "usage": { "promptTokens": 520, "completionTokens": 90, "totalTokens": 610 }
+}

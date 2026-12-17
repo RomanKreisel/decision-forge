@@ -1,0 +1,30 @@
+@if (errorCode()) {
+  <div class="error-state">
+    <p>{{ 'adr.template.loadError' | transloco }}</p>
+    <button mat-flat-button color="primary" (click)="retry()">{{ 'adr.template.retry' | transloco }}</button>
+    <button mat-stroked-button (click)="reset()">{{ 'adr.template.reset' | transloco }}</button>
+  </div>
+} @else {
+  <form class="template-card" (submit)="save($event)">
+    <div class="template-head">
+      <div>
+        <h2>{{ 'adr.template.title' | transloco }}</h2>
+        <p class="template-hint">{{ 'adr.template.hint' | transloco }}</p>
+        @if (template(); as tmpl) {
+          <p class="template-path">{{ tmpl.name }} · {{ tmpl.path }}</p>
+        }
+      </div>
+      <div class="template-actions">
+        <button type="button" mat-button (click)="reset()">{{ 'adr.template.reset' | transloco }}</button>
+        <button type="button" mat-button (click)="cancel()">{{ 'adr.form.cancel' | transloco }}</button>
+        <button type="submit" mat-flat-button color="primary">{{ 'adr.form.save' | transloco }}</button>
+      </div>
+    </div>
+
+    <df-lint-findings [findings]="findings()" />
+
+    <div class="editor-pane">
+      <df-markdown mode="editor" surface="markdown" [frontMatter]="true" [formField]="form.content" [adrLinks]="adrLinks()" />
+    </div>
+  </form>
+}

@@ -1,0 +1,5 @@
+{
+  "trigger": "DF_DEMO_ANSWER",
+  "finalText": "DecisionForge keeps all durable state as project files: ADRs, templates, and configuration are plain Markdown or YAML, and embeddings and summaries are disposable sidecars. That keeps the corpus portable, diffable, and usable without a database; derived caches can be deleted and regenerated on demand. See [Filesystem as the Only Storage and Configuration Source](adr://5c8fcb7a-17bb-4aae-9ea2-7152e636a28f/filesystem-as-the-only-storage-and-configuration-source.md) and [Markdown Source with Live Preview](adr://def41877-6837-4d16-b345-efc909742307/markdown-source-with-live-preview.md).",
+  "usage": { "promptTokens": 420, "completionTokens": 80, "totalTokens": 500 }
+}

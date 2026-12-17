@@ -1,0 +1,56 @@
+{
+  "trigger": "reviewset",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "11111111-1111-4111-8111-111111111111"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "11111111-1111-4111-8111-111111111111",
+        "title": "Review retitled storage",
+        "body": "## Context\n\nReviewed batch storage context.\n\n## Decision\n\nStorage stays embedded.\n\n## Consequences\n\nOne local file.",
+        "summary": "Retitle the storage decision"
+      }
+    },
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "22222222-2222-4222-8222-222222222222"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "22222222-2222-4222-8222-222222222222",
+        "body": "## Context\n\nReviewed batch API context.\n\n## Decision\n\nSee [the storage decision](review-retitled-storage_11111111-1111-4111-8111-111111111111.md).\n\n## Consequences\n\nNo separate store.",
+        "summary": "Link the API decision to the storage decision"
+      }
+    },
+    {
+      "tool": "decision-forge.create_adr",
+      "args": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "title": "Review batch migration notes",
+        "status": "proposed",
+        "body": "## Context\n\nMigration follows [the storage decision](review-retitled-storage_11111111-1111-4111-8111-111111111111.md).\n\n## Decision\n\nOne maintenance window.\n\n## Consequences\n\nShort read-only window.",
+        "decision-makers": [
+          {
+            "name": "Example",
+            "email": "example@example.com"
+          }
+        ],
+        "summary": "Add migration notes"
+      }
+    }
+  ],
+  "finalText": "I applied the review batch as three separate changes.",
+  "usage": {
+    "promptTokens": 420,
+    "completionTokens": 220,
+    "totalTokens": 640
+  }
+}

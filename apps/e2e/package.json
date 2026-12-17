@@ -1,0 +1,23 @@
+{
+  "name": "e2e",
+  "private": true,
+  "description": "Playwright end-to-end suite that drives the shipped dfcli binary (CLI + HTTP API + embedded SPA) against a fresh throwaway project.",
+  "scripts": {
+    "pretest": "node setup/ensure-browser.mjs",
+    "test": "playwright test",
+    "pretest:headed": "node setup/ensure-browser.mjs",
+    "test:headed": "playwright test --headed",
+    "pretest:ui": "node setup/ensure-browser.mjs",
+    "test:ui": "playwright test --ui",
+    "lint": "eslint . --cache --cache-location .eslintcache --cache-strategy content"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.6",
+    "eslint": "^10.15.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

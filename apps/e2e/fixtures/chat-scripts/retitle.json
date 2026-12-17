@@ -1,0 +1,26 @@
+{
+  "trigger": "retitle",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        "title": "Retitled by agent",
+        "body": "## Context\n\nThe fixer target context.\n\n## Decision\n\nThe fixer target decision.\n\n## Consequences\n\nThe filename no longer matches this title.",
+        "summary": "Retitle the fixer target"
+      }
+    }
+  ],
+  "finalText": "I retitled the ADR; the corpus fixer can rename the file afterwards without losing the undo record.",
+  "usage": {
+    "promptTokens": 240,
+    "completionTokens": 100,
+    "totalTokens": 340
+  }
+}

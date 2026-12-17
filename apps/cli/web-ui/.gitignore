@@ -1,0 +1,6 @@
+# Angular build output embedded via //go:embed.
+# Keep the placeholder so a fresh clone can compile before the SPA is built.
+dist/*
+!dist/browser/
+dist/browser/*
+!dist/browser/index.html

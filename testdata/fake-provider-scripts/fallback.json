@@ -1,0 +1,8 @@
+{
+  "trigger": "",
+  "steps": [
+    { "text": "Handled locally without a provider." }
+  ],
+  "finalText": "I reviewed the decision records. Ask me anything about them.",
+  "usage": { "promptTokens": 100, "completionTokens": 40, "totalTokens": 140 }
+}

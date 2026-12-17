@@ -1,0 +1,105 @@
+---
+id: 208591fc-0ee5-4c2a-9552-707dacfc864f
+status: accepted
+supersededBy: ""
+date: 2026-10-29
+decision-makers:
+  - name: Roman Kreisel
+    email: mail@romankreisel.de
+    stance: agree
+notes: |-
+  Reboot decision. The keychain is the default; environment references are the explicit headless path. Plaintext configuration is not supported.
+labels:
+  - Security
+  - Data
+  - AI
+---
+
+# Secrets in the OS Keychain
+
+## Context
+
+The AI provider requires an API key. Putting it in `config.yml` would place a credential in Git, backups, screenshots, and support bundles. Putting it in an environment variable only is safe but makes the first run hostile: the user has to configure a shell or an IDE before the product works.
+
+The user already authenticates to the operating system. The OS credential store is protected by that login and is the natural place for a per-user secret.
+
+## Decision
+
+Provider credentials are stored in the **OS credential store** through `github.com/zalando/go-keyring`.
+
+- **Windows:** Credential Manager.
+- **macOS:** Keychain.
+- **Linux:** Secret Service over D-Bus (GNOME Keyring, KWallet with a Secret Service provider, KeePassXC, or equivalent), unlocked by the OS login.
+- The keychain service name is `decisionforge`.
+- The default **global** account is the configured provider (`ai_provider`), so different providers do not overwrite each other and existing per-user keys remain valid.
+- A project may opt into `ai_key_scope: project` in the local `ai-settings.yml`. Its account is `project:<project_id>:<provider>`, where `project_id` is a stable UUID in the shared `config.yml`. This lets one project appear separately in the provider's billing and statistics. Global remains the default; project scope never falls back to the global key.
+- The config stores the provider, key scope, and project ID and no secret. The API exposes only `{provider, scope, configured}` to the SPA.
+- The secret is never returned by an API endpoint, never written to a log, and never placed in a URL.
+
+### Resolution
+
+1. The settings slice persists the provider as the flat `ai_provider` key, the scope as `ai_key_scope`, and stores the credential in the OS keychain under the account selected by that scope.
+2. Global scope reads the account named by the provider. Project scope reads `project:<project_id>:<provider>`; a missing project key is an error, not a fallback.
+3. `env:NAME` reads the named environment variable. This is the documented path for CI, containers, and headless Linux.
+4. `dfcli web` accepts `DF_SECRET_STORE=memory` to run with a volatile in-memory store instead of the keychain. It exists for automated end-to-end tests and sandboxed runs that must not touch the user's real keychain; the keychain remains the default.
+5. If nothing resolves, AI features are disabled with an actionable message. There is no silent fallback to a plaintext file.
+
+### Setup and rotation
+
+- `dfcli init` generates `project_id` and the first config or AI-settings write adds it to projects created before this decision. A malformed stored UUID is rejected instead of regenerated, because a new UUID would orphan the project-scoped entry.
+- The SPA settings page collects the key and sends it once to the local service over the authenticated loopback connection.
+- The service writes it to the keychain and stores only the provider and scope in config.
+- Rotation overwrites the entry. There is no key history.
+- The UI shows whether a key is configured, never the key itself, and never a masked prefix that could leak length or characters.
+- Cloning a project copies `project_id`; on the same OS user the clone shares the same project-scoped keychain account.
+
+### When no keychain is available
+
+Headless Linux, containers, and WSL without a Secret Service have no store. In that case:
+
+- the service returns a clear error naming the missing D-Bus service;
+- the settings page offers a **session-only key** held in memory until restart;
+- the environment reference remains the durable option.
+
+This is a documented limitation, not a reason to write the key to disk.
+
+## Alternatives Considered
+
+| Alternative | Pros | Cons |
+|-------------|------|------|
+| OS keychain via go-keyring (chosen) | Protected by OS login; no new password; per-user | Linux needs a running Secret Service; small platform differences |
+| Environment variable only | Simple; CI-friendly | Poor first run; easy to leak through process listings and shell history |
+| Plaintext in `config.yml` | Simplest | The key ends up in Git and backups; unacceptable for a trust product |
+| Encrypted file with a master password | Portable | A second password to manage; key derivation and recovery become product surface |
+| Keychain only, no fallback | Strongest default | Breaks headless environments entirely |
+
+## Consequences
+
+### Positive
+
+- The key is protected by the same login the user already trusts.
+- No secret is stored in the repository.
+- Setup happens in the product, not in shell configuration.
+- The reference model keeps CI and headless use possible.
+- Project-scoped keys let users separate provider billing and statistics without putting a credential in the project.
+
+### Negative
+
+- Linux requires a Secret Service; minimal systems need the env fallback.
+- macOS may prompt for keychain access after a reboot.
+- A small platform abstraction and an in-memory fake are needed for tests.
+
+### Neutral
+
+- The key is a per-user secret, not a project artifact; it is not versioned. The project UUID is versioned, so a clone keeps the same billing identity for that OS user.
+- Losing the key means re-entering it; no recovery flow is needed.
+- Changing a project's UUID is a manual, deliberate operation because it changes which project-scoped key the project reads.
+
+## Relations
+
+- [Filesystem as the Only Storage and Configuration Source](filesystem-as-the-only-storage-and-configuration-source_5c8fcb7a-17bb-4aae-9ea2-7152e636a28f.md) — why config holds a reference, not a secret.
+- [Filesystem Configuration Layout](filesystem-configuration-layout_33bfe3e1-b282-4eb7-a440-ac2fed52c192.md) — `config.yml` carries the stable `project_id`; local AI settings carry the key scope.
+- [Own Agent Loop with an OpenAI-Compatible Client](own-agent-loop-with-an-openai-compatible-client_e64270c4-9dae-4fcd-a0a5-ce5ee816194d.md) — the consumer of the key.
+- [OpenCode as a Second AI Provider](opencode-as-a-second-ai-provider_4550a629-9c25-4e8f-b10a-a248861c210f.md) — the `opencode` account and the rule that an empty provider reads no key.
+- [Whole-Document Semantic Retrieval with an In-Memory Index](whole-document-semantic-retrieval-with-an-in-memory-index_7a8c8f45-d0e3-4ec0-bb6f-64aab5946658.md) — the separate embedding credential.
+- [Local Access Protection with a Bootstrap Token and Session Cookie](local-access-protection-with-a-bootstrap-token-and-session-cookie_312e5f9d-d5b9-47e0-99c6-faff21926268.md) — a different secret with a different lifetime.

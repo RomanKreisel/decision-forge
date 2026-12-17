@@ -1,0 +1,34 @@
+{
+  "trigger": "supersede",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "11111111-1111-4111-8111-111111111111"
+      }
+    },
+    {
+      "tool": "decision-forge.supersede_adr",
+      "args": {
+        "reference": "11111111-1111-4111-8111-111111111111",
+        "id": "88888888-8888-4888-8888-888888888888",
+        "title": "Use SQLite for embedded analytics",
+        "status": "accepted",
+        "body": "## Context\n\nAnalytics workloads outgrew the plain decision record.\n\n## Decision\n\nSQLite with WAL mode is the embedded analytics store.\n\n## Consequences\n\nBetter query throughput and clear lineage to the superseded record.",
+        "decision-makers": [
+          {
+            "name": "Example",
+            "email": "example@example.com"
+          }
+        ],
+        "summary": "Supersede the SQLite decision with the analytics-focused version"
+      }
+    }
+  ],
+  "finalText": "I wrote the superseding record and marked the old SQLite decision superseded. Both files are recorded as one change group and can be undone together.",
+  "usage": {
+    "promptTokens": 360,
+    "completionTokens": 160,
+    "totalTokens": 520
+  }
+}

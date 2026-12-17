@@ -1,0 +1,162 @@
+@if (errorCode()) {
+  <div class="detail-state error" role="alert">
+    <mat-icon aria-hidden="true">error_outline</mat-icon>
+    <p>{{ 'adr.detail.loadFailed' | transloco }}</p>
+    <button mat-flat-button color="primary" (click)="retry()">{{ 'adr.detail.retry' | transloco }}</button>
+  </div>
+} @else if (loading()) {
+  <div class="detail-state skeleton" aria-busy="true">
+    <span class="df-sr-only">{{ 'adr.detail.markdownLoading' | transloco }}</span>
+    <df-skeleton height="34px" width="60%"></df-skeleton>
+    <df-skeleton height="18px" width="40%"></df-skeleton>
+    @if (chat.available()) {
+      <div class="skeleton-summary" data-testid="adr-loading-ai">
+        <df-skeleton height="16px" width="30%"></df-skeleton>
+        <df-skeleton [lines]="2"></df-skeleton>
+      </div>
+    }
+    <div class="skeleton-toc" data-testid="adr-loading-toc">
+      <df-skeleton height="20px" width="35%"></df-skeleton>
+      <df-skeleton height="14px" width="55%"></df-skeleton>
+      <df-skeleton height="14px" width="45%"></df-skeleton>
+      <df-skeleton height="14px" width="50%"></df-skeleton>
+    </div>
+    <df-skeleton height="280px"></df-skeleton>
+  </div>
+} @else if (detail(); as adr) {
+  <article class="detail-page">
+    <header class="detail-head">
+      <div class="title-row">
+        <h1>{{ adr.title }}</h1>
+        <div class="title-actions">
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="exportService.printStarting()"
+            (click)="exportPdf()"
+            data-testid="adr-export-pdf"
+          >
+            @if (exportService.printStarting()) {
+              <mat-progress-spinner mode="indeterminate" diameter="18" aria-hidden="true" />
+            } @else {
+              <mat-icon aria-hidden="true">print</mat-icon>
+            }
+            {{ (exportService.printStarting() ? 'adr.detail.exportPdfStarting' : 'adr.detail.exportPdf') | transloco }}
+          </button>
+          <a mat-flat-button color="primary" class="edit-link" [routerLink]="editPath()">
+            <mat-icon aria-hidden="true">edit</mat-icon>
+            {{ 'adr.detail.edit' | transloco }}
+          </a>
+        </div>
+      </div>
+
+      @if (exportService.printError(); as failure) {
+        <p class="export-error" role="alert" data-testid="adr-export-pdf-error">
+          {{ 'adr.detail.exportPdfFailed' | transloco }}
+          @if (failure.message) {
+            <span class="detail">{{ failure.message }}</span>
+          }
+        </p>
+      }
+
+      <div class="meta-row">
+        <span class="pill df-status" [style]="statusStyle(adr.status)">{{ 'adr.status.' + adr.status | transloco }}</span>
+        <span class="meta-item">
+          <mat-icon aria-hidden="true">event</mat-icon>
+          {{ adr.date }}
+        </span>
+        <span class="meta-item role-summary">
+          <mat-icon aria-hidden="true">group</mat-icon>
+          {{ roleSummary() }}
+        </span>
+        <span class="meta-item id"><code>{{ adr.id }}</code></span>
+      </div>
+
+      @if (adr.labels?.length) {
+        <div class="label-row" [attr.aria-label]="'adr.detail.labels' | transloco">
+          @for (label of adr.labels ?? []; track label) {
+            <df-label-chip [name]="label" />
+          }
+        </div>
+      }
+
+      @if (superseded(); as target) {
+        <p class="superseded-note" role="note">
+          {{ 'adr.detail.supersededBy' | transloco }}
+          <a [routerLink]="target.path">{{ target.title }}</a>
+        </p>
+      }
+    </header>
+
+    @if (chat.available() && (previewLoading() || preview() || previewError())) {
+      <df-ai-answer-card
+        class="preview-card"
+        data-testid="adr-ai-preview"
+        [title]="'adr.detail.previewTitle' | transloco"
+        [badge]="'adr.detail.previewBadge' | transloco"
+        [grounded]="'adr.detail.previewGrounded' | transloco"
+        [collapsed]="prefs.adrPreviewCollapsed()"
+        (toggled)="prefs.setAdrPreviewCollapsed(!prefs.adrPreviewCollapsed())"
+      >
+        @if (previewLoading()) {
+          <df-skeleton height="14px" width="92%"></df-skeleton>
+          <df-skeleton height="14px" width="84%"></df-skeleton>
+        } @else if (previewError(); as message) {
+          <p class="preview-error" role="alert">{{ 'adr.detail.previewUnavailable' | transloco: { message } }}</p>
+        } @else {
+          <p class="preview-text">{{ preview() }}</p>
+        }
+      </df-ai-answer-card>
+    }
+
+    <div class="markdown-surface">
+      @if (adr.body.trim()) {
+        <df-markdown mode="viewer" [markdown]="adr.body" />
+      } @else {
+        <p class="empty-body">{{ 'adr.detail.emptyBody' | transloco }}</p>
+      }
+    </div>
+
+    <details class="metadata">
+      <summary>{{ 'adr.detail.metadata' | transloco }}</summary>
+      <div class="metadata-body">
+        <section>
+          <h2>{{ 'adr.detail.notes' | transloco }}</h2>
+          @if (adr.notes) {
+            <p>{{ adr.notes }}</p>
+          } @else {
+            <p class="empty-body">{{ 'adr.detail.noNotes' | transloco }}</p>
+          }
+        </section>
+
+        <section>
+          <h2>{{ 'adr.detail.roles' | transloco }}</h2>
+          @if (roleGroups().length) {
+            @for (group of roleGroups(); track group.role) {
+              <div class="role-group">
+                <h3>{{ 'adr.role.' + group.role | transloco }}</h3>
+                <ul>
+                  @for (member of group.members; track member.email + member.name) {
+                    <li>
+                      <a [href]="'mailto:' + member.email">{{ member.name }}</a>
+                      @if (member.stance) {
+                        <span class="role-pill">{{ 'adr.stance.' + member.stance | transloco }}</span>
+                      }
+                    </li>
+                  }
+                </ul>
+              </div>
+            }
+          } @else {
+            <p class="empty-body">{{ 'adr.detail.noRoles' | transloco }}</p>
+          }
+        </section>
+
+        <section>
+          <h2>{{ 'adr.detail.idLabel' | transloco }}</h2>
+          <code>{{ adr.id }}</code>
+        </section>
+      </div>
+    </details>
+  </article>
+}

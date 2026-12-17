@@ -1,0 +1,183 @@
+<mat-toolbar class="df-app-header" [attr.aria-busy]="anyLoading() ? 'true' : null">
+  <a class="brand" [attr.href]="listReturn.target()" (click)="openList($event)" [attr.aria-label]="'brand.name' | transloco">
+    <span class="logo-wrap">
+      <img
+        ngSrc="/decision-forge.png"
+        alt="Decision Forge"
+        class="logo"
+        [class.loading]="anyLoading()"
+        width="40"
+        height="40"
+      />
+      @if (anyLoading()) {
+        <mat-progress-spinner
+          class="logo-spinner"
+          mode="indeterminate"
+          diameter="24"
+          aria-hidden="true"
+        ></mat-progress-spinner>
+      }
+    </span>
+    <span class="wordmark">Decision Forge</span>
+  </a>
+
+  @if (headline()) {
+    <span class="brand-divider" aria-hidden="true"></span>
+    <span class="headline">{{ headline() }}</span>
+  }
+
+  <span class="spacer"></span>
+
+  <nav class="app-nav" [attr.aria-label]="'nav.main' | transloco">
+    @let changesLabel =
+      changes.pendingCount() > 0
+        ? ('nav.changesWithCount' | transloco: { count: changes.pendingCount() })
+        : ('nav.changes' | transloco);
+    @let lintLabel =
+      'nav.lintWithCount' | transloco: { errors: lint.errorCount(), warnings: lint.warningCount() };
+    <a
+      class="nav-tab"
+      [class.active]="isAdrs()"
+      [attr.aria-current]="isAdrs() ? 'page' : null"
+      data-testid="header-tab-adrs"
+      [attr.href]="listReturn.target()"
+      (click)="openList($event)"
+      [attr.aria-label]="'nav.adrs' | transloco"
+      [matTooltip]="'nav.adrs' | transloco"
+    >
+      <mat-icon aria-hidden="true">list_alt</mat-icon>
+      <span class="tab-label">{{ 'nav.adrs' | transloco }}</span>
+    </a>
+    <a
+      class="nav-tab"
+      [class.active]="isChanges()"
+      [attr.aria-current]="isChanges() ? 'page' : null"
+      href="/changes"
+      data-testid="header-changes"
+      (click)="openChanges($event)"
+      [attr.aria-label]="changesLabel"
+      [matTooltip]="changesLabel"
+    >
+      <mat-icon aria-hidden="true">rate_review</mat-icon>
+      <span class="tab-label">{{ 'nav.changes' | transloco }}</span>
+      @if (changes.pendingCount() > 0) {
+        <span class="tab-badge" data-testid="header-change-badge">{{ changes.pendingCount() }}</span>
+      }
+    </a>
+    <a
+      class="nav-tab"
+      [class.active]="isLint()"
+      [attr.aria-current]="isLint() ? 'page' : null"
+      href="/lint"
+      data-testid="header-lint"
+      (click)="openLint($event)"
+      [attr.aria-label]="lintLabel"
+      [matTooltip]="lintLabel"
+    >
+      <mat-icon aria-hidden="true">rule</mat-icon>
+      <span class="tab-label">{{ 'nav.lint' | transloco }}</span>
+      @if (!lint.clean() && lint.totalCount() > 0) {
+        <span
+          class="tab-badge"
+          [class.warning]="lint.errorCount() === 0"
+          data-testid="header-lint-badge"
+        >{{ lint.totalCount() }}</span>
+      }
+    </a>
+    <a
+      class="nav-tab"
+      [class.active]="isExport()"
+      [attr.aria-current]="isExport() ? 'page' : null"
+      href="/export"
+      data-testid="header-export"
+      (click)="openExport($event)"
+      [attr.aria-label]="'nav.export' | transloco"
+      [matTooltip]="'nav.export' | transloco"
+    >
+      <mat-icon aria-hidden="true">publish</mat-icon>
+      <span class="tab-label">{{ 'nav.export' | transloco }}</span>
+    </a>
+    <a
+      class="nav-tab settings-button"
+      [class.active]="isSettings()"
+      [attr.aria-current]="isSettings() ? 'page' : null"
+      href="/settings"
+      data-testid="header-settings"
+      (click)="openSettings($event)"
+      [attr.aria-label]="'nav.settings' | transloco"
+      [matTooltip]="'nav.settings' | transloco"
+    >
+      <mat-icon aria-hidden="true">settings</mat-icon>
+      <span class="tab-label">{{ 'nav.settings' | transloco }}</span>
+    </a>
+  </nav>
+
+  <span class="actions-divider" aria-hidden="true"></span>
+
+  <span class="actions">
+    @if (chat.available()) {
+      <button
+        mat-icon-button
+        type="button"
+        class="chat-toggle"
+        [class.active]="chat.drawerOpen()"
+        data-testid="header-chat"
+        [attr.aria-pressed]="chat.drawerOpen()"
+        [attr.aria-label]="'nav.chat' | transloco"
+        [matTooltip]="'nav.chat' | transloco"
+        (click)="chat.toggle()"
+      >
+        <df-forge-mark />
+      </button>
+    }
+    <button
+      mat-icon-button
+      type="button"
+      class="appearance-button"
+      [matMenuTriggerFor]="appearanceMenu"
+      [attr.aria-label]="'nav.appearance' | transloco"
+    >
+      <mat-icon>palette</mat-icon>
+    </button>
+    <mat-menu #appearanceMenu="matMenu">
+      <div class="menu-heading">{{ 'settings.themeLabel' | transloco }}</div>
+      <button mat-menu-item (click)="setTheme('system')" [attr.aria-pressed]="prefs.theme() === 'system'">
+        <mat-icon>{{ prefs.theme() === 'system' ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>
+        {{ 'settings.themeSystem' | transloco }}
+      </button>
+      <button mat-menu-item (click)="setTheme('light')" [attr.aria-pressed]="prefs.theme() === 'light'">
+        <mat-icon>{{ prefs.theme() === 'light' ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>
+        {{ 'settings.themeLight' | transloco }}
+      </button>
+      <button mat-menu-item (click)="setTheme('dark')" [attr.aria-pressed]="prefs.theme() === 'dark'">
+        <mat-icon>{{ prefs.theme() === 'dark' ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>
+        {{ 'settings.themeDark' | transloco }}
+      </button>
+      <div class="menu-heading">{{ 'settings.languageLabel' | transloco }}</div>
+      <button mat-menu-item (click)="setLanguage('auto')" [attr.aria-pressed]="prefs.language() === 'auto'">
+        <mat-icon>{{ prefs.language() === 'auto' ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>
+        {{ 'settings.languageAuto' | transloco }}
+      </button>
+      <button mat-menu-item (click)="setLanguage('en')" [attr.aria-pressed]="prefs.language() === 'en'">
+        <mat-icon>{{ prefs.language() === 'en' ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>
+        {{ 'settings.languageEn' | transloco }}
+      </button>
+      <button mat-menu-item (click)="setLanguage('de')" [attr.aria-pressed]="prefs.language() === 'de'">
+        <mat-icon>{{ prefs.language() === 'de' ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>
+        {{ 'settings.languageDe' | transloco }}
+      </button>
+    </mat-menu>
+
+    @if (canRefresh()) {
+      <button
+        mat-icon-button
+        type="button"
+        (click)="refresh()"
+        [disabled]="anyLoading()"
+        [attr.aria-label]="'nav.refresh' | transloco"
+      >
+        <mat-icon>refresh</mat-icon>
+      </button>
+    }
+  </span>
+</mat-toolbar>

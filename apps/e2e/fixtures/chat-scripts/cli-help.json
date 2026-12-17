@@ -1,0 +1,11 @@
+{
+  "trigger": "cli-help",
+  "steps": [
+    {
+      "tool": "decision-forge.cli_help",
+      "args": { "command": "adr lint" }
+    }
+  ],
+  "finalText": "The adr lint command supports the --fix flag and an optional UUID prefix.",
+  "usage": { "promptTokens": 180, "completionTokens": 60, "totalTokens": 240 }
+}

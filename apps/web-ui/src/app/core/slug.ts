@@ -1,0 +1,1 @@
+export { toKebab as slugify } from './to-kebab.util';

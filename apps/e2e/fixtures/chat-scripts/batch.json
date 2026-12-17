@@ -1,0 +1,56 @@
+{
+  "trigger": "batch",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "11111111-1111-4111-8111-111111111111"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "11111111-1111-4111-8111-111111111111",
+        "title": "Use SQLite for embedded analytics",
+        "body": "## Context\n\nLocal storage and analytics share one embedded database.\n\n## Decision\n\nWe use SQLite with WAL mode for both local storage and analytics.\n\n## Consequences\n\nOne durable local file; readers can query while a writer commits.",
+        "summary": "Retitle the storage decision"
+      }
+    },
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "22222222-2222-4222-8222-222222222222"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "22222222-2222-4222-8222-222222222222",
+        "body": "## Context\n\nThe storage decision now covers analytics.\n\n## Decision\n\nSee [the storage decision](use-sqlite-for-embedded-analytics_11111111-1111-4111-8111-111111111111.md).\n\n## Consequences\n\nNo separate analytics store to operate.",
+        "summary": "Link the API decision to the storage decision"
+      }
+    },
+    {
+      "tool": "decision-forge.create_adr",
+      "args": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "title": "Analytics migration notes",
+        "status": "proposed",
+        "body": "## Context\n\nThe migration follows [the storage decision](use-sqlite-for-embedded-analytics_11111111-1111-4111-8111-111111111111.md).\n\n## Decision\n\nMigrate analytics tables in one maintenance window.\n\n## Consequences\n\nA short read-only window for analytics.",
+        "decision-makers": [
+          {
+            "name": "Example",
+            "email": "example@example.com"
+          }
+        ],
+        "summary": "Add migration notes"
+      }
+    }
+  ],
+  "finalText": "I wrote three separate changes: the storage decision is retitled, the API decision links to the new title, and the migration notes are created.",
+  "usage": {
+    "promptTokens": 420,
+    "completionTokens": 220,
+    "totalTokens": 640
+  }
+}

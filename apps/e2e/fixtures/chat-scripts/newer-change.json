@@ -1,0 +1,25 @@
+{
+  "trigger": "newer-change",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "body": "## Context\n\nOlder context marker.\n\n## Decision\n\nOriginal decision.\n\n## Consequences\n\nOriginal consequences.\n\n## Later notes\n\nNewer marker.",
+        "summary": "Append the later notes section"
+      }
+    }
+  ],
+  "finalText": "I appended the later notes section without touching the context block.",
+  "usage": {
+    "promptTokens": 220,
+    "completionTokens": 90,
+    "totalTokens": 310
+  }
+}

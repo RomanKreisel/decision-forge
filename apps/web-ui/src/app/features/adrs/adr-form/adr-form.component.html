@@ -1,0 +1,433 @@
+@if (errorCode()) {
+  <div class="error-state">
+    <p>{{ 'adr.form.loadError' | transloco }}</p>
+    <button mat-flat-button (click)="retry()">{{ 'adr.form.retry' | transloco }}</button>
+  </div>
+} @else {
+  @if (isRefreshing()) {
+    <div class="refresh-banner" role="status" aria-live="polite">
+      {{ 'adr.form.refreshing' | transloco }}
+    </div>
+  }
+  @if (externalChange()) {
+    <div class="conflict-banner" role="alert" data-testid="external-change-banner">
+      <span>{{ 'adr.form.externalChangeBanner' | transloco }}</span>
+      <button mat-stroked-button type="button" (click)="reloadFromDisk()" data-testid="external-change-reload">
+        {{ 'adr.form.conflictReload' | transloco }}
+      </button>
+      <button mat-button type="button" (click)="dismissExternalChange()">
+        {{ 'adr.form.conflictCancel' | transloco }}
+      </button>
+    </div>
+  }
+  @if (chat.agentWriting()) {
+    <div class="agent-writing-banner" role="status" aria-live="polite" data-testid="editor-agent-writing">
+      {{ 'adr.form.agentEditing' | transloco }}
+    </div>
+  }
+  <form
+    class="editor-shell-form"
+    [class.is-refreshing]="isRefreshing()"
+    [attr.inert]="isRefreshing() || chat.agentWriting() ? '' : null"
+    [attr.aria-busy]="isRefreshing()"
+    [attr.data-dirty]="isDirty() ? 'true' : null"
+    (submit)="save($event)"
+  >
+    <mat-sidenav-container class="editor-shell" [class.is-refreshing]="isRefreshing()">
+      <mat-sidenav
+        #metaDrawer
+        position="end"
+        mode="over"
+        class="meta-sheet"
+        [attr.aria-label]="'adr.form.detailsTitle' | transloco"
+      >
+        <div class="meta-sheet-head">
+          <h2>{{ 'adr.form.detailsTitle' | transloco }}</h2>
+          <button
+            mat-icon-button
+            type="button"
+            (click)="metaDrawer.close()"
+            [attr.aria-label]="'adr.form.detailsClose' | transloco"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+
+        <div class="meta-sheet-body">
+          <df-attachments-panel [adrUuid]="uuid()" (insertMarkdown)="insertAttachment($event)" />
+          <div class="field-row">
+            <div class="field-block">
+              <mat-form-field appearance="outline">
+                <mat-label>{{ 'adr.form.statusLabel' | transloco }}</mat-label>
+                <mat-select [formField]="form.status">
+                  @for (status of statuses; track status) {
+                    <mat-option [value]="status">{{ 'adr.status.' + status | transloco }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <df-lint-findings [findings]="fieldFindings('status')" />
+            </div>
+
+            <div class="field-block">
+              <mat-form-field appearance="outline">
+                <mat-label>{{ 'adr.form.dateLabel' | transloco }}</mat-label>
+                <input matInput class="adr-date-input" [matDatepicker]="dp" [max]="maxDate()" [formField]="form.date" />
+                <mat-datepicker-toggle matIconSuffix [for]="dp"></mat-datepicker-toggle>
+                <mat-datepicker #dp></mat-datepicker>
+              </mat-form-field>
+              <df-lint-findings [findings]="fieldFindings('date')" />
+            </div>
+          </div>
+
+          @if (isSuperseded()) {
+            <div class="field-block full-width">
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>{{ 'adr.form.supersededByLabel' | transloco }}</mat-label>
+                <input matInput class="superseded-by-input" [formField]="form.supersededBy" [matAutocomplete]="auto" />
+                <mat-autocomplete
+                  #auto="matAutocomplete"
+                  [displayWith]="displaySuperseded"
+                  (optionSelected)="onSupersededPicked($event.option.value)"
+                >
+                  @for (adr of filteredSuperseded(); track adr.id) {
+                    <mat-option [value]="adr">{{ adr.title }}</mat-option>
+                  }
+                </mat-autocomplete>
+              </mat-form-field>
+              <df-lint-findings [findings]="fieldFindings('supersededBy')" />
+            </div>
+          }
+
+          <div class="field-block full-width">
+            <mat-form-field appearance="outline" class="full-width">
+              <mat-label>{{ 'adr.form.notesLabel' | transloco }}</mat-label>
+              <textarea matInput [formField]="form.notes" rows="4"></textarea>
+            </mat-form-field>
+            <df-lint-findings [findings]="fieldFindings('notes')" />
+          </div>
+
+          <div class="field-block full-width">
+            <mat-form-field appearance="outline" class="full-width">
+              <mat-label>{{ 'adr.form.labelsLabel' | transloco }}</mat-label>
+              <mat-select multiple [formField]="form.labels">
+                @for (label of availableLabels(); track label) {
+                  <mat-option [value]="label">{{ label }}</mat-option>
+                }
+                @for (label of extraLabels(); track label) {
+                  <mat-option [value]="label">{{ label }}</mat-option>
+                }
+              </mat-select>
+              <mat-hint>{{ 'adr.form.labelsHint' | transloco }}</mat-hint>
+            </mat-form-field>
+            <df-lint-findings [findings]="fieldFindings('labels')" />
+          </div>
+
+          <div class="label-suggest-row">
+            <button
+              type="button"
+              mat-stroked-button
+              (click)="suggestLabels()"
+              [disabled]="labelSuggestionLoading() || !aiAvailable() || availableLabels().length === 0"
+            >
+              {{ (labelSuggestionLoading() ? 'adr.form.labelSuggestionLoading' : 'adr.form.suggestLabels') | transloco }}
+            </button>
+            @if (labelSuggestionNotice(); as notice) {
+              <span class="label-suggestion-notice" role="status" data-testid="label-suggestion-notice">{{ notice | transloco }}</span>
+            }
+            @if (labelSuggestion(); as suggestion) {
+              <div class="label-suggestion" role="status">
+                @if (suggestion.added.length) {
+                  @for (label of suggestion.added; track label) {
+                    <span class="suggest-add">+{{ label }}</span>
+                  }
+                }
+                @if (suggestion.removed.length) {
+                  @for (label of suggestion.removed; track label) {
+                    <span class="suggest-remove">−{{ label }}</span>
+                  }
+                }
+                @if (!suggestion.added.length && !suggestion.removed.length) {
+                  <span class="suggest-none">{{ 'adr.form.labelSuggestionNone' | transloco }}</span>
+                }
+                <button type="button" mat-button (click)="applyLabelSuggestion()">{{ 'adr.form.applyLabels' | transloco }}</button>
+                <button
+                  type="button"
+                  mat-icon-button
+                  [attr.aria-label]="'adr.form.dismissLabels' | transloco"
+                  (click)="dismissLabelSuggestion()"
+                >
+                  <mat-icon>close</mat-icon>
+                </button>
+              </div>
+            }
+          </div>
+
+          <h3>{{ 'adr.form.rolesLabel' | transloco }}</h3>
+          <df-lint-findings [findings]="fieldFindings('decision-makers')" />
+          <df-lint-findings [findings]="fieldFindings('consulted')" />
+          <df-lint-findings [findings]="fieldFindings('informed')" />
+          @for (member of form.roles; track member) {
+            @if (editingIndex() === $index) {
+              <div class="role-editor">
+                <div class="field-row">
+                  <div class="field-block">
+                    <mat-form-field appearance="outline">
+                      <mat-label>{{ 'adr.form.roleLabel' | transloco }}</mat-label>
+                      <mat-select class="role-select" [formField]="member.role" (selectionChange)="onRoleChanged($index, $event.value)">
+                        @for (role of roles; track role) {
+                          <mat-option [value]="role">{{ 'adr.role.' + role | transloco }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  </div>
+                  <div class="field-block">
+                    <mat-form-field appearance="outline">
+                      <mat-label>{{ 'adr.form.nameLabel' | transloco }}</mat-label>
+                      <input matInput class="role-name-input" [formField]="member.name" />
+                    </mat-form-field>
+                  </div>
+                  <div class="field-block">
+                    <mat-form-field appearance="outline">
+                      <mat-label>{{ 'adr.form.emailLabel' | transloco }}</mat-label>
+                      <input matInput class="role-email-input" [formField]="member.email" />
+                    </mat-form-field>
+                  </div>
+                  @if (member.role().value() === 'decision-makers') {
+                    <div class="field-block">
+                      <mat-form-field appearance="outline">
+                        <mat-label>{{ 'adr.form.stanceLabel' | transloco }}</mat-label>
+                        <mat-select class="role-stance-select" [formField]="member.stance">
+                          <mat-option value="">{{ 'adr.form.stanceNone' | transloco }}</mat-option>
+                          @for (stance of stances; track stance) {
+                            <mat-option [value]="stance">{{ 'adr.stance.' + stance | transloco }}</mat-option>
+                          }
+                        </mat-select>
+                      </mat-form-field>
+                    </div>
+                  }
+                </div>
+                <div class="role-editor-actions">
+                  <button type="button" mat-button (click)="cancelRoleMember($index)">
+                    {{ 'adr.form.cancel' | transloco }}
+                  </button>
+                  <button type="button" mat-flat-button color="primary" (click)="saveRoleMember($index)">
+                    {{ 'adr.form.save' | transloco }}
+                  </button>
+                </div>
+              </div>
+            } @else {
+              <div class="role-card">
+                <div class="role-info">
+                  <a
+                    class="role-email"
+                    [href]="'mailto:' + member.email().value()"
+                    [title]="member.email().value()"
+                  >
+                    {{ member.name().value() }}
+                  </a>
+                  <span class="role-pill">{{ 'adr.role.' + member.role().value() | transloco }}</span>
+                  @if (member.stance().value()) {
+                    <span class="role-pill">{{ 'adr.stance.' + member.stance().value() | transloco }}</span>
+                  }
+                </div>
+                <div class="role-card-actions">
+                  <button
+                    type="button"
+                    mat-icon-button
+                    [attr.aria-label]="'adr.form.editRoleMember' | transloco"
+                    (click)="startEditRoleMember($index)"
+                  >
+                    <mat-icon>edit</mat-icon>
+                  </button>
+                  <button
+                    type="button"
+                    mat-icon-button
+                    [attr.aria-label]="'adr.form.removeRoleMember' | transloco"
+                    (click)="removeRoleMember($index)"
+                  >
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                </div>
+              </div>
+            }
+          }
+          <div class="role-actions">
+            <button type="button" mat-stroked-button (click)="startAddRoleMember()">
+              <mat-icon>add</mat-icon>
+              {{ 'adr.form.addRoleMember' | transloco }}
+            </button>
+          </div>
+        </div>
+
+        <div class="meta-sheet-actions">
+          <button mat-flat-button color="primary" type="button" (click)="metaDrawer.close()">
+            {{ 'adr.form.detailsDone' | transloco }}
+          </button>
+        </div>
+      </mat-sidenav>
+
+      <mat-sidenav-content class="editor-content">
+        <div class="editor-page">
+          <h1 class="df-sr-only">
+            {{ (mode() === 'create' ? 'adr.form.titleCreate' : 'adr.form.titleEdit') | transloco }}
+          </h1>
+          <div class="editor-toolbar">
+            <button
+              mat-stroked-button
+              type="button"
+              class="details-button"
+              [attr.aria-label]="'adr.form.detailsButton' | transloco"
+              (click)="metaDrawer.open()"
+            >
+              <mat-icon>tune</mat-icon>
+              {{ 'adr.form.detailsButton' | transloco }}
+            </button>
+
+            <span class="summary-chip status-pill df-status" [style]="statusStyle(form.status().value())">
+              {{ 'adr.status.' + form.status().value() | transloco }}
+            </span>
+            @if (metaDate()) {
+              <span class="summary-chip">
+                <mat-icon aria-hidden="true">event</mat-icon>
+                {{ metaDate() }}
+              </span>
+            }
+            <span class="summary-chip role-summary">
+              <mat-icon aria-hidden="true">group</mat-icon>
+              {{ roleSummary() }}
+            </span>
+
+            <span class="spacer"></span>
+
+            @if (showTemplatePicker()) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="template-field">
+                <mat-label>{{ 'adr.form.templateLabel' | transloco }}</mat-label>
+                <mat-select
+                  #templateSelect
+                  class="template-select"
+                  [value]="selectedTemplateName()"
+                  (selectionChange)="onTemplateSelected($event.value)"
+                >
+                  @for (template of templates(); track template.name) {
+                    <mat-option [value]="template.name">{{ template.name }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            }
+
+            <button
+              type="button"
+              mat-icon-button
+              class="adr-link-button"
+              (click)="editor.insertAdrLink()"
+              [attr.aria-label]="'adr.linkButtonTooltip' | transloco"
+              [attr.title]="'adr.linkButtonTooltip' | transloco"
+            >
+              <mat-icon>link</mat-icon>
+            </button>
+
+            @if (mode() === 'edit') {
+              <button
+                type="button"
+                mat-icon-button
+                class="attachment-upload-button"
+                (click)="toolbarUpload.click()"
+                [matTooltip]="'attachments.upload' | transloco"
+                [attr.aria-label]="'attachments.upload' | transloco"
+                data-testid="toolbar-attachment-upload"
+              >
+                <mat-icon>upload</mat-icon>
+              </button>
+              <input #toolbarUpload type="file" hidden multiple (change)="onToolbarUpload($event)" />
+            } @else {
+              <span [matTooltip]="'attachments.saveFirst' | transloco" matTooltipPosition="above">
+                <button
+                  type="button"
+                  mat-icon-button
+                  class="attachment-upload-button"
+                  disabled
+                  [attr.aria-label]="'attachments.saveFirst' | transloco"
+                  data-testid="toolbar-attachment-upload-disabled"
+                >
+                  <mat-icon>upload</mat-icon>
+                </button>
+              </span>
+            }
+
+            @if (surface() === 'wysiwyg') {
+              <button
+                type="button"
+                mat-icon-button
+                class="slash-menu-button"
+                (click)="editor.openSlashMenu()"
+                [matTooltip]="'adr.form.slashMenu' | transloco"
+                [attr.aria-label]="'adr.form.slashMenu' | transloco"
+                data-testid="toolbar-slash-menu"
+              >
+                <mat-icon>add_box</mat-icon>
+              </button>
+            }
+
+            <div class="surface-toggle" role="group" [attr.aria-label]="'adr.form.surfaceLabel' | transloco">
+              <button
+                type="button"
+                [class.selected]="surface() === 'markdown'"
+                [attr.aria-pressed]="surface() === 'markdown'"
+                (click)="setSurface('markdown')"
+              >
+                {{ 'adr.form.surfaceMarkdown' | transloco }}
+              </button>
+              <button
+                type="button"
+                [class.selected]="surface() === 'wysiwyg'"
+                [attr.aria-pressed]="surface() === 'wysiwyg'"
+                (click)="setSurface('wysiwyg')"
+              >
+                {{ 'adr.form.surfaceWysiwyg' | transloco }}
+              </button>
+            </div>
+
+            <div class="toolbar-actions">
+              <button type="button" mat-button (click)="cancel()">{{ 'adr.form.cancel' | transloco }}</button>
+              <button type="submit" mat-flat-button color="primary" [disabled]="isRefreshing()">
+                {{ 'adr.form.save' | transloco }}
+              </button>
+            </div>
+          </div>
+
+          @if (showFilenameNotice()) {
+            <div class="filename-banner" role="status" data-testid="adr-filename-banner">
+              <span>
+                {{ (filenameNoticeActionable() ? 'adr.form.lint.filenameTitleMismatch' : 'adr.form.lint.filenamePending') | transloco }}
+              </span>
+              @if (filenameNoticeActionable()) {
+                <button type="button" mat-button data-testid="adr-filename-fix" (click)="fixFilename()">
+                  {{ 'lint.fix' | transloco }}
+                </button>
+              }
+            </div>
+          }
+          @if (unmappedFindings().length) {
+            <df-lint-findings [findings]="unmappedFindings()" />
+          }
+          @if (schemaRejection(); as detail) {
+            <div class="schema-rejection" role="alert">{{ 'adr.form.schemaRejected' | transloco }}: {{ detail }}</div>
+          }
+
+          <div class="editor-body">
+            <df-markdown
+              #editor
+              mode="editor"
+              [adrId]="uuid()"
+              [surface]="surface()"
+              [formField]="form.body"
+              [adrLinks]="adrLinks()"
+            />
+          </div>
+          <df-lint-findings [findings]="fieldFindings('title')" />
+          <df-lint-findings [findings]="fieldFindings('body')" />
+        </div>
+      </mat-sidenav-content>
+    </mat-sidenav-container>
+  </form>
+}

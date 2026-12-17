@@ -1,0 +1,8 @@
+{
+  "trigger": "summary-listing",
+  "steps": [
+    { "tool": "decision-forge.list_adrs", "args": { "aiEnrich": true } }
+  ],
+  "finalText": "I listed the corpus with AI summaries and labels.",
+  "usage": { "promptTokens": 180, "completionTokens": 60, "totalTokens": 240 }
+}

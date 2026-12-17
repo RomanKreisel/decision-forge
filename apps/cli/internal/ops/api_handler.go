@@ -1,0 +1,1244 @@
+package ops
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"git.romankreisel.de/decision-forge/pkg/adr"
+	"git.romankreisel.de/decision-forge/pkg/adr/bodylinks"
+	"git.romankreisel.de/decision-forge/pkg/adrsummary"
+	"git.romankreisel.de/decision-forge/pkg/adrtemplate"
+	aiopenrouter "git.romankreisel.de/decision-forge/pkg/ai/openrouter"
+	"git.romankreisel.de/decision-forge/pkg/ai/prompts"
+	"git.romankreisel.de/decision-forge/pkg/api"
+	"git.romankreisel.de/decision-forge/pkg/changes"
+	"git.romankreisel.de/decision-forge/pkg/config"
+	"git.romankreisel.de/decision-forge/pkg/secrets"
+	"git.romankreisel.de/decision-forge/pkg/workspace"
+	"github.com/danielgtaylor/huma/v2"
+)
+
+// APIHandler implements the HTTP API using the ADR repository.
+type APIHandler struct {
+	// repo and templates are the fallback when no project root is wired (tests
+	// and spec generation). With a project root, every request resolves the
+	// current on-disk config instead.
+	repo      *adr.FSAdrRepository
+	bodyLinks adr.BodyLinkAdapter
+	templates *adrtemplate.Store
+
+	projectRoot string
+	secrets     secrets.Store
+	aiClient    *aiopenrouter.Client
+	aiFactory   aiRuntimeFactory
+	configMu    sync.Mutex
+	cliHelp     func(...string) (string, error)
+
+	// chat wiring is built lazily on first chat request (project state
+	// directory, change store, and the guarded target stores).
+	chatMu sync.Mutex
+	chat   *chatWiring
+
+	// changesStore is the one store shared by the chat tools, the API, and the
+	// content-write observers on every per-request repository instance.
+	changesMu    sync.Mutex
+	changesStore *changes.Store
+}
+
+// APIHandlerOption customizes an APIHandler.
+type APIHandlerOption func(*APIHandler)
+
+// WithTemplateStore sets the store used by the ADR template endpoints.
+func WithTemplateStore(store *adrtemplate.Store) APIHandlerOption {
+	return func(h *APIHandler) {
+		h.templates = store
+	}
+}
+
+// WithProjectConfig enables live project configuration and gives the handler
+// the project root used to re-read config.yml on each request.
+func WithProjectConfig(projectRoot string) APIHandlerOption {
+	return func(h *APIHandler) {
+		h.projectRoot = projectRoot
+	}
+}
+
+// WithSecretStore enables the API-key endpoints with the given secret store.
+func WithSecretStore(store secrets.Store) APIHandlerOption {
+	return func(h *APIHandler) {
+		h.secrets = store
+	}
+}
+
+// WithOpenRouterClient injects the provider client used for model-catalog and
+// semantic-search calls. The production default uses OpenRouter's API root.
+func WithOpenRouterClient(client *aiopenrouter.Client) APIHandlerOption {
+	return func(h *APIHandler) {
+		h.aiClient = client
+	}
+}
+
+// WithAIProviderFactory injects the provider runtime factory. Tests use it to
+// drive the catalog, connection tests, and chat without a network call.
+func WithAIProviderFactory(factory aiRuntimeFactory) APIHandlerOption {
+	return func(h *APIHandler) {
+		h.aiFactory = factory
+	}
+}
+
+// WithCLIHelp injects the dfcli help renderer used by the chat's cli_help tool.
+func WithCLIHelp(help func(...string) (string, error)) APIHandlerOption {
+	return func(h *APIHandler) {
+		h.cliHelp = help
+	}
+}
+
+// NewAPIHandler creates a new API handler for the given repository. Without
+// WithTemplateStore it exposes the default template path below the repository
+// directory.
+func NewAPIHandler(repo *adr.FSAdrRepository, opts ...APIHandlerOption) *APIHandler {
+	h := &APIHandler{repo: repo, bodyLinks: bodylinks.Adapter{}, aiClient: aiopenrouter.NewClient("")}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(h)
+		}
+	}
+	if h.templates == nil {
+		h.templates = adrtemplate.NewStore(repo.Dir(), []config.TemplateRef{
+			{Name: adrtemplate.DefaultTemplateName, Path: adrtemplate.DefaultTemplatePath},
+		})
+	}
+	return h
+}
+
+// projectService returns the workspace service for the current config. It is
+// the single write path: repository, journal, and maintenance scopes.
+func (h *APIHandler) projectService() (*workspace.Service, error) {
+	if h.projectRoot == "" {
+		return workspace.Open(h.repo.Dir(), h.repo.Dir()), nil
+	}
+	cfg, err := config.Load(h.projectRoot)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return workspace.Open(h.projectRoot, cfg.AdrDirAbs(h.projectRoot)), nil
+}
+
+// projectRepo returns the repository for the current on-disk config. It falls
+// back to the repository configured at startup when no project root is wired.
+// allowedLabels returns the project's effective label taxonomy. A handler
+// without a project root (tests, in-memory setups) uses the built-in default.
+func (h *APIHandler) allowedLabels() []string {
+	if h.projectRoot == "" {
+		return config.DefaultLabels()
+	}
+	cfg, err := config.Load(h.projectRoot)
+	if err != nil {
+		return config.DefaultLabels()
+	}
+	return cfg.EffectiveLabels()
+}
+
+func (h *APIHandler) projectRepo() (*adr.FSAdrRepository, error) {
+	svc, err := h.projectService()
+	if err != nil {
+		return nil, err
+	}
+	repo := svc.Repo()
+	if h.projectRoot != "" {
+		store := h.changeStore()
+		repo.SetContentWriteObserver(func(event adr.ContentWrite) {
+			_ = store.RebaseAfterWrite(changes.TargetRef{
+				Target: changes.TargetADR, ADRUUID: event.UUID, Path: event.Path,
+			}, event.NewContent, !event.Deleted)
+		})
+	}
+	return repo, nil
+}
+
+// projectTemplates returns a template store for the current on-disk config.
+func (h *APIHandler) projectTemplates() (*adrtemplate.Store, error) {
+	if h.projectRoot == "" {
+		return h.templates, nil
+	}
+	cfg, err := config.Load(h.projectRoot)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	store := adrtemplate.NewStore(cfg.AdrDirAbs(h.projectRoot), cfg.Templates)
+	changesStore := h.changeStore()
+	store.SetContentWriteObserver(func(event adrtemplate.ContentWrite) {
+		_ = changesStore.RebaseAfterWrite(changes.TargetRef{
+			Target: changes.TargetTemplate, TemplateName: event.Name, Path: event.Path,
+		}, event.NewContent, !event.Deleted)
+	})
+	return store, nil
+}
+
+// changeStore returns the process-wide change store for this project.
+func (h *APIHandler) changeStore() *changes.Store {
+	h.changesMu.Lock()
+	defer h.changesMu.Unlock()
+	if h.changesStore == nil {
+		h.changesStore = changes.NewStore(h.projectRoot)
+	}
+	return h.changesStore
+}
+
+func (h *APIHandler) lookup(repo *adr.FSAdrRepository) (adr.SlugLookup, error) {
+	adrs, err := repo.All()
+	if err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	return adr.NewSlugLookup(adrs), nil
+}
+
+func (h *APIHandler) adrToBody(repo *adr.FSAdrRepository, a *adr.ADR) (api.ADRBody, error) {
+	lookup, err := h.lookup(repo)
+	if err != nil {
+		return api.ADRBody{}, err
+	}
+	return api.ADRBody{
+		ID:             a.Frontmatter.ID,
+		Title:          a.Title,
+		Status:         a.Frontmatter.Status,
+		SupersededBy:   adr.CanonicalizeSupersededBy(a.Frontmatter.SupersededBy, lookup),
+		Date:           a.Frontmatter.Date,
+		DecisionMakers: toRoleMembers(a.Frontmatter.DecisionMakers),
+		Consulted:      toRoleMembers(a.Frontmatter.Consulted),
+		Informed:       toRoleMembers(a.Frontmatter.Informed),
+		Notes:          a.Frontmatter.Notes,
+		Labels:         fromLabels(a.Frontmatter.Labels),
+		Body:           h.bodyLinks.Canonicalize(a.Body, lookup),
+	}, nil
+}
+
+// fromLabels trims surrounding whitespace and preserves the caller's order.
+func fromLabels(labels []string) []string {
+	if len(labels) == 0 {
+		return nil
+	}
+	out := make([]string, len(labels))
+	for i, label := range labels {
+		out[i] = strings.TrimSpace(label)
+	}
+	return out
+}
+
+// relativizeReferences converts incoming API-form references (body links and
+// supersededBy) to the on-disk form before linting or writing.
+func (h *APIHandler) relativizeReferences(repo *adr.FSAdrRepository, a *adr.ADR) error {
+	lookup, err := h.lookup(repo)
+	if err != nil {
+		return err
+	}
+	a.Body = h.bodyLinks.Relativize(a.Body, lookup)
+	if strings.TrimSpace(a.Frontmatter.SupersededBy) != "" {
+		normalized, ok := adr.RelativizeSupersededBy(a.Frontmatter.SupersededBy, lookup)
+		if !ok {
+			return fmt.Errorf("%w: %q", adr.ErrUnresolvedSupersededBy, a.Frontmatter.SupersededBy)
+		}
+		a.Frontmatter.SupersededBy = normalized
+	}
+	return nil
+}
+
+func toRoleMembers(members []adr.RoleMember) []api.RoleMemberBody {
+	if len(members) == 0 {
+		return nil
+	}
+	out := make([]api.RoleMemberBody, 0, len(members))
+	for _, member := range members {
+		out = append(out, api.RoleMemberBody{Name: member.Name, Email: member.Email, Stance: member.Stance})
+	}
+	return out
+}
+
+func fromRoleMembers(members []api.RoleMemberBody) []adr.RoleMember {
+	if len(members) == 0 {
+		return nil
+	}
+	out := make([]adr.RoleMember, 0, len(members))
+	for _, member := range members {
+		out = append(out, adr.RoleMember{Name: member.Name, Email: member.Email, Stance: member.Stance})
+	}
+	return out
+}
+
+func (h *APIHandler) bodyToADR(body api.ADRBody) *adr.ADR {
+	return &adr.ADR{
+		Frontmatter: adr.Frontmatter{
+			ID:             body.ID,
+			Status:         body.Status,
+			SupersededBy:   body.SupersededBy,
+			Date:           body.Date,
+			DecisionMakers: fromRoleMembers(body.DecisionMakers),
+			Consulted:      fromRoleMembers(body.Consulted),
+			Informed:       fromRoleMembers(body.Informed),
+			Notes:          body.Notes,
+			Labels:         fromLabels(body.Labels),
+		},
+		Title: body.Title,
+		Body:  body.Body,
+	}
+}
+
+// hasErrorFindings reports whether any finding has error severity. Warnings
+// are informational and must not block a write. Filename findings are excluded
+// because a title change leaves the filename stale until the fixer runs; the
+// writable-corpus guard still refuses a real filename/UUID mismatch.
+func hasErrorFindings(findings []adr.Finding) bool {
+	for _, f := range findings {
+		if f.Severity == adr.SeverityError && f.Field != "filename" && f.Field != "attachment" {
+			return true
+		}
+	}
+	return false
+}
+
+// hasDuplicateFinding reports whether a validation result is an identity
+// conflict, which the API maps to 409 rather than a 400 field error.
+func hasDuplicateFinding(findings []adr.Finding) bool {
+	for _, f := range findings {
+		if f.Severity == adr.SeverityError && (f.Code == "duplicateId" || f.Code == "duplicateTitle") {
+			return true
+		}
+	}
+	return false
+}
+
+func findingToBody(f adr.Finding) api.FindingBody {
+	return api.FindingBody{
+		Line:     f.Line,
+		Severity: string(f.Severity),
+		Code:     f.Code,
+		Field:    f.Field,
+		Target:   f.Target,
+		Message:  f.Message,
+	}
+}
+
+// GetHealth returns the health status.
+func (h *APIHandler) GetHealth(ctx context.Context) (*api.HealthOutput, error) {
+	return &api.HealthOutput{Body: api.HealthBody{Status: "healthy"}}, nil
+}
+
+// ListAdrs returns all ADRs plus the diagnostics of the scan.
+func (h *APIHandler) ListAdrs(ctx context.Context, input *api.ListAdrsInput) (*api.ListAdrsOutput, error) {
+	svc, err := h.projectService()
+	if err != nil {
+		return nil, err
+	}
+	adrs, diagnostics, err := svc.List()
+	if err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	counts := map[string]int{}
+	for _, a := range adrs {
+		if a.Frontmatter.ID != "" {
+			counts[strings.ToLower(a.Frontmatter.ID)]++
+		}
+	}
+	items := make([]api.ADRListItem, 0, len(adrs))
+	for _, a := range adrs {
+		if strings.TrimSpace(a.Frontmatter.ID) == "" {
+			continue
+		}
+		items = append(items, api.ADRListItem{
+			ID:        a.Frontmatter.ID,
+			Title:     a.Title,
+			Status:    a.Frontmatter.Status,
+			Date:      a.Frontmatter.Date,
+			Labels:    fromLabels(a.Frontmatter.Labels),
+			Ambiguous: counts[strings.ToLower(a.Frontmatter.ID)] > 1,
+		})
+	}
+	body := api.ListAdrsBody{
+		Items:       items,
+		Diagnostics: toDiagnosticBodies(diagnostics),
+		Generation:  svc.Repo().Generation(),
+	}
+	return &api.ListAdrsOutput{Body: body}, nil
+}
+
+// toDiagnosticBodies converts repository diagnostics to API bodies.
+func toDiagnosticBodies(diagnostics []adr.Diagnostic) []api.DiagnosticBody {
+	out := make([]api.DiagnosticBody, 0, len(diagnostics))
+	for _, d := range diagnostics {
+		out = append(out, api.DiagnosticBody{Path: d.Path, Kind: string(d.Kind), Message: d.Message})
+	}
+	return out
+}
+
+// GetAdr returns a single ADR.
+func (h *APIHandler) GetAdr(ctx context.Context, input *api.GetAdrInput) (*api.GetAdrOutput, error) {
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	a, etag, err := repo.GetByUUID(input.AdrUUID)
+	if err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	body, err := h.adrToBody(repo, a)
+	if err != nil {
+		return nil, err
+	}
+	return &api.GetAdrOutput{Body: body, ETag: api.FormatETag(etag)}, nil
+}
+
+// GetAdrPreview returns a short AI-generated preview for one ADR.
+func (h *APIHandler) GetAdrPreview(ctx context.Context, input *api.GetAdrPreviewInput) (*api.GetAdrPreviewOutput, error) {
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := repo.GetByUUID(input.AdrUUID); err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	prov, _, cfg, err := h.chatProviderFactory(ctx)
+	if err != nil {
+		return nil, huma.Error503ServiceUnavailable("AI is unavailable for this project")
+	}
+	service := adrsummary.NewService(cfg.AdrDirAbs(h.projectRoot), cfg.AISummaryModel, prov)
+	preview, err := service.Preview(ctx, input.AdrUUID)
+	if err != nil {
+		if errors.Is(err, adr.ErrNotFound) {
+			return nil, huma.Error404NotFound("ADR not found")
+		}
+		return nil, huma.Error502BadGateway(fmt.Sprintf("ADR preview failed: %v", err))
+	}
+	return &api.GetAdrPreviewOutput{Body: api.AdrPreviewBody{Preview: preview}}, nil
+}
+
+// CreateAdr creates a new ADR.
+func (h *APIHandler) CreateAdr(ctx context.Context, input *api.CreateAdrInput) (*api.CreateAdrOutput, error) {
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	a := h.bodyToADR(input.Body)
+	if err := h.relativizeReferences(repo, a); err != nil {
+		return nil, err
+	}
+	findings, err := h.lintInFlight(repo, a, false)
+	if err != nil {
+		return nil, err
+	}
+	if hasErrorFindings(findings) {
+		if hasDuplicateFinding(findings) {
+			return nil, huma.Error409Conflict("duplicate ADR identity")
+		}
+		return nil, huma.Error400BadRequest("ADR validation failed")
+	}
+	created, err := repo.Create(a)
+	if err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	body, err := h.adrToBody(repo, created)
+	if err != nil {
+		return nil, err
+	}
+	return &api.CreateAdrOutput{Body: body}, nil
+}
+
+// UpdateAdr updates an existing ADR.
+func (h *APIHandler) UpdateAdr(ctx context.Context, input *api.UpdateAdrInput) (*api.UpdateAdrOutput, error) {
+	if strings.TrimSpace(input.IfMatch) == "" {
+		return nil, huma.Error428PreconditionRequired("If-Match header is required")
+	}
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	a := h.bodyToADR(input.Body)
+	a.Frontmatter.ID = input.AdrUUID
+	if err := h.relativizeReferences(repo, a); err != nil {
+		return nil, err
+	}
+	findings, err := h.lintInFlight(repo, a, true)
+	if err != nil {
+		return nil, err
+	}
+	if hasErrorFindings(findings) {
+		if hasDuplicateFinding(findings) {
+			return nil, huma.Error409Conflict("duplicate ADR identity")
+		}
+		return nil, huma.Error400BadRequest("ADR validation failed")
+	}
+	updated, etag, err := repo.Update(input.AdrUUID, a, api.ParseIfMatch(input.IfMatch))
+	if err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	body, err := h.adrToBody(repo, updated)
+	if err != nil {
+		return nil, err
+	}
+	return &api.UpdateAdrOutput{Body: body, ETag: api.FormatETag(etag)}, nil
+}
+
+// DeleteAdr deletes an existing ADR.
+func (h *APIHandler) DeleteAdr(ctx context.Context, input *api.DeleteAdrInput) (*api.DeleteAdrOutput, error) {
+	if strings.TrimSpace(input.IfMatch) == "" {
+		return nil, huma.Error428PreconditionRequired("If-Match header is required")
+	}
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	if err := repo.Delete(input.AdrUUID, api.ParseIfMatch(input.IfMatch)); err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	return &api.DeleteAdrOutput{Body: api.DeleteBody{Deleted: true}}, nil
+}
+
+// ValidateAdr validates an ADR draft in create mode.
+func (h *APIHandler) ValidateAdr(ctx context.Context, input *api.ValidateAdrInput) (*api.ValidateAdrOutput, error) {
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	a := h.bodyToADR(input.Body)
+	if err := h.relativizeReferences(repo, a); err != nil {
+		return nil, err
+	}
+	findings, err := h.lintInFlight(repo, a, false)
+	if err != nil {
+		return nil, err
+	}
+	return &api.ValidateAdrOutput{Body: findingsToBody(findings)}, nil
+}
+
+// ValidateAdrEdit validates an ADR draft in edit mode.
+func (h *APIHandler) ValidateAdrEdit(ctx context.Context, input *api.ValidateAdrEditInput) (*api.ValidateAdrOutput, error) {
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	a := h.bodyToADR(input.Body)
+	a.Frontmatter.ID = input.AdrUUID
+	if err := h.relativizeReferences(repo, a); err != nil {
+		return nil, err
+	}
+	findings, err := h.lintInFlight(repo, a, true)
+	if err != nil {
+		return nil, err
+	}
+	return &api.ValidateAdrOutput{Body: findingsToBody(findings)}, nil
+}
+
+// attachmentStore resolves the current project's attachment store.
+func (h *APIHandler) attachmentStore() (*adr.AttachmentStore, error) {
+	if h.projectRoot == "" {
+		if h.repo == nil {
+			return nil, huma.Error500InternalServerError("attachment store is not configured")
+		}
+		return adr.NewAttachmentStore(h.repo.Dir(), 0), nil
+	}
+	cfg, err := config.Load(h.projectRoot)
+	if err != nil {
+		return nil, huma.Error500InternalServerError(fmt.Sprintf("read config: %v", err))
+	}
+	return adr.NewAttachmentStore(cfg.AdrDirAbs(h.projectRoot), cfg.Attachments.MaxFileBytes), nil
+}
+
+func mapAttachmentError(err error) error {
+	switch {
+	case errors.Is(err, adr.ErrAttachmentTooLarge):
+		return huma.Error413RequestEntityTooLarge(err.Error())
+	case errors.Is(err, adr.ErrAttachmentUnsupported):
+		return huma.Error415UnsupportedMediaType(err.Error())
+	case errors.Is(err, adr.ErrAttachmentNotFound):
+		return huma.Error404NotFound(err.Error())
+	case errors.Is(err, adr.ErrAttachmentInvalid):
+		return huma.Error400BadRequest(err.Error())
+	default:
+		return huma.Error500InternalServerError(err.Error())
+	}
+}
+
+func attachmentToBody(a adr.Attachment) api.AttachmentBody {
+	return api.AttachmentBody{
+		Filename:    a.Filename,
+		Path:        a.Path(),
+		Size:        a.Size,
+		ContentType: a.ContentType,
+		Hash:        a.Hash,
+		Inline:      a.Inline,
+		Ref:         a.Ref(),
+	}
+}
+
+// etagMatches compares an If-None-Match/If-Match header with a hash.
+func etagMatches(header, hash string) bool {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return false
+	}
+	if header == "*" {
+		return true
+	}
+	return strings.Trim(header, `"`) == hash
+}
+
+// ListAdrAttachments lists the files owned by one ADR.
+func (h *APIHandler) ListAdrAttachments(_ context.Context, input *api.ListAdrAttachmentsInput) (*api.ListAdrAttachmentsOutput, error) {
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := repo.GetByUUID(input.AdrUUID); err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	store, err := h.attachmentStore()
+	if err != nil {
+		return nil, err
+	}
+	items, err := store.List(input.AdrUUID)
+	if err != nil {
+		return nil, mapAttachmentError(err)
+	}
+	body := make([]api.AttachmentBody, 0, len(items))
+	for _, item := range items {
+		body = append(body, attachmentToBody(item))
+	}
+	return &api.ListAdrAttachmentsOutput{Body: body}, nil
+}
+
+// UploadAdrAttachment validates and stores one file owned by the ADR.
+func (h *APIHandler) UploadAdrAttachment(_ context.Context, input *api.UploadAdrAttachmentInput) (*api.UploadAdrAttachmentOutput, error) {
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := repo.GetByUUID(input.AdrUUID); err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	store, err := h.attachmentStore()
+	if err != nil {
+		return nil, err
+	}
+	file := input.RawBody.Data().File
+	if store.MaxFileBytes() > 0 && file.Size > store.MaxFileBytes() {
+		return nil, huma.Error413RequestEntityTooLarge(fmt.Sprintf("attachment exceeds the %d byte limit", store.MaxFileBytes()))
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return nil, huma.Error400BadRequest("read attachment: " + err.Error())
+	}
+	stored, err := store.Upload(input.AdrUUID, file.Filename, data)
+	if err != nil {
+		return nil, mapAttachmentError(err)
+	}
+	return &api.UploadAdrAttachmentOutput{Body: attachmentToBody(*stored)}, nil
+}
+
+// GetAdrAttachment streams one attachment's bytes with safe headers.
+func (h *APIHandler) GetAdrAttachment(_ context.Context, input *api.GetAdrAttachmentInput) (*huma.StreamResponse, error) {
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	// A deleted ADR must not keep exposing its attachments by direct URL.
+	if _, _, err := repo.GetByUUID(input.AdrUUID); err != nil {
+		if errors.Is(err, adr.ErrNotFound) {
+			return nil, huma.Error404NotFound("attachment not found")
+		}
+		return nil, api.MapRepositoryError(err)
+	}
+	store, err := h.attachmentStore()
+	if err != nil {
+		return nil, err
+	}
+	attachment, data, err := store.Get(input.AdrUUID, input.Filename)
+	if err != nil {
+		return nil, mapAttachmentError(err)
+	}
+	disposition := "attachment"
+	if attachment.Inline {
+		disposition = "inline"
+	}
+	etag := `"` + attachment.Hash + `"`
+	if etagMatches(input.IfNoneMatch, attachment.Hash) {
+		return &huma.StreamResponse{Body: func(ctx huma.Context) {
+			ctx.SetHeader("ETag", etag)
+			ctx.SetStatus(http.StatusNotModified)
+		}}, nil
+	}
+	return &huma.StreamResponse{Body: func(ctx huma.Context) {
+		ctx.SetHeader("Content-Type", attachment.ContentType)
+		ctx.SetHeader("X-Content-Type-Options", "nosniff")
+		ctx.SetHeader("Content-Disposition", fmt.Sprintf("%s; filename=%q", disposition, attachment.Filename))
+		ctx.SetHeader("Cache-Control", "private, no-store")
+		ctx.SetHeader("ETag", etag)
+		ctx.SetHeader("Content-Length", fmt.Sprintf("%d", len(data)))
+		_, _ = ctx.BodyWriter().Write(data)
+	}}, nil
+}
+
+// ReplaceAdrAttachment replaces the bytes of an existing attachment.
+func (h *APIHandler) ReplaceAdrAttachment(_ context.Context, input *api.ReplaceAdrAttachmentInput) (*api.ReplaceAdrAttachmentOutput, error) {
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := repo.GetByUUID(input.AdrUUID); err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	store, err := h.attachmentStore()
+	if err != nil {
+		return nil, err
+	}
+	if input.IfMatch != "" {
+		current, _, err := store.Get(input.AdrUUID, input.Filename)
+		if err != nil {
+			return nil, mapAttachmentError(err)
+		}
+		if !etagMatches(input.IfMatch, current.Hash) {
+			return nil, huma.Error412PreconditionFailed("attachment changed")
+		}
+	}
+	file := input.RawBody.Data().File
+	if store.MaxFileBytes() > 0 && file.Size > store.MaxFileBytes() {
+		return nil, huma.Error413RequestEntityTooLarge(fmt.Sprintf("attachment exceeds the %d byte limit", store.MaxFileBytes()))
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return nil, huma.Error400BadRequest("read attachment: " + err.Error())
+	}
+	stored, err := store.Replace(input.AdrUUID, input.Filename, data)
+	if err != nil {
+		return nil, mapAttachmentError(err)
+	}
+	return &api.ReplaceAdrAttachmentOutput{Body: attachmentToBody(*stored), ETag: api.FormatETag(adr.ETag(stored.Hash))}, nil
+}
+
+// RenameAdrAttachment renames an attachment and rewrites the owner's body
+// references. A rename that cannot be reflected in the body is rolled back.
+func (h *APIHandler) RenameAdrAttachment(_ context.Context, input *api.RenameAdrAttachmentInput) (*api.RenameAdrAttachmentOutput, error) {
+	repo, err := h.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	store, err := h.attachmentStore()
+	if err != nil {
+		return nil, err
+	}
+	adrDoc, etag, adrErr := repo.GetByUUID(input.AdrUUID)
+	if adrErr != nil && !errors.Is(adrErr, adr.ErrNotFound) {
+		return nil, api.MapRepositoryError(adrErr)
+	}
+	oldRef := adr.AttachmentRef{Owner: input.AdrUUID, Name: input.Filename}
+	stored, err := store.Rename(input.AdrUUID, input.Filename, input.Body.Name)
+	if err != nil {
+		return nil, mapAttachmentError(err)
+	}
+	if adrErr == nil && adrDoc != nil {
+		newRef := adr.AttachmentRef{Owner: input.AdrUUID, Name: stored.Filename}
+		body := strings.ReplaceAll(adrDoc.Body, oldRef.Path(), newRef.Path())
+		body = strings.ReplaceAll(body, oldRef.Ref(), newRef.Ref())
+		if body != adrDoc.Body {
+			adrDoc.Body = body
+			if _, _, updateErr := repo.Update(input.AdrUUID, adrDoc, etag); updateErr != nil {
+				_, _ = store.Rename(input.AdrUUID, stored.Filename, input.Filename)
+				return nil, api.MapRepositoryError(updateErr)
+			}
+		}
+	}
+	return &api.RenameAdrAttachmentOutput{Body: attachmentToBody(*stored)}, nil
+}
+
+// DeleteAdrAttachment removes one attachment. The owner ADR does not have to
+// exist, so an orphan found by lint can be deleted.
+func (h *APIHandler) DeleteAdrAttachment(_ context.Context, input *api.DeleteAdrAttachmentInput) (*api.DeleteAdrAttachmentOutput, error) {
+	store, err := h.attachmentStore()
+	if err != nil {
+		return nil, err
+	}
+	if err := store.Delete(input.AdrUUID, input.Filename); err != nil {
+		return nil, mapAttachmentError(err)
+	}
+	return &api.DeleteAdrAttachmentOutput{}, nil
+}
+
+// templateToBody converts a stored template to its API representation.
+func templateToBody(t adrtemplate.Template) api.ADRTemplateBody {
+	return api.ADRTemplateBody{Name: t.Name, Path: t.Path, Content: string(t.Content)}
+}
+
+// mapTemplateError converts template store errors to Huma HTTP errors.
+func mapTemplateError(err error) error {
+	if errors.Is(err, adrtemplate.ErrTemplateNotFound) {
+		return huma.Error404NotFound(err.Error())
+	}
+	if errors.Is(err, adrtemplate.ErrTemplateConflict) {
+		return huma.Error412PreconditionFailed(err.Error())
+	}
+	return huma.Error500InternalServerError(err.Error())
+}
+
+// GetAdrTemplate returns the editable ADR template.
+func (h *APIHandler) GetAdrTemplate(ctx context.Context, input *api.GetAdrTemplateInput) (*api.GetAdrTemplateOutput, error) {
+	templates, err := h.projectTemplates()
+	if err != nil {
+		return nil, err
+	}
+	t, err := templates.ReadByName(input.Name)
+	if err != nil {
+		return nil, mapTemplateError(err)
+	}
+	return &api.GetAdrTemplateOutput{Body: templateToBody(t), ETag: api.FormatETag(adr.ETag(adrtemplate.ETag(t.Content)))}, nil
+}
+
+// UpdateAdrTemplate validates and writes the ADR template.
+func (h *APIHandler) UpdateAdrTemplate(ctx context.Context, input *api.UpdateAdrTemplateInput) (*api.UpdateAdrTemplateOutput, error) {
+	templates, err := h.projectTemplates()
+	if err != nil {
+		return nil, err
+	}
+	content := []byte(input.Body.Content)
+	if hasErrorFindings(adr.LintTemplate(content)) {
+		return nil, huma.Error400BadRequest("ADR template validation failed")
+	}
+	t, etag, err := templates.WriteByName(input.Name, content, string(api.ParseIfMatch(input.IfMatch)))
+	if err != nil {
+		return nil, mapTemplateError(err)
+	}
+	return &api.UpdateAdrTemplateOutput{Body: templateToBody(t), ETag: api.FormatETag(adr.ETag(etag))}, nil
+}
+
+// ValidateAdrTemplate lints a template draft without writing it.
+func (h *APIHandler) ValidateAdrTemplate(ctx context.Context, input *api.ValidateAdrTemplateInput) (*api.ValidateAdrTemplateOutput, error) {
+	findings := adr.LintTemplate([]byte(input.Body.Content))
+	return &api.ValidateAdrTemplateOutput{Body: findingsToBody(findings)}, nil
+}
+
+// ResetAdrTemplate replaces the template with the embedded default.
+func (h *APIHandler) ResetAdrTemplate(ctx context.Context, input *api.ResetAdrTemplateInput) (*api.ResetAdrTemplateOutput, error) {
+	templates, err := h.projectTemplates()
+	if err != nil {
+		return nil, err
+	}
+	t, etag, err := templates.ResetByName(input.Name)
+	if err != nil {
+		return nil, mapTemplateError(err)
+	}
+	return &api.ResetAdrTemplateOutput{Body: templateToBody(t), ETag: api.FormatETag(adr.ETag(etag))}, nil
+}
+
+// configWired reports whether the config endpoints have their project context.
+func (h *APIHandler) configWired() bool {
+	return h.projectRoot != ""
+}
+
+// configToBody projects a loaded config onto the API representation.
+func configToBody(cfg *config.Config) api.ConfigBody {
+	templates := make([]api.ConfigTemplateRefBody, 0, len(cfg.Templates))
+	for _, t := range cfg.Templates {
+		templates = append(templates, api.ConfigTemplateRefBody{Name: t.Name, Path: t.Path})
+	}
+	providerDefaults := make(map[string]api.AIProviderDefaultsBody, len(config.AIProviders))
+	for _, name := range config.AIProviders {
+		defaults := config.ProviderDefaultModels(name)
+		providerDefaults[name] = api.AIProviderDefaultsBody{
+			ChatModel:      defaults.ChatModel,
+			SummaryModel:   defaults.SummaryModel,
+			SearchModel:    defaults.SearchModel,
+			EmbeddingModel: defaults.EmbeddingModel,
+		}
+	}
+	serverPrompts := make([]api.AIPromptBody, 0, len(prompts.ReadOnly()))
+	for _, entry := range prompts.ReadOnly() {
+		serverPrompts = append(serverPrompts, api.AIPromptBody{ID: entry.ID, Content: entry.Content})
+	}
+	return api.ConfigBody{
+		Version:                 cfg.Version,
+		ProjectID:               cfg.ProjectID,
+		AdrDir:                  cfg.AdrDir,
+		Templates:               templates,
+		Labels:                  cfg.EffectiveLabels(),
+		AIProvider:              cfg.AIProvider,
+		AIOpencodePlan:          cfg.AIOpenCodePlan,
+		AIKeyScope:              cfg.AIKeyScope,
+		AIProviderDefaults:      providerDefaults,
+		AIEnabled:               cfg.AIEnabled,
+		AIEmbeddingModel:        cfg.EffectiveAIEmbeddingModel(),
+		AIChatModel:             cfg.EffectiveAIChatModel(),
+		AISummaryModel:          cfg.EffectiveAISummaryModel(),
+		AIChatSystemPrompt:      cfg.AIChatSystemPrompt,
+		AICompactionPrompt:      cfg.AICompactionPrompt,
+		AISearchModel:           cfg.EffectiveAISearchModel(),
+		AISearchPrompt:          cfg.AISearchPrompt,
+		AISearchAnswerPrompt:    cfg.AISearchAnswerPrompt,
+		AICostCapUSD:            cfg.AICostCapUSD,
+		AIRunTimeoutSeconds:     cfg.AIRunTimeoutSeconds,
+		AIWebSearchProvider:     cfg.AIWebSearchProvider,
+		Attachments:             api.ConfigAttachmentsBody{MaxFileBytes: cfg.Attachments.MaxFileBytes},
+		WatcherEnabled:          cfg.WatcherEnabled,
+		WatcherDebounceMS:       cfg.WatcherDebounceMS,
+		AIAutoKeepOldestChanges: cfg.AutoKeepOldestChanges(),
+		PendingChangeLimit:      changes.PendingLimit,
+		PromptDefaults: api.AIPromptDefaultsBody{
+			ChatSystem:   config.DefaultAIChatSystemPrompt,
+			SearchRerank: config.DefaultAISearchPrompt,
+			SearchAnswer: config.DefaultAISearchAnswerPrompt,
+		},
+		PromptLimits: api.AIPromptLimitsBody{
+			ChatSystem:   config.MaxAIChatSystemPromptBytes,
+			Compaction:   config.MaxAICompactionPromptBytes,
+			SearchRerank: config.MaxAISearchPromptBytes,
+			SearchAnswer: config.MaxAISearchAnswerPromptBytes,
+		},
+		ServerPrompts:        serverPrompts,
+		WebSearchProviders:   append([]string(nil), config.WebSearchProviders...),
+		SupportedAIProviders: append([]string(nil), config.AIProviders...),
+	}
+}
+
+// configTemplatesFromBody converts the request template list to config form.
+func configTemplatesFromBody(templates []api.ConfigTemplateRefBody) []config.TemplateRef {
+	if len(templates) == 0 {
+		return nil
+	}
+	out := make([]config.TemplateRef, 0, len(templates))
+	for _, t := range templates {
+		out = append(out, config.TemplateRef{Name: t.Name, Path: t.Path})
+	}
+	return out
+}
+
+// templateRefListed reports whether ref (name and path) is already part of refs.
+func templateRefListed(refs []config.TemplateRef, ref config.TemplateRef) bool {
+	for _, existing := range refs {
+		if existing.Name == ref.Name && existing.Path == ref.Path {
+			return true
+		}
+	}
+	return false
+}
+
+// GetConfig returns the project configuration from disk.
+func (h *APIHandler) GetConfig(ctx context.Context, input *api.GetConfigInput) (*api.GetConfigOutput, error) {
+	if !h.configWired() {
+		return nil, huma.Error500InternalServerError("project config not wired")
+	}
+
+	// Serialize with UpdateConfig so the ETag and body come from the same
+	// write generation.
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+
+	// Remove prompt keys that only store the built-in default, so a future
+	// default update reaches uncustomised projects. Best-effort: a read-only
+	// project still serves its configuration.
+	_ = config.CleanDefaultPrompts(h.projectRoot)
+	cfg, err := config.Load(h.projectRoot)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	etag, err := configETag(h.projectRoot)
+	if err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &api.GetConfigOutput{
+		Body: configToBody(cfg),
+		ETag: api.FormatETag(etag),
+	}, nil
+}
+
+// configETag combines config.yml and ai-settings.yml so a manual edit of either
+// file invalidates the settings form.
+func configETag(projectRoot string) (adr.ETag, error) {
+	configData, err := os.ReadFile(config.ConfigPath(projectRoot))
+	if err != nil {
+		return "", fmt.Errorf("read config: %w", err)
+	}
+	aiData, err := os.ReadFile(config.AISettingsPath(projectRoot))
+	if err != nil {
+		return "", fmt.Errorf("read ai-settings: %w", err)
+	}
+	combined := make([]byte, 0, len(configData)+len(aiData)+1)
+	combined = append(combined, configData...)
+	combined = append(combined, 0)
+	combined = append(combined, aiData...)
+	return adr.ComputeETag(combined), nil
+}
+
+// UpdateConfig validates and persists the editable project configuration.
+func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigInput) (*api.UpdateConfigOutput, error) {
+	if !h.configWired() {
+		return nil, huma.Error500InternalServerError("project config not wired")
+	}
+
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+
+	// Load also creates/migrates ai-settings.yml, so the ETag describes the
+	// files the form will actually edit.
+	cfg, err := config.Load(h.projectRoot)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	etag, err := configETag(h.projectRoot)
+	if err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	if strings.TrimSpace(input.IfMatch) == "" {
+		return nil, huma.Error428PreconditionRequired("If-Match header is required")
+	}
+	if api.ParseIfMatch(input.IfMatch) != etag {
+		return nil, huma.Error412PreconditionFailed("config was modified since it was read")
+	}
+
+	previous := *cfg
+	previousTemplates := cfg.Templates
+	cfg.AdrDir = input.Body.AdrDir
+	cfg.Templates = configTemplatesFromBody(input.Body.Templates)
+	if input.Body.Labels != nil {
+		cfg.SetLabels(input.Body.Labels)
+	}
+	cfg.AIProvider = input.Body.AIProvider
+	cfg.AIOpenCodePlan = input.Body.AIOpencodePlan
+	cfg.AIKeyScope = input.Body.AIKeyScope
+	cfg.AIEnabled = input.Body.AIEnabled
+	cfg.AIEmbeddingModel = input.Body.AIEmbeddingModel
+	cfg.AIChatModel = input.Body.AIChatModel
+	cfg.AISummaryModel = input.Body.AISummaryModel
+	cfg.AIChatSystemPrompt = input.Body.AIChatSystemPrompt
+	cfg.AISearchModel = input.Body.AISearchModel
+	cfg.AISearchPrompt = input.Body.AISearchPrompt
+	cfg.AISearchAnswerPrompt = input.Body.AISearchAnswerPrompt
+	cfg.AICostCapUSD = input.Body.AICostCapUSD
+	cfg.AIRunTimeoutSeconds = input.Body.AIRunTimeoutSeconds
+	// ai_compaction_prompt stays config-file-only: it has a solid default and no
+	// settings-page control. Existing values are preserved.
+	cfg.AIWebSearchProvider = input.Body.AIWebSearchProvider
+	cfg.Attachments.MaxFileBytes = input.Body.Attachments.MaxFileBytes
+	if input.Body.WatcherEnabled != nil {
+		cfg.WatcherEnabled = input.Body.WatcherEnabled
+	}
+	if input.Body.AIAutoKeepOldestChanges != nil {
+		cfg.AIAutoKeepOldestChanges = input.Body.AIAutoKeepOldestChanges
+	}
+	cfg.ApplyDefaults()
+	// Validate rejects negative run limits; 0 is valid and disables the limit.
+	if err := cfg.Validate(h.projectRoot); err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	if err := h.validateAIModelSelection(ctx, cfg, &previous, input.Body.ModelValidation); err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	// Reject an ADR directory that does not exist. The shared config
+	// validation deliberately stays load-tolerant so an already-broken config
+	// can still be read and repaired, but a new value must point at a real
+	// directory; otherwise every ADR read fails with a 500.
+	if info, err := os.Stat(cfg.AdrDirAbs(h.projectRoot)); err != nil || !info.IsDir() {
+		return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("adr_dir %q does not exist or is not a directory", cfg.AdrDir))
+	}
+	// Newly registered or re-pointed templates get a default file so the
+	// registry is usable immediately. Previously the config was saved without
+	// creating the file, so editing the new template answered 404 until the
+	// user reset it to the embedded default.
+	store := adrtemplate.NewStore(cfg.AdrDirAbs(h.projectRoot), cfg.Templates)
+	for _, ref := range cfg.Templates {
+		if templateRefListed(previousTemplates, ref) {
+			continue
+		}
+		if err := store.EnsureByName(ref.Name); err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+	}
+	if err := config.Save(cfg, h.projectRoot); err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	savedETag, err := configETag(h.projectRoot)
+	if err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &api.UpdateConfigOutput{
+		Body: configToBody(cfg),
+		ETag: api.FormatETag(savedETag),
+	}, nil
+}
+
+// aiKeyTarget resolves the provider, scope, and keychain account for a key
+// operation. Requested provider/scope values let Settings operate on a staged
+// selection before Save. An empty Account means no provider is configured yet,
+// so no key may be read or written.
+func (h *APIHandler) aiKeyTarget(requestedProvider, requestedScope string, ensureProjectID bool) (aiKeyTarget, error) {
+	cfg, err := config.Load(h.projectRoot)
+	if err != nil {
+		return aiKeyTarget{}, huma.Error422UnprocessableEntity(err.Error())
+	}
+	provider := strings.TrimSpace(requestedProvider)
+	if provider == "" {
+		provider = strings.TrimSpace(cfg.AIProvider)
+	}
+	scope := strings.TrimSpace(requestedScope)
+	if scope == "" {
+		scope = strings.TrimSpace(cfg.AIKeyScope)
+	}
+	if scope == "" {
+		scope = config.AIKeyScopeGlobal
+	}
+	if !config.IsSupportedAIKeyScope(scope) {
+		return aiKeyTarget{}, huma.Error422UnprocessableEntity("unsupported AI key scope")
+	}
+	if provider == "" {
+		return aiKeyTarget{Scope: scope}, nil
+	}
+	if !config.IsSupportedAIProvider(provider) {
+		return aiKeyTarget{}, huma.Error422UnprocessableEntity("unsupported AI provider")
+	}
+	target := aiKeyTarget{Provider: provider, Scope: scope}
+	if scope == config.AIKeyScopeProject {
+		projectID := strings.TrimSpace(cfg.ProjectID)
+		if projectID == "" && ensureProjectID {
+			projectID, err = config.EnsureProjectID(h.projectRoot)
+			if err != nil {
+				return aiKeyTarget{}, huma.Error422UnprocessableEntity(err.Error())
+			}
+		}
+		if projectID != "" {
+			target.Account = secrets.ProjectAIKeyAccount(projectID, provider)
+		}
+		return target, nil
+	}
+	target.Account = secrets.GlobalAIKeyAccount(provider)
+	return target, nil
+}
+
+type aiKeyTarget struct {
+	Provider string
+	Scope    string
+	Account  string
+}
+
+func (t aiKeyTarget) status(configured bool) api.AIKeyStatusBody {
+	return api.AIKeyStatusBody{Provider: t.Provider, Scope: t.Scope, Configured: configured}
+}
+
+func (h *APIHandler) keyEndpointsWired() error {
+	if h.secrets == nil {
+		return huma.Error500InternalServerError("secret store not wired")
+	}
+	if h.projectRoot == "" {
+		return huma.Error500InternalServerError("project config not wired")
+	}
+	return nil
+}
+
+// GetAIKeyStatus reports whether a key is configured for the saved provider and
+// scope. A project-scoped read never creates a project ID.
+func (h *APIHandler) GetAIKeyStatus(ctx context.Context, input *api.GetAIKeyStatusInput) (*api.GetAIKeyStatusOutput, error) {
+	if err := h.keyEndpointsWired(); err != nil {
+		return nil, err
+	}
+	target, err := h.aiKeyTarget(input.Provider, input.Scope, false)
+	if err != nil {
+		return nil, err
+	}
+	configured := false
+	if target.Account != "" {
+		configured, err = h.secrets.IsSet(target.Account)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+	}
+	return &api.GetAIKeyStatusOutput{Body: target.status(configured)}, nil
+}
+
+// SetAIKey stores the provider API key in the OS keychain.
+func (h *APIHandler) SetAIKey(ctx context.Context, input *api.SetAIKeyInput) (*api.SetAIKeyOutput, error) {
+	if err := h.keyEndpointsWired(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(input.Body.APIKey) == "" {
+		return nil, huma.Error422UnprocessableEntity("apiKey is required")
+	}
+	h.configMu.Lock()
+	target, err := h.aiKeyTarget(input.Body.Provider, input.Body.Scope, true)
+	h.configMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if target.Account == "" {
+		return nil, huma.Error422UnprocessableEntity("choose an AI provider first")
+	}
+	if err := h.secrets.Set(target.Account, input.Body.APIKey); err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &api.SetAIKeyOutput{Body: target.status(true)}, nil
+}
+
+// DeleteAIKey removes the stored provider API key.
+func (h *APIHandler) DeleteAIKey(ctx context.Context, input *api.DeleteAIKeyInput) (*api.DeleteAIKeyOutput, error) {
+	if err := h.keyEndpointsWired(); err != nil {
+		return nil, err
+	}
+	h.configMu.Lock()
+	target, err := h.aiKeyTarget(input.Provider, input.Scope, true)
+	h.configMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if target.Account == "" {
+		return nil, huma.Error422UnprocessableEntity("choose an AI provider first")
+	}
+	if err := h.secrets.Delete(target.Account); err != nil && !errors.Is(err, secrets.ErrNotFound) {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &api.DeleteAIKeyOutput{Body: target.status(false)}, nil
+}
+
+func findingsToBody(findings []adr.Finding) []api.FindingBody {
+	out := make([]api.FindingBody, 0, len(findings))
+	for _, f := range findings {
+		out = append(out, findingToBody(f))
+	}
+	return out
+}
+
+func (h *APIHandler) lintInFlight(repo *adr.FSAdrRepository, a *adr.ADR, replace bool) ([]adr.Finding, error) {
+	corpus, err := adr.NewCorpus(repo)
+	if err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	store, err := h.attachmentStore()
+	if err != nil {
+		return nil, err
+	}
+	inventory, err := store.Inventory()
+	if err != nil {
+		return nil, huma.Error500InternalServerError(fmt.Sprintf("read attachment inventory: %v", err))
+	}
+	findings := adr.LintOneInFlightWithAttachmentsConfigured(corpus, a, replace, inventory, h.allowedLabels())
+
+	// Filename findings are file-level, not field-level: report them so the SPA
+	// can show the pending rename banner. The path is the one the write will
+	// use: the current file for an update (deferred renames), the canonical
+	// filename for a create.
+	var path string
+	if replace {
+		if p, pathErr := repo.FilePath(a.Frontmatter.ID); pathErr == nil {
+			path = p
+		}
+	} else {
+		path = filepath.Join(repo.Dir(), adr.CanonicalFilename(a))
+	}
+	if path != "" {
+		entry := &adr.FSAdr{ADR: *a, Path: path}
+		findings = append(findings, repo.ValidateFilenameConsistency(entry)...)
+	}
+	return findings, nil
+}
+
+// Ensure api.Handler interface compliance.
+var _ api.Handler = (*APIHandler)(nil)

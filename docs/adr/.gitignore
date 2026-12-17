@@ -1,0 +1,4 @@
+# DecisionForge semantic-search embedding sidecars
+.embeddings/
+# DecisionForge LLM ADR summary sidecars
+.summaries/

@@ -1,0 +1,25 @@
+{
+  "trigger": "journey-change",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "77777777-7777-4777-8777-777777777777"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "77777777-7777-4777-8777-777777777777",
+        "body": "## Context\n\nJourney agent context.\n\n## Decision\n\nJourney stable decision.\n\n## Consequences\n\nJourney agent consequences.",
+        "summary": "Change two sections of the journey agent target"
+      }
+    }
+  ],
+  "finalText": "I applied the journey change; revert one block and keep the rest, or keep the whole file.",
+  "usage": {
+    "promptTokens": 260,
+    "completionTokens": 110,
+    "totalTokens": 370
+  }
+}

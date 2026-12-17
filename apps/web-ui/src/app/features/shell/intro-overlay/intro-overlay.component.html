@@ -1,0 +1,7 @@
+<div class="intro-overlay" [class.intro-overlay--leaving]="leaving()" aria-hidden="true">
+  <div class="intro-backdrop" [class.intro-backdrop--hidden]="leaving()"></div>
+  <div class="intro-content" [class.intro-content--leaving]="leaving()" [style.transform]="transform()">
+    <img ngSrc="/decision-forge.png" priority alt="" class="intro-logo" width="256" height="256" />
+    <p class="intro-brand">Decision Forge<span class="intro-version">{{ version() }}</span></p>
+  </div>
+</div>

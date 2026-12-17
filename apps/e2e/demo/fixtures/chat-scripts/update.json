@@ -1,0 +1,20 @@
+{
+  "trigger": "tighten the consequences",
+  "stepDelayMs": 80,
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": { "reference": "4c07b931-5e16-4b09-9ab4-d588abcec68d" }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "4c07b931-5e16-4b09-9ab4-d588abcec68d",
+        "body": "## Context\n\nRepeated reads of the live match feed and scoreboard hit the primary database even when the underlying data has not changed. The same small set of objects is read repeatedly and changes infrequently, and read volume spikes around live matches. A shared Redis cache would remove that load, but it adds a service to deploy, monitor, and secure, plus a new failure mode on the read path.\n\n## Decision\n\nAdd a bounded in-process HTTP response cache to the API layer. Cache only idempotent GET responses for the live match feed and scoreboard, with a short TTL and single-flight protection so a cold key does not stampede the database. Do not add Redis in this phase; the cache is per instance and is warmed on demand.\n\n## Alternatives Considered\n\n| Alternative | Pros | Cons |\n| --- | --- | --- |\n| Redis-backed cache | Shared across instances, survives restarts | Another service to deploy, monitor, and secure; new failure mode; more operational surface |\n| No cache | No new code or state | Database load and latency remain; match spikes still hit the primary |\n| In-memory response cache | No new infrastructure; fast; simple to reason about | Per-instance and cold after restart; memory must be bounded |\n\n## Consequences\n\n### Positive\n\n- Repeated reads are answered without touching the primary read database.\n- No new service, deployment, or network hop on the read path.\n- The cache policy is explicit and bounded.\n\n### Negative\n\n- Each instance has its own cache, so hit rates are lower behind a load balancer.\n- A restart starts cold, and the first request per key pays the database cost.\n- Memory usage must be capped and monitored.\n- A cold instance can still add a short latency spike after deployment, even with single-flight protection.\n",
+        "summary": "Use an in-memory HTTP response cache instead of Redis"
+      }
+    }
+  ],
+  "finalText": "I tightened the consequences and recorded the change for review.",
+  "usage": { "promptTokens": 500, "completionTokens": 120, "totalTokens": 620 }
+}

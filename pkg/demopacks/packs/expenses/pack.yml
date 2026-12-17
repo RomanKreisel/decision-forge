@@ -1,0 +1,17 @@
+schema: 1
+id: "expenses"
+product: "Employee expense and travel reimbursement"
+stack: "Java 21 / Spring Boot backend, Kotlin Android app"
+summary: "An Android-only corporate expense app with a Java backend: OCR on device, offline capture, Entra ID, SAP export, and no web UI."
+focus: "compliance, mobile, audit"
+size: "small-plus"
+adr_count: 18
+status_counts:
+  accepted: 13
+  superseded: 2
+  rejected: 1
+  deprecated: 1
+  proposed: 1
+date_range:
+  - "2025-01-13"
+  - "2026-11-12"

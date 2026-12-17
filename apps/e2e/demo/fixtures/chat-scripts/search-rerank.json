@@ -1,0 +1,5 @@
+{
+  "trigger": "DF_DEMO_RERANK",
+  "finalText": "{\"hits\":[{\"id\":\"5c8fcb7a-17bb-4aae-9ea2-7152e636a28f\",\"rating\":\"high\"},{\"id\":\"def41877-6837-4d16-b345-efc909742307\",\"rating\":\"high\"},{\"id\":\"b453743b-8af3-442e-8167-0f0761cd6635\",\"rating\":\"medium\"},{\"id\":\"d61e771e-9924-47ba-b70a-a373923631bd\",\"rating\":\"medium\"},{\"id\":\"5211ac79-f8fc-40aa-8fdf-f81236d49dd4\",\"rating\":\"low\"},{\"id\":\"a21aed8d-c67f-410e-b380-db6ef15442b1\",\"rating\":\"low\"},{\"id\":\"9793e88a-3658-4f8e-89e5-e824f4556e94\",\"rating\":\"low\"},{\"id\":\"7a8c8f45-d0e3-4ec0-bb6f-64aab5946658\",\"rating\":\"low\"},{\"id\":\"469340e0-d126-4dfd-babf-42342c7d11f0\",\"rating\":\"low\"},{\"id\":\"cf9f0b90-b4bc-407c-af6d-fa9c275c8a1c\",\"rating\":\"low\"}]}",
+  "usage": { "promptTokens": 600, "completionTokens": 120, "totalTokens": 720 }
+}

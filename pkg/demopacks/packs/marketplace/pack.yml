@@ -1,0 +1,17 @@
+schema: 1
+id: "marketplace"
+product: "E-commerce marketplace"
+stack: ".NET 10, Python for ranking"
+summary: "A multi-team marketplace over three years: platform and mapping choices, seller onboarding, search ranking, checkout, payouts, trust, clients, and team process."
+focus: "scale, payments, trust"
+size: "large"
+adr_count: 160
+status_counts:
+  accepted: 110
+  superseded: 25
+  rejected: 12
+  deprecated: 8
+  proposed: 5
+date_range:
+  - "2024-02-05"
+  - "2026-11-16"

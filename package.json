@@ -1,0 +1,52 @@
+{
+  "name": "decision-forge",
+  "private": true,
+  "description": "Capture, manage, and explore your Architecture Decision Records with confidence.",
+  "license": "MIT",
+  "author": "Roman Kreisel <mail@romankreisel.de>",
+  "directories": {
+    "doc": "docs"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7",
+    "swagger-ui-dist": "5.36.0"
+  },
+  "scripts": {
+    "init": "npm ci && go run ./tools/acquire-swagger-ui && npm --prefix apps/web-ui ci && npm --prefix apps/e2e ci && npm run build",
+    "dev": "node tools/ensure-web-ui-dist.mjs && concurrently --kill-others --names api,web --prefix-colors blue,green \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "go run github.com/air-verse/air@v1.67.7",
+    "dev:web": "npm --prefix apps/web-ui start -- --port 4200",
+    "build": "npm run build:specgen && npm run build:web-ui && npm run build:cli:embedded",
+    "postbuild": "node tools/restore-web-ui-placeholder.mjs",
+    "build:specgen": "go generate ./pkg/...",
+    "build:web-ui": "npm --prefix apps/web-ui run build",
+    "build:openapi-client": "npm --prefix apps/web-ui run openapi:gen",
+    "build:cli": "node tools/build-binaries.mjs",
+    "build:cli:embedded": "node tools/build-binaries.mjs --skip-generate",
+    "lint": "npm run lint:web-ui && npm run lint:cli && npm run lint:e2e",
+    "lint:web-ui": "npm --prefix apps/web-ui run lint",
+    "lint:e2e": "npm --prefix apps/e2e run lint",
+    "lint:cli": "npm run lint:go-vet && npm run lint:gofmt && npm run lint:go-revive",
+    "lint:gofmt": "node tools/check-gofmt.mjs",
+    "lint:go-vet": "go vet ./apps/cli/... ./apps/launcher/... ./pkg/... ./tools/...",
+    "lint:go-revive": "go run github.com/mgechev/revive -config revive.toml ./apps/cli/... ./apps/launcher/... ./pkg/... ./tools/...",
+    "lint:adr": "go run ./apps/cli adr lint --project-root . --strict",
+    "test": "npm run test:web-ui && npm run test:cli && npm run test:e2e",
+    "test:web-ui": "npm --prefix apps/web-ui test",
+    "test:cli": "go test ./apps/cli/... ./apps/launcher/... ./pkg/... ./tools/...",
+    "test:e2e": "npm --prefix apps/e2e test",
+    "test:e2e:only": "npm --prefix apps/e2e test --",
+    "test:e2e:grep": "npm --prefix apps/e2e test -- --grep",
+    "posttest:e2e": "node tools/restore-web-ui-placeholder.mjs",
+    "test:e2e:headed": "npm --prefix apps/e2e run test:headed",
+    "test:e2e:ui": "npm --prefix apps/e2e run test:ui",
+    "check": "node tools/check.mjs full",
+    "check:fast": "node tools/check.mjs fast",
+    "check:unit": "node tools/check.mjs unit",
+    "postcheck": "node tools/restore-web-ui-placeholder.mjs",
+    "check:web-ui": "npm run lint:web-ui && npm run test:web-ui",
+    "check:cli": "npm run lint:cli && npm run lint:adr && npm run test:cli",
+    "check:e2e": "npm run lint:e2e && npm run test:e2e",
+    "run:cli:web": "npm run build && ./dfcli web"
+  }
+}

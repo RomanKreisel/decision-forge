@@ -1,0 +1,50 @@
+{
+  "RT_GROUP_ICON": {
+    "#1": {
+      "0000": [
+        "dfcli_16.png",
+        "dfcli_24.png",
+        "dfcli_32.png",
+        "dfcli_48.png",
+        "dfcli_64.png",
+        "dfcli_128.png",
+        "dfcli_256.png"
+      ]
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "{{VERSION}}.0",
+          "product_version": "{{VERSION}}.0",
+          "type": "APP"
+        },
+        "info": {
+          "0409": {
+            "ProductName": "DecisionForge",
+            "FileDescription": "DecisionForge Desktop Launcher",
+            "FileVersion": "{{VERSION}}.0",
+            "ProductVersion": "{{VERSION}}.0",
+            "CompanyName": "DecisionForge",
+            "LegalCopyright": "Copyright (c) DecisionForge contributors"
+          }
+        }
+      }
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": {
+          "name": "DecisionForge.DesktopLauncher",
+          "version": "{{VERSION}}"
+        },
+        "description": "DecisionForge Desktop Launcher",
+        "minimum-os": "win7",
+        "execution-level": "asInvoker",
+        "dpi-awareness": "per monitor v2"
+      }
+    }
+  }
+}

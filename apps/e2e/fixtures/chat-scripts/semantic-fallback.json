@@ -1,0 +1,6 @@
+{
+  "trigger": "e2e-rerank-fail",
+  "steps": [],
+  "error": { "code": "provider_error", "message": "the fake search model failed on purpose" },
+  "usage": { "promptTokens": 0, "completionTokens": 0, "totalTokens": 0 }
+}

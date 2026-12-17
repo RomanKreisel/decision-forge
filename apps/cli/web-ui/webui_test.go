@@ -1,0 +1,183 @@
+package webui
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestSettingsJSON(t *testing.T) {
+	settings := Settings{APIBaseURL: "http://localhost:4300"}
+	data := SettingsJSON(settings)
+
+	var decoded Settings
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("SettingsJSON returned invalid JSON: %v", err)
+	}
+	if decoded.APIBaseURL != "http://localhost:4300" {
+		t.Errorf("APIBaseURL = %q, want %q", decoded.APIBaseURL, "http://localhost:4300")
+	}
+}
+
+func TestSettingsHandler(t *testing.T) {
+	settings := Settings{APIBaseURL: "http://localhost:9999"}
+	handler := SettingsHandler(settings)
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+	// Browsers share one cache partition across the per-session loopback
+	// origins, so a cached settings document could poison a later session.
+	if cc := resp.Header.Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
+
+	var decoded Settings
+	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if decoded.APIBaseURL != "http://localhost:9999" {
+		t.Errorf("APIBaseURL = %q, want %q", decoded.APIBaseURL, "http://localhost:9999")
+	}
+}
+
+func TestCleanRequestPath(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want string
+	}{
+		{"/", "index.html"},
+		{"", "index.html"},
+		{"/foo/bar", "foo/bar"},
+		{"foo/bar", "foo/bar"},
+		{".", "index.html"},
+		{"///", "index.html"},
+		{"/index.html", "index.html"},
+		{"/assets/main.js", "assets/main.js"},
+	}
+
+	for _, tt := range tests {
+		got := cleanRequestPath(tt.raw)
+		if got != tt.want {
+			t.Errorf("cleanRequestPath(%q) = %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+}
+
+func TestHandler_ServesExistingFile(t *testing.T) {
+	handler := Handler()
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/index.html")
+	if err != nil {
+		t.Fatalf("GET /index.html: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+	if resp.ContentLength <= 0 {
+		t.Errorf("ContentLength = %d, want > 0", resp.ContentLength)
+	}
+}
+
+func TestHandler_FallbackToIndex(t *testing.T) {
+	handler := Handler()
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/some/unknown/route")
+	if err != nil {
+		t.Fatalf("GET /some/unknown/route: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want 200 (SPA fallback)", resp.StatusCode)
+	}
+	if resp.ContentLength <= 0 {
+		t.Errorf("ContentLength = %d, want > 0", resp.ContentLength)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type = %q, want text/html (SPA fallback must render, not download)", ct)
+	}
+}
+
+func TestHashedAssetName(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"main-SM6FXVN3.js", true},
+		{"styles-DGHDFTYP.css", true},
+		{"chunk-AB12CD34EF.js", true},
+		{"media/icon-16.png", false},
+		{"runtime.js", false},
+		{"index.html", false},
+		{"main-.js", false},
+		{"settings.json", false},
+	}
+	for _, tt := range tests {
+		if got := hashedAssetName(tt.name); got != tt.want {
+			t.Errorf("hashedAssetName(%q) = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestHandler_CacheHeaders covers the defect where a new session could boot a
+// stale SPA bundle: browsers share one cache partition across the per-session
+// loopback origins, so the app shell must be no-store while content-hashed
+// assets may be cached forever.
+func TestHandler_CacheHeaders(t *testing.T) {
+	testFS := fstest.MapFS{
+		"index.html":          {Data: []byte("<html>shell</html>")},
+		"main-SM6FXVN3.js":    {Data: []byte("console.log('hashed')")},
+		"styles-DGHDFTYP.css": {Data: []byte("body{}")},
+		"favicon.ico":         {Data: []byte("icon")},
+	}
+	restore := setEmbeddedFilesForTest(testFS)
+	defer restore()
+
+	handler := Handler()
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	tests := []struct {
+		path string
+		want string
+	}{
+		{"/", "no-store"},
+		{"/main-SM6FXVN3.js", "public, max-age=31536000, immutable"},
+		{"/styles-DGHDFTYP.css", "public, max-age=31536000, immutable"},
+		{"/favicon.ico", "no-store"},
+		{"/some/client/route", "no-store"}, // SPA fallback serves index.html
+	}
+	for _, tt := range tests {
+		resp, err := http.Get(srv.URL + tt.path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", tt.path, err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if got := resp.Header.Get("Cache-Control"); got != tt.want {
+			t.Errorf("GET %s: Cache-Control = %q, want %q", tt.path, got, tt.want)
+		}
+	}
+}

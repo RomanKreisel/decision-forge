@@ -1,0 +1,9 @@
+{
+  "trigger": "web",
+  "steps": [
+    { "tool": "decision-forge.web_search", "args": { "query": "sqlite wal mode" } },
+    { "text": "The search results above support the recommendation." }
+  ],
+  "finalText": "Based on the fetched sources, enabling WAL mode is the documented best practice for concurrent readers.",
+  "usage": { "promptTokens": 260, "completionTokens": 70, "totalTokens": 330 }
+}

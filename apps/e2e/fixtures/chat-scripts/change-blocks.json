@@ -1,0 +1,25 @@
+{
+  "trigger": "change-blocks",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "99999999-9999-4999-8999-999999999999"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "99999999-9999-4999-8999-999999999999",
+        "body": "## Context\n\nBlock one changed.\n\n## Decision\n\nStable decision.\n\n## Consequences\n\nBlock two changed.",
+        "summary": "Change two separate sections of the block target"
+      }
+    }
+  ],
+  "finalText": "I applied both section changes; each has its own decision block.",
+  "usage": {
+    "promptTokens": 260,
+    "completionTokens": 110,
+    "totalTokens": 370
+  }
+}

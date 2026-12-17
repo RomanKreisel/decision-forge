@@ -1,0 +1,39 @@
+{
+  "trigger": "interview:",
+  "steps": [
+    { "tool": "decision-forge.read_config", "args": {} },
+    { "tool": "decision-forge.read_template", "args": {} },
+    { "tool": "decision-forge.read_adr_samples", "args": {} },
+    {
+      "tool": "decision-forge.ask_user",
+      "args": {
+        "question": "What problem does this decision address?",
+        "options": ["A recurring integration failure", "A new platform choice", "Something else"],
+        "allowText": true
+      }
+    },
+    {
+      "tool": "decision-forge.ask_user",
+      "args": {
+        "question": "Which qualities matter most?",
+        "options": ["Reliability", "Simplicity", "Performance"],
+        "multiple": true,
+        "allowText": true
+      }
+    },
+    {
+      "tool": "decision-forge.create_adr",
+      "args": {
+        "title": "E2E interview decision",
+        "status": "proposed",
+        "body": "## Context\n\nThe E2E interview captured this context.\n\n## Decision\n\nUse the interview answers.\n\n## Alternatives Considered\n\n| Alternative | Pros | Cons |\n| --- | --- | --- |\n| Do nothing | No change | The problem remains |\n\n## Consequences\n\n### Positive\n\n- The ADR matches the interview.\n",
+        "decision-makers": [
+          { "name": "E2E Interview", "email": "interview@example.com", "stance": "agree" }
+        ],
+        "summary": "Create the E2E interview ADR"
+      }
+    }
+  ],
+  "finalText": "I created the ADR from the interview answers.",
+  "usage": { "promptTokens": 240, "completionTokens": 120, "totalTokens": 360 }
+}

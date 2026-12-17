@@ -1,0 +1,9 @@
+{
+  "trigger": "",
+  "steps": [
+    { "text": "Let me look at the decision records first." },
+    { "tool": "decision-forge.list_adrs", "args": {} }
+  ],
+  "finalText": "I reviewed the decision records. Ask me anything about them, or ask me to draft a change.",
+  "usage": { "promptTokens": 120, "completionTokens": 48, "totalTokens": 168 }
+}

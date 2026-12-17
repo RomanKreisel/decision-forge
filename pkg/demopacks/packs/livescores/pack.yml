@@ -1,0 +1,17 @@
+schema: 1
+id: "livescores"
+product: "Live sports scores and push alerts"
+stack: "Go"
+summary: "A consumer live-scores service: feed licensing, EU-first launch, a latency SLO, ingest transport rewrites, fan-out, and load shedding."
+focus: "performance, cost, reliability"
+size: "medium"
+adr_count: 50
+status_counts:
+  accepted: 34
+  superseded: 7
+  rejected: 4
+  deprecated: 3
+  proposed: 2
+date_range:
+  - "2024-11-04"
+  - "2026-11-14"

@@ -1,0 +1,249 @@
+// Package api exposes the HTTP API (health and ADR endpoints, the OpenAPI
+// spec, and Swagger UI) served by the CLI's local web server.
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+)
+
+// Handler implements the business logic behind each API endpoint.
+type Handler interface {
+	GetHealth(ctx context.Context) (*HealthOutput, error)
+
+	ListAdrs(ctx context.Context, input *ListAdrsInput) (*ListAdrsOutput, error)
+	CreateAdr(ctx context.Context, input *CreateAdrInput) (*CreateAdrOutput, error)
+	ValidateAdr(ctx context.Context, input *ValidateAdrInput) (*ValidateAdrOutput, error)
+	SuggestAdrLabels(ctx context.Context, input *LabelSuggestionInput) (*LabelSuggestionOutput, error)
+	GetAdr(ctx context.Context, input *GetAdrInput) (*GetAdrOutput, error)
+	GetAdrPreview(ctx context.Context, input *GetAdrPreviewInput) (*GetAdrPreviewOutput, error)
+	UpdateAdr(ctx context.Context, input *UpdateAdrInput) (*UpdateAdrOutput, error)
+	DeleteAdr(ctx context.Context, input *DeleteAdrInput) (*DeleteAdrOutput, error)
+	ValidateAdrEdit(ctx context.Context, input *ValidateAdrEditInput) (*ValidateAdrOutput, error)
+
+	ListAdrAttachments(ctx context.Context, input *ListAdrAttachmentsInput) (*ListAdrAttachmentsOutput, error)
+	UploadAdrAttachment(ctx context.Context, input *UploadAdrAttachmentInput) (*UploadAdrAttachmentOutput, error)
+	GetAdrAttachment(ctx context.Context, input *GetAdrAttachmentInput) (*huma.StreamResponse, error)
+	ReplaceAdrAttachment(ctx context.Context, input *ReplaceAdrAttachmentInput) (*ReplaceAdrAttachmentOutput, error)
+	RenameAdrAttachment(ctx context.Context, input *RenameAdrAttachmentInput) (*RenameAdrAttachmentOutput, error)
+	DeleteAdrAttachment(ctx context.Context, input *DeleteAdrAttachmentInput) (*DeleteAdrAttachmentOutput, error)
+
+	// Chat surface. Chat is a raw HTTP handler (SSE over POST with a JSON
+	// fallback) registered directly on the mux.
+	Chat(w http.ResponseWriter, r *http.Request)
+	ChatDecision(ctx context.Context, input *ChatDecisionInput) (*ChatDecisionOutput, error)
+	ChatAnswer(ctx context.Context, input *ChatAnswerInput) (*ChatAnswerOutput, error)
+	GetChatHistory(ctx context.Context, input *GetChatHistoryInput) (*GetChatHistoryOutput, error)
+	ClearChatHistory(ctx context.Context, input *ClearChatHistoryInput) (*ClearChatHistoryOutput, error)
+	ListChanges(ctx context.Context, input *ListChangesInput) (*ListChangesOutput, error)
+	GetChange(ctx context.Context, input *GetChangeInput) (*GetChangeOutput, error)
+	GetChangeDiff(ctx context.Context, input *ChangeActionInput) (*GetChangeDiffOutput, error)
+	KeepChange(ctx context.Context, input *ChangeActionInput) (*ChangeActionOutput, error)
+	RevertChange(ctx context.Context, input *ChangeActionInput) (*ChangeActionOutput, error)
+	KeepChangeBlock(ctx context.Context, input *ChangeBlockActionInput) (*ChangeActionOutput, error)
+	RevertChangeBlock(ctx context.Context, input *ChangeBlockActionInput) (*ChangeActionOutput, error)
+	KeepChangeGroup(ctx context.Context, input *ChangeGroupActionInput) (*ChangeActionOutput, error)
+	RevertChangeGroup(ctx context.Context, input *ChangeGroupActionInput) (*ChangeActionOutput, error)
+	KeepAllChanges(ctx context.Context, input *ListChangesInput) (*ChangeActionOutput, error)
+	RevertAllChanges(ctx context.Context, input *ListChangesInput) (*ChangeActionOutput, error)
+	RestoreChange(ctx context.Context, input *RestoreChangeInput) (*ChangeActionOutput, error)
+	SearchADRs(ctx context.Context, input *SearchADRsInput) (*SearchADRsOutput, error)
+
+	LintAdrs(ctx context.Context, input *LintAdrsInput) (*LintAdrsOutput, error)
+	FixLint(ctx context.Context, input *FixLintInput) (*FixLintOutput, error)
+
+	GetAdrTemplate(ctx context.Context, input *GetAdrTemplateInput) (*GetAdrTemplateOutput, error)
+	UpdateAdrTemplate(ctx context.Context, input *UpdateAdrTemplateInput) (*UpdateAdrTemplateOutput, error)
+	ValidateAdrTemplate(ctx context.Context, input *ValidateAdrTemplateInput) (*ValidateAdrTemplateOutput, error)
+	ResetAdrTemplate(ctx context.Context, input *ResetAdrTemplateInput) (*ResetAdrTemplateOutput, error)
+
+	GetConfig(ctx context.Context, input *GetConfigInput) (*GetConfigOutput, error)
+	UpdateConfig(ctx context.Context, input *UpdateConfigInput) (*UpdateConfigOutput, error)
+	ListAIModels(ctx context.Context, input *ListAIModelsInput) (*ListAIModelsOutput, error)
+	TestAIProvider(ctx context.Context, input *AITestInput) (*AITestOutput, error)
+	GetAIKeyStatus(ctx context.Context, input *GetAIKeyStatusInput) (*GetAIKeyStatusOutput, error)
+	SetAIKey(ctx context.Context, input *SetAIKeyInput) (*SetAIKeyOutput, error)
+	DeleteAIKey(ctx context.Context, input *DeleteAIKeyInput) (*DeleteAIKeyOutput, error)
+
+	GetMaintenanceStatus(ctx context.Context, input *MaintenanceStatusInput) (*MaintenanceStatusOutput, error)
+	Cleanup(ctx context.Context, input *CleanupInput) (*CleanupOutput, error)
+	RecalculateSidecars(ctx context.Context, input *RecalculateSidecarsInput) (*RecalculateSidecarsOutput, error)
+	GetRecalculateSidecarsJob(ctx context.Context, input *RecalculateSidecarsJobInput) (*GetRecalculateSidecarsJobOutput, error)
+
+	GetExportCatalog(ctx context.Context, input *ExportCatalogInput) (*ExportCatalogOutput, error)
+	PlanExport(ctx context.Context, input *PlanExportInput) (*PlanExportOutput, error)
+	ExportSite(ctx context.Context, input *ExportSiteInput) (*ExportSiteOutput, error)
+	GetExportJob(ctx context.Context, input *ExportJobInput) (*GetExportJobOutput, error)
+	DownloadExportJob(ctx context.Context, input *ExportJobInput) (*huma.StreamResponse, error)
+	PrintExportJob(ctx context.Context, input *ExportJobInput) (*huma.StreamResponse, error)
+	CancelExportJob(ctx context.Context, input *ExportJobInput) (*CancelExportJobOutput, error)
+
+	GetUIState(ctx context.Context, input *GetUIStateInput) (*GetUIStateOutput, error)
+	PatchUIState(ctx context.Context, input *PatchUIStateInput) (*PatchUIStateOutput, error)
+}
+
+// HealthBody is the response body of the health endpoint.
+type HealthBody struct {
+	Status string `json:"status" enum:"healthy,unhealthy"`
+}
+
+// HealthOutput is the response output of the health endpoint.
+type HealthOutput struct {
+	Body HealthBody
+}
+
+// Version is the API version string reported by the server.
+const Version = "1.0.0"
+
+func newConfig(title, version string) huma.Config {
+	cfg := huma.DefaultConfig(title, version)
+	cfg.DocsPath = ""
+	cfg.OpenAPIPath = ""
+	cfg.SchemasPath = ""
+	cfg.Transformers = nil
+	cfg.CreateHooks = nil
+	if cfg.Components == nil {
+		cfg.Components = &huma.Components{}
+	}
+	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		"cookieAuth": {
+			Type:        "apiKey",
+			In:          "cookie",
+			Name:        sessionCookieName,
+			Description: "Authenticated session cookie issued by POST /api/auth/bootstrap.",
+		},
+	}
+	cfg.Info = &huma.Info{
+		Title:       title,
+		Version:     version,
+		Description: "API for DecisionForge",
+		License: &huma.License{
+			Name:       "MIT",
+			URL:        "https://opensource.org/licenses/MIT",
+			Identifier: "MIT",
+		},
+		Contact: &huma.Contact{
+			Name:  "Roman Kreisel",
+			URL:   "https://www.romankreisel.de",
+			Email: "mail@romankreisel.de",
+		},
+	}
+	return cfg
+}
+
+// NewRouter builds an http.Handler serving the API and the OpenAPI spec,
+// returning the router and the generated spec. Documentation assets are served
+// by the web server (DocsHandler and the Swagger asset handlers). A spec
+// generation failure is reported instead of serving a broken contract.
+func NewRouter(handler Handler) (http.Handler, []byte, error) {
+	return NewRouterWithLifecycle(handler, nil, false)
+}
+
+// NewRouterWithLifecycle builds the API router and optionally wires the local
+// web UI lifecycle (bootstrap auth, sessions, and SSE events). When lifecycle
+// is non-nil, protected /api routes require an authenticated session cookie.
+func NewRouterWithLifecycle(handler Handler, lifecycle *SessionManager, secureCookies bool) (http.Handler, []byte, error) {
+	mux := http.NewServeMux()
+
+	humaAPI := humago.New(mux, newConfig("DecisionForge API", Version))
+	registerRoutes(humaAPI, mux, handler)
+	if lifecycle != nil {
+		registerLifecycleRoutes(mux, humaAPI, lifecycle, secureCookies)
+		// Protected operations require the session cookie by default. Exempt
+		// operations override this with an empty security slice.
+		if humaAPI.OpenAPI() != nil {
+			humaAPI.OpenAPI().Security = []map[string][]string{{"cookieAuth": {}}}
+		}
+	}
+
+	// Mark exempt operations as public.
+	if lifecycle != nil {
+		for _, p := range []string{"/api/health", "/api/auth/bootstrap", "/api/openapi.json"} {
+			if item, ok := humaAPI.OpenAPI().Paths[p]; ok {
+				for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Delete, item.Patch} {
+					if op != nil {
+						op.Security = []map[string][]string{}
+					}
+				}
+			}
+		}
+	}
+
+	spec, err := humaAPI.OpenAPI().Downgrade()
+	if err != nil {
+		return nil, nil, fmt.Errorf("generate OpenAPI spec: %w", err)
+	}
+
+	mux.HandleFunc("GET /api/openapi.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(spec)
+	})
+
+	if lifecycle == nil {
+		return mux, spec, nil
+	}
+
+	protected := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/openapi.json", "/api/auth/bootstrap", "/api/health":
+			mux.ServeHTTP(w, r)
+			return
+		}
+		lifecycle.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mux.ServeHTTP(w, r)
+		})).ServeHTTP(w, r)
+	})
+
+	root := http.NewServeMux()
+	root.Handle("/api/", protected)
+	// Expose non-API handlers registered on mux in the unlikely case they exist.
+	root.Handle("/", mux)
+	return root, spec, nil
+}
+
+// DocsHandler returns an http.Handler that serves the Swagger UI HTML page.
+func DocsHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(swaggerHTML)
+	})
+}
+
+// SwaggerBundleHandler returns an http.Handler that serves the Swagger UI
+// JavaScript bundle.
+func SwaggerBundleHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript")
+		_, _ = w.Write(swaggerJS)
+	})
+}
+
+// SwaggerCSSHandler returns an http.Handler that serves the Swagger UI
+// stylesheet.
+func SwaggerCSSHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		_, _ = w.Write(swaggerCSS)
+	})
+}
+
+// SwaggerInitHandler serves the Swagger UI bootstrap script as an external file.
+// It must not be inline: the production CSP allows `script-src 'self'` only.
+func SwaggerInitHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript")
+		_, _ = w.Write(swaggerInitJS)
+	})
+}
+
+// FaviconHandler returns an http.Handler that responds with HTTP 204 for
+// favicon requests.
+func FaviconHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+}

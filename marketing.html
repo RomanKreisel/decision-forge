@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DecisionForge — Architecture decisions, documented where they belong</title>
+  <style>
+    :root {
+      --ink: #1f2328;
+      --muted: #59636e;
+      --line: #d8dee4;
+      --accent: #e8590c;
+      --link: #1d4ed8;
+      --paper: #ffffff;
+      --canvas: #f3f0eb;
+      --warm: #fff7ef;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { background: var(--canvas); }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+      font-size: 16px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .sheet {
+      max-width: 980px;
+      margin: 48px auto;
+      padding: 64px 72px 56px;
+      background: var(--paper);
+      box-shadow: 0 12px 48px rgba(31, 35, 40, 0.10);
+    }
+
+    .cover {
+      text-align: center;
+      padding: 18px 0 0;
+    }
+
+    .logo {
+      width: 104px;
+      height: auto;
+    }
+
+    h1 {
+      font-size: 52px;
+      line-height: 1.05;
+      letter-spacing: -0.03em;
+      margin: 18px 0 10px;
+    }
+
+    .tagline {
+      max-width: 780px;
+      margin: 0 auto 12px;
+      font-size: 20px;
+      font-weight: 650;
+      line-height: 1.3;
+    }
+
+    .subtitle {
+      max-width: 720px;
+      margin: 0 auto;
+      color: var(--muted);
+      font-size: 16px;
+      font-style: italic;
+    }
+
+    .breath {
+      max-width: 760px;
+      margin: 34px auto 0;
+      padding: 18px 24px;
+      background: var(--warm);
+      border-left: 4px solid var(--accent);
+      text-align: left;
+      font-size: 15px;
+    }
+
+    .optional {
+      max-width: 760px;
+      margin: 18px auto 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .optional strong { color: var(--ink); }
+
+    section { margin-top: 40px; }
+
+    h2 {
+      margin: 0 0 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--line);
+      font-size: 28px;
+      line-height: 1.2;
+      letter-spacing: -0.01em;
+    }
+
+    h2 img {
+      width: 22px;
+      height: 22px;
+      margin-right: 10px;
+      vertical-align: -3px;
+    }
+
+    h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+    }
+
+    h3 img {
+      width: 20px;
+      height: 20px;
+      margin-right: 8px;
+      vertical-align: -3px;
+    }
+
+    p { margin: 0 0 14px; }
+
+    blockquote {
+      margin: 24px 0 28px;
+      padding: 14px 22px;
+      background: var(--warm);
+      border-left: 3px solid var(--accent);
+      font-weight: 600;
+    }
+
+    figure { margin: 26px 0; }
+
+    figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    figcaption {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px 32px;
+      margin-top: 26px;
+    }
+
+    .card p {
+      color: #3d444d;
+      font-size: 14.5px;
+    }
+
+    ul {
+      margin: 0 0 16px;
+      padding-left: 22px;
+    }
+
+    li { margin-bottom: 8px; }
+
+    .pull {
+      margin: 18px 0 0;
+      font-size: 18px;
+      font-weight: 650;
+    }
+
+    .closing {
+      margin-top: 34px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .license {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    a {
+      color: var(--link);
+      text-decoration: none;
+    }
+
+    @media (max-width: 760px) {
+      .sheet { margin: 0; padding: 32px 22px; }
+      h1 { font-size: 40px; }
+      .tagline { font-size: 18px; }
+      .cards { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      @page { size: A4; }
+
+      html { background: #fff; }
+
+      body { font-size: 10.5pt; }
+
+      .sheet {
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        box-shadow: none;
+      }
+
+      .cover {
+        padding: 8mm 0 0;
+      }
+
+      .logo {
+        align-self: center;
+        width: 88px;
+      }
+
+      .read-view { margin-top: 4mm; }
+
+      h1 {
+        margin: 5mm 0 3mm;
+        font-size: 38pt;
+      }
+
+      .tagline {
+        font-size: 16pt;
+        line-height: 1.25;
+      }
+
+      .subtitle { font-size: 11.5pt; }
+
+      .breath {
+        margin-top: 11mm;
+        padding: 4mm 6mm;
+        font-size: 10.5pt;
+      }
+
+      .optional {
+        margin-top: 4mm;
+        font-size: 9.5pt;
+      }
+
+      section { margin-top: 7mm; }
+
+      h2 {
+        margin-bottom: 3mm;
+        padding-bottom: 1.6mm;
+        font-size: 17pt;
+        break-after: avoid;
+      }
+
+      h2 img {
+        width: 16px;
+        height: 16px;
+        margin-right: 2mm;
+        vertical-align: -2px;
+      }
+
+      h3 { font-size: 11pt; }
+
+      h3 img {
+        width: 15px;
+        height: 15px;
+        margin-right: 1.5mm;
+        vertical-align: -2px;
+      }
+
+      p { margin-bottom: 3mm; }
+
+      blockquote {
+        margin: 4mm 0 5mm;
+        padding: 3mm 5mm;
+        break-inside: avoid;
+      }
+
+      figure {
+        margin: 4mm 0 5mm;
+        break-inside: avoid;
+      }
+
+      figure img {
+        border: 0.5pt solid #e5e7eb;
+        border-radius: 1.5mm;
+      }
+
+      figcaption {
+        margin-top: 2mm;
+        font-size: 8.5pt;
+      }
+
+      .read-view figure { margin-top: 0; }
+
+      .cards {
+        grid-template-columns: 1fr 1fr;
+        gap: 5mm 8mm;
+        margin-top: 4mm;
+        break-inside: avoid;
+      }
+
+      .card p { font-size: 9.5pt; }
+
+      ul { margin-bottom: 3mm; }
+      li { margin-bottom: 1.5mm; }
+
+      .pull {
+        margin-top: 4mm;
+        font-size: 12pt;
+      }
+
+      .closing {
+        margin-top: 7mm;
+        font-size: 15pt;
+      }
+
+      .license { font-size: 9pt; }
+    }
+  </style>
+</head>
+<body>
+  <main class="sheet">
+    <header class="cover">
+      <img class="logo" src="docs/assets/decision-forge.png" alt="DecisionForge logo">
+      <h1>DecisionForge</h1>
+      <p class="tagline">Architecture decisions, documented where they belong — and kept usable.</p>
+      <p class="subtitle">An ADR workspace that lives in your repo, reviews like code, and answers questions like the teammate who was in the room.</p>
+      <div class="breath">
+        <strong>In one breath:</strong> plain Markdown ADRs in Git, a Go CLI and a local web UI over the same corpus, stable decision links, a lint gate you can put in CI, and an AI assistant that reads and edits the records with a reviewable undo journal.
+      </div>
+      <p class="optional"><strong>Works without AI. Gets sharper with it.</strong> The files, search, lint, and review flow are fully local. AI adds semantic answers and editing when you enable it.</p>
+    </header>
+
+    <section class="read-view">
+      <figure>
+        <img src="docs/assets/adr-read.png" alt="A decision in the read view">
+        <figcaption>The read view: context, alternatives, consequences, and the people who agreed. This is why decisions are worth writing down.</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>ADRs are agent context</h2>
+      <p>Coding agents are fast, but they don't know why the system looks the way it does. A stable corpus of Architecture Decision Records (ADRs) gives them a reference to stay close to the decided architecture — and gives you a way to find where the code has drifted from it before it ships.</p>
+    </section>
+
+    <section>
+      <h2>Code tells you what. ADRs tell you why.</h2>
+      <p>The reasoning behind a system usually lives in PR threads, incident calls, and the heads of people who eventually leave. ADRs put it next to the code, where it can be reviewed, versioned, and found again.</p>
+      <p>ADRs are the cheapest institutional memory you can commit to a repository. DecisionForge makes them hold up over time.</p>
+
+      <blockquote>A wiki is where decisions go to be forgotten. A repository is where they go to be reviewed.</blockquote>
+
+      <div class="cards">
+        <article class="card">
+          <h3><img src="docs/assets/icons/branch.svg" alt="">Git-native</h3>
+          <p>One decision, one Markdown file. Diff it, blame it, review it like code. No export, no proprietary store.</p>
+        </article>
+        <article class="card">
+          <h3><img src="docs/assets/icons/link.svg" alt="">Links that travel</h3>
+          <p>Links are converted automatically, so they work locally, in the web app, and in a published static deployment. Renaming a record doesn't break them.</p>
+        </article>
+        <article class="card">
+          <h3><img src="docs/assets/icons/conveyor.svg" alt="">CI-ready</h3>
+          <p>A deterministic lint gate catches broken links, duplicates, and drift. Exit codes for CI; JSON for machines.</p>
+        </article>
+        <article class="card">
+          <h3><img src="docs/assets/icons/terminal.svg" alt="">Local-first</h3>
+          <p>No hosted service, database, or account. Your corpus in your repo, secrets in the OS keychain.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2><img src="docs/assets/icons/chat.svg" alt="">Talk to your decisions</h2>
+      <p>Keyword search always works. With AI enabled, ask in your own words and get a grounded answer with citations — then open the decisions behind it.</p>
+
+      <figure>
+        <img src="docs/assets/ai-search.png" alt="A question in the AI semantic search">
+        <figcaption>A question in the list search. The answer is grounded in the matching decisions, with citations and match ratings.</figcaption>
+      </figure>
+
+      <p>The assistant goes further: it reads the actual records, answers with links, and edits them with a reviewable trail.</p>
+      <ul>
+        <li><strong>Onboarding:</strong> <em>"Which five decisions should I read first?"</em></li>
+        <li><strong>Memory:</strong> <em>"Why did we choose this in 2016?"</em></li>
+        <li><strong>Review:</strong> <em>"Does this change contradict an earlier decision?"</em></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2><img src="docs/assets/icons/shield.svg" alt="">AI with a paper trail</h2>
+      <p>Read mode has no write tools. Edit mode writes immediately, and every change is captured as a readable diff. Keep what you want; undo the rest.</p>
+      <p class="pull">The model writes. You decide what survives.</p>
+
+      <figure>
+        <img src="docs/assets/ai-changes-chat.png" alt="Reviewing an AI-written change with the chat that led to it">
+        <figcaption>The review and the chat that led to it, side by side. Keep what you want; undo the rest.</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>Why it matters</h2>
+      <ul>
+        <li><strong>Onboarding without archaeology.</strong> New engineers ask the corpus, not the same senior engineer.</li>
+        <li><strong>Decisions that survive turnover.</strong> The reasoning outlives the person who made it.</li>
+        <li><strong>AI you can audit.</strong> Every write has a diff; every change has an undo record.</li>
+      </ul>
+      <p>For engineers: a searchable <em>why</em> next to the code. For the people who sign the checks: an audit trail, a higher bus factor, and no per-seat SaaS bill.</p>
+      <p class="closing">Your architecture already has a history. Make it reviewable.</p>
+      <p class="license"><a href="LICENSE.txt">MIT</a> · local-first · pre-1.0</p>
+    </section>
+  </main>
+</body>
+</html>

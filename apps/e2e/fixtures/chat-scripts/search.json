@@ -1,0 +1,9 @@
+{
+  "trigger": "search",
+  "steps": [
+    { "tool": "decision-forge.search_adrs", "args": { "query": "decision", "statuses": ["accepted"] } },
+    { "text": "Here is what the retrieval tool returned: " }
+  ],
+  "finalText": "The most relevant decision is the first hit above; its rationale is quoted in the result list.",
+  "usage": { "promptTokens": 200, "completionTokens": 60, "totalTokens": 260 }
+}

@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web-ui/package-lock.json
+
+      # Root dependencies provide swagger-ui-dist for `go generate`.
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install web UI dependencies
+        run: npm --prefix apps/web-ui ci
+
+      - name: Generate the OpenAPI spec
+        run: npm run build:specgen
+
+      - name: Lint and unit-test the web UI
+        run: npm run check:web-ui
+
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # These scripts only invoke `go` and `node -e`; no npm install is needed.
+      - name: Lint the Go code
+        run: npm run lint:cli
+
+      - name: Lint the ADR corpus
+        run: npm run lint:adr
+
+      - name: Test the Go packages
+        run: npm run test:cli
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web-ui/package-lock.json
+            apps/e2e/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install web UI dependencies
+        run: npm --prefix apps/web-ui ci
+
+      - name: Install E2E dependencies
+        run: npm --prefix apps/e2e ci
+
+      - name: Cache the Angular build
+        uses: actions/cache@v6
+        with:
+          path: apps/web-ui/.angular/cache
+          key: ${{ runner.os }}-angular-${{ hashFiles('apps/web-ui/package-lock.json', 'apps/web-ui/angular.json', 'apps/web-ui/tsconfig*.json', 'apps/web-ui/src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-angular-
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('apps/e2e/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
+
+      - name: Install Playwright Chromium
+        working-directory: apps/e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the E2E suite
+        run: npm run check:e2e
+
+  # Single summary status. The project is not hosted on GitHub today, so no
+  # branch protection rule consumes it; the job keeps the gate name stable if
+  # protection is ever enabled.
+  gate:
+    needs: [web, go, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1

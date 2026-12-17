@@ -1,0 +1,14 @@
+{
+  "trigger": "delete-adr",
+  "steps": [
+    {
+      "tool": "decision-forge.delete_adr",
+      "args": {
+        "reference": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        "summary": "Delete the obsolete decision"
+      }
+    }
+  ],
+  "finalText": "I deleted the obsolete ADR. The changes page shows the full removal and can undo it.",
+  "usage": { "promptTokens": 220, "completionTokens": 80, "totalTokens": 300 }
+}

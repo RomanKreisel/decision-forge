@@ -1,0 +1,749 @@
+@if (errorCode()) {
+  <div class="error-state" role="alert">
+    <p>{{ 'settings.loadError' | transloco }}</p>
+    @if (loadErrorMessage(); as detail) {
+      <p class="error-detail">{{ detail }}</p>
+    }
+    <button mat-flat-button color="primary" (click)="retry()">{{ 'settings.retry' | transloco }}</button>
+  </div>
+} @else if (config(); as cfg) {
+  <form class="settings" (submit)="save($event)">
+    <h2>{{ 'settings.title' | transloco }}</h2>
+    <p class="hint intro">{{ 'settings.hint' | transloco }}</p>
+
+    <mat-card appearance="outlined" class="section">
+      <mat-card-header>
+        <mat-card-title>{{ 'settings.projectSection' | transloco }}</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+          <mat-label>{{ 'settings.adrDirLabel' | transloco }}</mat-label>
+          <input matInput id="adrDir" type="text" [value]="adrDir()" (input)="setAdrDir($event)" />
+          <mat-hint>{{ 'settings.adrDirHint' | transloco }}</mat-hint>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+          <mat-label>{{ 'settings.attachmentMaxSizeLabel' | transloco }}</mat-label>
+          <input
+            matInput
+            id="attachmentMaxSize"
+            type="number"
+            min="0"
+            step="1"
+            [value]="attachmentMaxSizeMb()"
+            (input)="setAttachmentMaxSizeMb($event)"
+          />
+          <mat-hint>{{ 'settings.attachmentMaxSizeHint' | transloco }}</mat-hint>
+          @if (attachmentMaxSizeInvalid()) {
+            <mat-error>{{ 'settings.attachmentMaxSizeInvalid' | transloco }}</mat-error>
+          }
+        </mat-form-field>
+
+        <div class="toggle-row watcher-row">
+          <mat-slide-toggle
+            class="watcher-enabled-toggle"
+            [checked]="watcherEnabled()"
+            (change)="setWatcherEnabled($event)"
+            [attr.aria-label]="'settings.watcherEnabledLabel' | transloco"
+          >
+            {{ 'settings.watcherEnabledLabel' | transloco }}
+          </mat-slide-toggle>
+          <p class="hint">{{ 'settings.watcherEnabledHint' | transloco }}</p>
+        </div>
+
+        <div class="toggle-row auto-keep-row">
+          <mat-slide-toggle
+            class="auto-keep-oldest-toggle"
+            [checked]="autoKeepOldest()"
+            (change)="setAutoKeepOldest($event)"
+            [matTooltip]="'settings.autoKeepOldest.tooltip' | transloco"
+            [attr.aria-label]="'settings.autoKeepOldest.label' | transloco"
+          >
+            {{ 'settings.autoKeepOldest.label' | transloco }}
+          </mat-slide-toggle>
+          <p class="hint">{{ 'settings.autoKeepOldest.hint' | transloco: { limit: pendingChangeLimit() } }}</p>
+          @if (!autoKeepOldest()) {
+            <p class="warning" role="alert" data-testid="auto-keep-off-warning">
+              {{ 'settings.autoKeepOldest.warning' | transloco }}
+            </p>
+          }
+        </div>
+
+        <div class="templates">
+          <p class="field-label">{{ 'settings.templatesLabel' | transloco }}</p>
+          @for (template of templates(); track $index) {
+            <div class="template-row">
+              <div class="template-fields">
+                <input
+                  type="text"
+                  [value]="template.name"
+                  [attr.aria-label]="'settings.templateNameLabel' | transloco"
+                  [placeholder]="'settings.templateNameLabel' | transloco"
+                  (input)="setTemplateName($index, $event)"
+                />
+                <input
+                  type="text"
+                  [value]="template.path"
+                  [attr.aria-label]="'settings.templatePathLabel' | transloco"
+                  [placeholder]="'settings.templatePathLabel' | transloco"
+                  (input)="setTemplatePath($index, $event)"
+                />
+              </div>
+              <div class="template-actions">
+                <button
+                  type="button"
+                  class="move-template-up"
+                  mat-icon-button
+                  [disabled]="$first"
+                  [attr.aria-label]="'settings.moveTemplateUp' | transloco"
+                  (click)="moveTemplateUp($index)"
+                >
+                  <mat-icon>arrow_upward</mat-icon>
+                </button>
+                <button
+                  type="button"
+                  class="move-template-down"
+                  mat-icon-button
+                  [disabled]="$last"
+                  [attr.aria-label]="'settings.moveTemplateDown' | transloco"
+                  (click)="moveTemplateDown($index)"
+                >
+                  <mat-icon>arrow_downward</mat-icon>
+                </button>
+                <button
+                  type="button"
+                  class="edit-template"
+                  mat-icon-button
+                  [disabled]="dirty()"
+                  [attr.aria-label]="'settings.editTemplate' | transloco"
+                  (click)="editTemplate(template.name)"
+                >
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button type="button" mat-button (click)="removeTemplate($index)">
+                  {{ 'settings.removeTemplate' | transloco }}
+                </button>
+              </div>
+            </div>
+          }
+          @if (templates().length === 0) {
+            <p class="hint">{{ 'settings.templatesEmptyHint' | transloco }}</p>
+          }
+          <button type="button" mat-stroked-button (click)="addTemplate()">
+            {{ 'settings.addTemplate' | transloco }}
+          </button>
+          @if (dirty()) {
+            <p class="hint">{{ 'settings.editTemplateSaveConfigFirst' | transloco }}</p>
+          }
+        </div>
+
+        <div class="labels">
+          <p class="field-label">{{ 'settings.labelsLabel' | transloco }}</p>
+          <p class="hint">{{ 'settings.labelsHint' | transloco: { max: 100, length: 48 } }}</p>
+          <div class="label-chips">
+            @for (label of labels(); track label) {
+              <df-label-chip [name]="label">
+                @if (adrCountsReady()) {
+                  <span class="label-count">({{ labelCounts()[label] ?? 0 }})</span>
+                }
+                <button
+                  type="button"
+                  mat-icon-button
+                  class="remove-label"
+                  [attr.aria-label]="'settings.removeLabel' | transloco: { label: label }"
+                  (click)="removeLabel($index)"
+                >
+                  <mat-icon>close</mat-icon>
+                </button>
+              </df-label-chip>
+            }
+            @if (labels().length === 0) {
+              <p class="hint">{{ 'settings.labelsEmpty' | transloco }}</p>
+            }
+          </div>
+          <div class="label-add">
+            <input
+              type="text"
+              [value]="newLabel()"
+              (input)="setNewLabel($event)"
+              [placeholder]="'settings.labelPlaceholder' | transloco"
+              [attr.aria-label]="'settings.labelPlaceholder' | transloco"
+              (keydown.enter)="addLabel(); $event.preventDefault()"
+            />
+            <button type="button" mat-stroked-button (click)="addLabel()">
+              {{ 'settings.addLabel' | transloco }}
+            </button>
+          </div>
+          @if (labelError(); as error) {
+            <p class="warning" role="alert">{{ error | transloco }}</p>
+          }
+          <p class="hint">{{ 'settings.labelsCount' | transloco: { count: labels().length } }}</p>
+        </div>
+      </mat-card-content>
+    </mat-card>
+
+    @if (chooseProviderBanner()) {
+      <div class="notice provider-banner" role="status" data-testid="choose-provider-banner">
+        <span>{{ 'settings.chooseProviderBanner' | transloco }}</span>
+        <button type="button" class="choose-provider" mat-stroked-button (click)="openProviderPickerForBanner()">
+          {{ 'settings.aiProviderLabel' | transloco }}
+        </button>
+      </div>
+    }
+
+    <mat-card appearance="outlined" class="section ai-section">
+      <mat-card-header>
+        <mat-card-title>{{ 'settings.aiSection' | transloco }}</mat-card-title>
+        <mat-card-subtitle>{{ 'settings.aiSectionSubtitle' | transloco }}</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        <div class="toggle-row">
+          <mat-slide-toggle
+            class="ai-enabled-toggle"
+            [checked]="aiEnabled()"
+            [attr.aria-label]="'settings.aiEnabledLabel' | transloco"
+            (change)="setAIEnabled($event)"
+          >
+            {{ 'settings.aiEnabledLabel' | transloco }}
+          </mat-slide-toggle>
+          <p class="hint">{{ 'settings.aiEnabledHint' | transloco }}</p>
+        </div>
+
+        @if (aiEnabled()) {
+          <div class="field">
+            <label for="aiProvider">{{ 'settings.aiProviderLabel' | transloco }}</label>
+            <select
+              id="aiProvider"
+              [value]="aiProvider()"
+              [attr.aria-label]="'settings.aiProviderLabel' | transloco"
+              (change)="setProvider($event)"
+            >
+              <option value="" disabled [selected]="aiProvider() === ''">{{ 'settings.providerPlaceholder' | transloco }}</option>
+              @for (provider of providerOptions(); track provider) {
+                <option [value]="provider" [selected]="provider === aiProvider()">{{ providerLabel(provider) }}</option>
+              }
+            </select>
+            @if (providerInvalid()) {
+              <p class="hint warn" role="alert">{{ 'settings.providerRequired' | transloco }}</p>
+            }
+            <p class="hint">{{ 'settings.aiProviderHint' | transloco }}</p>
+          </div>
+
+          @if (aiProvider() === 'opencode') {
+            <div class="field">
+              <label for="aiOpencodePlan">{{ 'settings.opencodePlanLabel' | transloco }}</label>
+              <select
+                id="aiOpencodePlan"
+                [value]="aiOpencodePlan()"
+                [attr.aria-label]="'settings.opencodePlanLabel' | transloco"
+                (change)="setOpencodePlan($event)"
+              >
+                <option value="go">{{ 'settings.opencodePlan.go' | transloco }}</option>
+                <option value="payg">{{ 'settings.opencodePlan.payg' | transloco }}</option>
+              </select>
+              <p class="hint">{{ 'settings.opencodePlanHint' | transloco }}</p>
+            </div>
+          }
+
+          @if (!aiControlsEnabled()) {
+            <p class="hint disabled-hint" role="status">
+              {{ 'settings.aiOptionsNeedKey' | transloco }}
+            </p>
+          }
+
+          <fieldset class="ai-options">
+          <div class="field">
+            <label for="webSearchProvider">{{ 'settings.webSearchProviderLabel' | transloco }}</label>
+            <select
+              id="webSearchProvider"
+              [value]="aiWebSearchProvider()"
+              [disabled]="!aiControlsEnabled()"
+              [attr.aria-label]="'settings.webSearchProviderLabel' | transloco"
+              (change)="setWebSearchProvider($event)"
+            >
+              @for (provider of cfg.webSearchProviders; track provider) {
+                <option [value]="provider" [selected]="provider === aiWebSearchProvider()">{{ 'settings.webSearchProvider.' + provider | transloco }}</option>
+              }
+            </select>
+            <p class="hint">{{ 'settings.webSearchProviderHint' | transloco }}</p>
+          </div>
+
+          <mat-expansion-panel
+            class="advanced-panel"
+            [expanded]="advancedExpanded()"
+            (opened)="advancedExpanded.set(true)"
+            (closed)="advancedExpanded.set(false)"
+          >
+            <mat-expansion-panel-header>
+              <mat-panel-title>Advanced</mat-panel-title>
+              <mat-panel-description>{{ 'settings.advancedDescription' | transloco }}</mat-panel-description>
+            </mat-expansion-panel-header>
+            <mat-form-field appearance="outline" class="full-width" [class.model-invalid]="embeddingModelState() !== 'ok'" subscriptSizing="dynamic">
+              <mat-label>{{ 'settings.embeddingModelLabel' | transloco }}</mat-label>
+              <input
+                matInput
+                id="embeddingModel"
+                class="model-search"
+                type="text"
+                [value]="embeddingModelDisplay()"
+                [placeholder]="'settings.modelSearchPlaceholder' | transloco"
+                [matAutocomplete]="embAuto"
+                [disabled]="!aiControlsEnabled()"
+                (input)="setEmbeddingModel($event)"
+              />
+              <mat-autocomplete #embAuto="matAutocomplete" (optionSelected)="selectEmbeddingModel($event.option.value)">
+                @if (aiEmbeddingModel() && !hasSelectedModel('embedding')) {
+                  <mat-option [value]="aiEmbeddingModel()">{{ aiEmbeddingModel() }} ({{ 'settings.savedModel' | transloco }})</mat-option>
+                }
+                @for (model of filteredEmbeddingModels(); track model.id) {
+                  <mat-option [value]="model.id" [disabled]="model.available === false">{{ modelDescription(model) }}</mat-option>
+                }
+              </mat-autocomplete>
+              @if (embeddingModelState() === 'missing') {
+                <mat-hint class="warn" role="alert">{{ 'settings.modelNotInCatalog' | transloco }}</mat-hint>
+              } @else if (embeddingModelState() === 'unavailable') {
+                <mat-hint class="warn" role="alert">{{ 'settings.modelUnavailable' | transloco }}</mat-hint>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="full-width" [class.model-invalid]="chatModelState() !== 'ok'" subscriptSizing="dynamic">
+              <mat-label>{{ 'settings.chatModelLabel' | transloco }}</mat-label>
+              <input
+                matInput
+                id="chatModel"
+                class="model-search"
+                type="text"
+                [value]="chatModelDisplay()"
+                [placeholder]="'settings.modelSearchPlaceholder' | transloco"
+                [matAutocomplete]="chatAuto"
+                [disabled]="!aiControlsEnabled()"
+                (input)="setChatModel($event)"
+              />
+              <mat-autocomplete #chatAuto="matAutocomplete" (optionSelected)="selectChatModel($event.option.value)">
+                @if (aiChatModel() && !hasSelectedModel('chat')) {
+                  <mat-option [value]="aiChatModel()">{{ aiChatModel() }} ({{ 'settings.savedModel' | transloco }})</mat-option>
+                }
+                @for (model of filteredChatModels(); track model.id) {
+                  <mat-option [value]="model.id" [disabled]="model.available === false">{{ modelDescription(model) }}</mat-option>
+                }
+              </mat-autocomplete>
+              @if (chatModelState() === 'missing') {
+                <mat-hint class="warn" role="alert">{{ 'settings.modelNotInCatalog' | transloco }}</mat-hint>
+              } @else if (chatModelState() === 'unavailable') {
+                <mat-hint class="warn" role="alert">{{ 'settings.modelUnavailable' | transloco }}</mat-hint>
+              } @else {
+                <mat-hint>{{ 'settings.chatModelHint' | transloco }}</mat-hint>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="full-width" [class.model-invalid]="summaryModelState() !== 'ok'" subscriptSizing="dynamic">
+              <mat-label>{{ 'settings.summaryModelLabel' | transloco }}</mat-label>
+              <input
+                matInput
+                id="summaryModel"
+                class="model-search"
+                type="text"
+                [value]="summaryModelDisplay()"
+                [placeholder]="'settings.modelSearchPlaceholder' | transloco"
+                [matAutocomplete]="summaryAuto"
+                [disabled]="!aiControlsEnabled()"
+                (input)="setSummaryModel($event)"
+              />
+              <mat-autocomplete #summaryAuto="matAutocomplete" (optionSelected)="selectSummaryModel($event.option.value)">
+                @if (aiSummaryModel() && !hasSelectedModel('summary')) {
+                  <mat-option [value]="aiSummaryModel()">{{ aiSummaryModel() }} ({{ 'settings.savedModel' | transloco }})</mat-option>
+                }
+                @for (model of filteredSummaryModels(); track model.id) {
+                  <mat-option [value]="model.id" [disabled]="model.available === false">{{ modelDescription(model) }}</mat-option>
+                }
+              </mat-autocomplete>
+              @if (summaryModelState() === 'missing') {
+                <mat-hint class="warn" role="alert">{{ 'settings.modelNotInCatalog' | transloco }}</mat-hint>
+              } @else if (summaryModelState() === 'unavailable') {
+                <mat-hint class="warn" role="alert">{{ 'settings.modelUnavailable' | transloco }}</mat-hint>
+              } @else {
+                <mat-hint>{{ 'settings.summaryModelHint' | transloco }}</mat-hint>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="full-width" [class.model-invalid]="searchModelState() !== 'ok'" subscriptSizing="dynamic">
+              <mat-label>{{ 'settings.searchModelLabel' | transloco }}</mat-label>
+              <input
+                matInput
+                id="searchModel"
+                class="model-search"
+                type="text"
+                [value]="searchModelDisplay()"
+                [placeholder]="'settings.modelSearchPlaceholder' | transloco"
+                [matAutocomplete]="searchAuto"
+                [disabled]="!aiControlsEnabled()"
+                (input)="setSearchModel($event)"
+              />
+              <mat-autocomplete #searchAuto="matAutocomplete" (optionSelected)="selectSearchModel($event.option.value)">
+                @if (aiSearchModel() && !hasSelectedModel('search')) {
+                  <mat-option [value]="aiSearchModel()">{{ aiSearchModel() }} ({{ 'settings.savedModel' | transloco }})</mat-option>
+                }
+                @for (model of filteredSearchModels(); track model.id) {
+                  <mat-option [value]="model.id" [disabled]="model.available === false">{{ modelDescription(model) }}</mat-option>
+                }
+              </mat-autocomplete>
+              @if (searchModelState() === 'missing') {
+                <mat-hint class="warn" role="alert">{{ 'settings.modelNotInCatalog' | transloco }}</mat-hint>
+              } @else if (searchModelState() === 'unavailable') {
+                <mat-hint class="warn" role="alert">{{ 'settings.modelUnavailable' | transloco }}</mat-hint>
+              } @else {
+                <mat-hint>{{ 'settings.searchModelHint' | transloco }}</mat-hint>
+              }
+            </mat-form-field>
+            <div class="limit-row">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ 'settings.costCapLabel' | transloco }}</mat-label>
+                <input
+                  matInput
+                  id="aiCostCapUsd"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  [value]="aiCostCapDisplay()"
+                  [disabled]="!aiControlsEnabled()"
+                  (input)="setCostCap($event)"
+                />
+                @if (costCapInvalid()) {
+                  <mat-hint class="warn">{{ 'settings.limitInvalid' | transloco }}</mat-hint>
+                } @else {
+                  <mat-hint>{{ 'settings.costCapHint' | transloco }}</mat-hint>
+                }
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ 'settings.runTimeoutLabel' | transloco }}</mat-label>
+                <input
+                  matInput
+                  id="aiRunTimeoutSeconds"
+                  type="number"
+                  min="0"
+                  step="1"
+                  [value]="aiRunTimeoutDisplay()"
+                  [disabled]="!aiControlsEnabled()"
+                  (input)="setRunTimeout($event)"
+                />
+                @if (runTimeoutInvalid()) {
+                  <mat-hint class="warn">{{ 'settings.limitInvalid' | transloco }}</mat-hint>
+                } @else {
+                  <mat-hint>{{ 'settings.runTimeoutHint' | transloco }}</mat-hint>
+                }
+              </mat-form-field>
+            </div>
+            <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+              <mat-label>{{ 'settings.chatSystemPromptLabel' | transloco }}</mat-label>
+              <textarea matInput id="chatSystemPrompt" rows="4" [attr.maxlength]="promptLimits()?.chatSystem" [value]="aiChatSystemPrompt()" [disabled]="!aiControlsEnabled()" (input)="setChatSystemPrompt($event)"></textarea>
+              <button
+                mat-icon-button
+                matSuffix
+                type="button"
+                class="prompt-revert"
+                data-testid="revert-chat-system-prompt"
+                (click)="revertChatSystemPrompt()"
+                [matTooltip]="'settings.revertPrompt' | transloco"
+                [attr.aria-label]="'settings.revertPrompt' | transloco"
+              >
+                <mat-icon>restore</mat-icon>
+              </button>
+              @if (chatSystemPromptTooLarge()) {
+                <mat-hint class="warn">
+                  {{ 'settings.promptTooLarge' | transloco: { size: chatSystemPromptBytes(), limit: promptLimits()?.chatSystem } }}
+                </mat-hint>
+              } @else {
+                <mat-hint>{{ 'settings.chatSystemPromptHint' | transloco }}</mat-hint>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+              <mat-label>{{ 'settings.searchRerankPromptLabel' | transloco }}</mat-label>
+              <textarea matInput id="searchRerankPrompt" rows="3" [attr.maxlength]="promptLimits()?.searchRerank" [value]="aiSearchPrompt()" [disabled]="!aiControlsEnabled()" (input)="setSearchRerankPrompt($event)"></textarea>
+              <button
+                mat-icon-button
+                matSuffix
+                type="button"
+                class="prompt-revert"
+                data-testid="revert-search-rerank-prompt"
+                (click)="revertSearchRerankPrompt()"
+                [matTooltip]="'settings.revertPrompt' | transloco"
+                [attr.aria-label]="'settings.revertPrompt' | transloco"
+              >
+                <mat-icon>restore</mat-icon>
+              </button>
+              @if (searchRerankPromptTooLarge()) {
+                <mat-hint class="warn">
+                  {{ 'settings.promptTooLarge' | transloco: { size: searchRerankPromptBytes(), limit: promptLimits()?.searchRerank } }}
+                </mat-hint>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+              <mat-label>{{ 'settings.searchAnswerPromptLabel' | transloco }}</mat-label>
+              <textarea matInput id="searchAnswerPrompt" rows="3" [attr.maxlength]="promptLimits()?.searchAnswer" [value]="aiSearchAnswerPrompt()" [disabled]="!aiControlsEnabled()" (input)="setSearchAnswerPrompt($event)"></textarea>
+              <button
+                mat-icon-button
+                matSuffix
+                type="button"
+                class="prompt-revert"
+                data-testid="revert-search-answer-prompt"
+                (click)="revertSearchAnswerPrompt()"
+                [matTooltip]="'settings.revertPrompt' | transloco"
+                [attr.aria-label]="'settings.revertPrompt' | transloco"
+              >
+                <mat-icon>restore</mat-icon>
+              </button>
+              @if (searchAnswerPromptTooLarge()) {
+                <mat-hint class="warn">
+                  {{ 'settings.promptTooLarge' | transloco: { size: searchAnswerPromptBytes(), limit: promptLimits()?.searchAnswer } }}
+                </mat-hint>
+              }
+            </mat-form-field>
+            <div class="builtin-prompts-section">
+              <div>
+                <strong>{{ 'settings.serverPromptsTitle' | transloco }}</strong>
+                <p class="hint">{{ 'settings.serverPromptsHint' | transloco }}</p>
+              </div>
+              <button type="button" class="view-server-prompts" mat-stroked-button (click)="openServerPrompts()">
+                {{ 'settings.viewServerPrompts' | transloco }}
+              </button>
+            </div>
+          </mat-expansion-panel>
+        </fieldset>
+
+        @if (modelCatalogError() || catalogEmpty()) {
+          <p class="hint warn" role="status">
+            {{ (modelCatalogError() ? 'settings.modelCatalogUnavailable' : 'settings.modelCatalogEmpty') | transloco }}
+          </p>
+          <div class="inline-actions">
+            <button type="button" class="reload-models" mat-stroked-button (click)="reloadModelCatalogs()">
+              {{ 'settings.modelCatalogReload' | transloco }}
+            </button>
+          </div>
+        }
+
+          <p class="notice">{{ 'settings.aiDataUseNotice' | transloco }}</p>
+
+          <mat-divider class="key-divider"></mat-divider>
+
+          <section class="key-section">
+            <h3>{{ 'settings.apiKeyLabel' | transloco: { provider: providerLabel(aiProvider()) } }}</h3>
+            <p class="hint">{{ 'settings.apiKeyHint' | transloco }}</p>
+
+            <div class="field">
+              <span class="field-label">{{ 'settings.apiKeyScopeLabel' | transloco }}</span>
+              <mat-radio-group
+                class="key-scope"
+                [value]="aiKeyScope()"
+                (change)="setAIKeyScope($event.value)"
+                [attr.aria-label]="'settings.apiKeyScopeLabel' | transloco"
+              >
+                <mat-radio-button value="global">{{ 'settings.apiKeyScopeGlobal' | transloco }}</mat-radio-button>
+                <mat-radio-button value="project">{{ 'settings.apiKeyScopeProject' | transloco }}</mat-radio-button>
+              </mat-radio-group>
+              <p class="hint">
+                {{ (aiKeyScope() === 'project' ? 'settings.apiKeyScopeProjectHint' : 'settings.apiKeyScopeGlobalHint') | transloco }}
+              </p>
+              @if (projectKeyMissing()) {
+                <p class="hint warn" role="alert">{{ 'settings.apiKeyProjectMissing' | transloco }}</p>
+              }
+              @if (projectId()) {
+                <span class="field-label">{{ 'settings.projectIdLabel' | transloco }}</span>
+                <input
+                  class="project-id"
+                  readonly
+                  [value]="projectId()"
+                  [attr.aria-label]="'settings.projectIdLabel' | transloco"
+                />
+                <p class="hint">{{ 'settings.projectIdHint' | transloco }}</p>
+              }
+            </div>
+
+            @if (keyStatusError()) {
+              <p class="hint warn" role="alert">{{ 'errors.config.keyStatusFailed' | transloco }}</p>
+            } @else if (keyStatus(); as status) {
+              <mat-chip-set class="key-status-chips" aria-label="API key status">
+                <mat-chip [highlighted]="status.configured">{{ (status.configured ? 'settings.apiKeyConfigured' : 'settings.apiKeyNotConfigured') | transloco }}</mat-chip>
+              </mat-chip-set>
+              <span class="key-status df-sr-only">{{ (status.configured ? 'settings.apiKeyConfigured' : 'settings.apiKeyNotConfigured') | transloco }}</span>
+            }
+
+            <div class="key-controls">
+              <mat-form-field appearance="outline" class="key-field" subscriptSizing="dynamic">
+                <mat-label>{{ 'settings.apiKeyPlaceholder' | transloco }}</mat-label>
+                <input
+                  #keyInput
+                  matInput
+                  class="api-key-input"
+                  [type]="keyVisible() ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  [attr.aria-label]="'settings.apiKeyLabel' | transloco: { provider: providerLabel(aiProvider()) }"
+                />
+                <button mat-icon-button matSuffix type="button" class="key-visibility" (click)="toggleKeyVisible()" [attr.aria-label]="keyVisible() ? 'Hide key' : 'Show key'">
+                  <mat-icon>{{ keyVisible() ? 'visibility_off' : 'visibility' }}</mat-icon>
+                </button>
+              </mat-form-field>
+              <button type="button" class="api-key-save" mat-flat-button color="primary" (click)="saveKey()">
+                {{ 'settings.apiKeySave' | transloco }}
+              </button>
+              <button
+                type="button"
+                class="api-key-remove"
+                mat-stroked-button
+                [disabled]="keyStatus()?.configured !== true"
+                (click)="removeKey()"
+              >
+                {{ 'settings.apiKeyRemove' | transloco }}
+              </button>
+            </div>
+          </section>
+
+          <mat-divider class="key-divider"></mat-divider>
+
+          <section class="connection-test" data-testid="ai-connection-test">
+            <h3>{{ 'settings.testTitle' | transloco }}</h3>
+            <p class="hint">{{ 'settings.testHint' | transloco }}</p>
+            <div class="key-controls">
+              <button
+                type="button"
+                class="test-credentials"
+                mat-stroked-button
+                [disabled]="!canTestConnection() || connectionTestRunning() !== null"
+                (click)="runConnectionTest('credentials')"
+              >
+                {{ 'settings.testCredentials' | transloco }}
+              </button>
+              <button
+                type="button"
+                class="test-completion"
+                mat-stroked-button
+                [disabled]="!canTestConnection() || connectionTestRunning() !== null"
+                (click)="runConnectionTest('completion')"
+              >
+                {{ 'settings.testCompletion' | transloco }}
+              </button>
+            </div>
+            @if (connectionTestRunning(); as running) {
+              <p class="hint" role="status">{{ 'settings.testRunning' | transloco }} ({{ running }})</p>
+            } @else if (!canTestConnection()) {
+              <p class="hint" aria-live="polite">{{ 'settings.testSaveFirst' | transloco }}</p>
+            }
+            @if (connectionTestResult(); as test) {
+              <div class="notice test-result" [class.warn]="!test.result.ok" role="status" data-testid="connection-test-result">
+                <strong>{{ connectionTestMessageKey(test.result) | transloco }}</strong>
+                <span class="test-meta">
+                  {{ test.result.provider }}<span> · </span>{{ test.result.plan || '—' }}<span> · </span>{{ test.result.model || '—' }}<span> · </span>{{ test.result.latencyMs }} ms
+                </span>
+                <button type="button" class="test-details" mat-button (click)="openTestDetails(test)">
+                  {{ 'settings.testDetails' | transloco }}
+                </button>
+              </div>
+            }
+          </section>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card appearance="outlined" class="section local-data" data-testid="settings-local-data">
+      <mat-card-header>
+        <mat-card-title>{{ 'settings.localData.title' | transloco }}</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <p class="hint">{{ 'settings.localData.description' | transloco }}</p>
+        @if (maintenance.error(); as errorKey) {
+          <p class="hint warn" role="alert">{{ errorKey | transloco }}</p>
+        }
+        @if (maintenance.status(); as status) {
+          <div class="scope-table-wrap">
+            <table class="scope-table">
+              <thead>
+                <tr>
+                  <th scope="col">{{ 'settings.localData.scopeColumn' | transloco }}</th>
+                  <th scope="col">{{ 'settings.localData.statusColumn' | transloco }}</th>
+                  <th scope="col" class="scope-action">{{ 'settings.localData.actionColumn' | transloco }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (scope of status.scopes ?? []; track scope.scope) {
+                  <tr [attr.data-scope]="scope.scope">
+                    <th scope="row" class="scope-name">{{ ('settings.localData.scope.' + scope.scope) | transloco }}</th>
+                    <td class="scope-count">{{ 'settings.localData.count' | transloco: { count: scope.count, size: formatKiB(scope.bytes) } }}</td>
+                    <td class="scope-action">
+                      <div class="scope-buttons">
+                        @if (scope.scope === 'cache') {
+                          <button
+                            mat-stroked-button
+                            type="button"
+                            data-testid="settings-recalculate-cache"
+                            [disabled]="sidecarRecalculationDisabled()"
+                            [matTooltip]="canRecalculateSidecars() ? '' : ('settings.localData.recalculateUnavailable' | transloco)"
+                            (click)="recalculateSidecars()"
+                          >
+                            {{ (maintenance.recalculating() ? 'settings.localData.recalculating' : 'settings.localData.recalculate') | transloco }}
+                          </button>
+                        }
+                        <button
+                          mat-stroked-button
+                          type="button"
+                          [disabled]="maintenance.running() || maintenance.recalculating() || scope.count === 0"
+                          (click)="cleanupScope($any(scope.scope))"
+                        >
+                          {{ ('settings.localData.action.' + scope.scope) | transloco }}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (maintenance.recalculating()) {
+            <div class="recalculate-progress" data-testid="settings-recalculate-progress">
+              <mat-progress-bar
+                mode="determinate"
+                [value]="maintenance.recalculateProgress()?.percent ?? 0"
+              ></mat-progress-bar>
+              <span class="hint">
+                {{
+                  'settings.localData.recalculatingPercent'
+                    | transloco: { percent: (maintenance.recalculateProgress()?.percent ?? 0) }
+                }}
+              </span>
+            </div>
+          }
+          <div class="local-data-actions">
+            <button
+              mat-flat-button
+              color="warn"
+              type="button"
+              [disabled]="maintenance.running() || maintenance.recalculating()"
+              (click)="cleanupAll()"
+              data-testid="settings-clear-all"
+            >
+              {{ 'settings.localData.clearAll' | transloco }}
+            </button>
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <p class="app-version" aria-label="{{ 'settings.versionLabel' | transloco }}">
+      {{ 'settings.versionLabel' | transloco }} {{ version() }}
+    </p>
+
+    <div class="settings-actions floating-save" role="toolbar" [attr.aria-label]="'settings.save' | transloco">
+      @if (dirty()) {
+        <span class="dirty-indicator" aria-live="polite">{{ 'settings.unsavedChanges' | transloco }}</span>
+      }
+      <span class="spacer"></span>
+      <button type="button" mat-button (click)="cancel()">{{ 'adr.form.cancel' | transloco }}</button>
+      <button type="submit" class="settings-save" mat-flat-button color="primary" [disabled]="!dirty() || limitsInvalid()">
+        {{ 'settings.save' | transloco }}
+      </button>
+    </div>
+  </form>
+} @else {
+  <div class="settings-skeleton" aria-busy="true" aria-live="polite">
+    <p class="df-sr-only">{{ 'settings.loading' | transloco }}</p>
+    <df-skeleton height="28px" width="220px"></df-skeleton>
+    <df-skeleton height="120px"></df-skeleton>
+    <df-skeleton height="180px"></df-skeleton>
+    <df-skeleton height="120px"></df-skeleton>
+  </div>
+}

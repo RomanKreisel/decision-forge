@@ -1,0 +1,11 @@
+{
+  "trigger": "slow",
+  "stepDelayMs": 800,
+  "steps": [
+    { "text": "Taking my time so E2E tests can observe overlapping runs." },
+    { "text": "Still working." },
+    { "text": "Almost done." }
+  ],
+  "finalText": "The slow run finished; overlapping requests were rejected with run_active.",
+  "usage": { "promptTokens": 10, "completionTokens": 5, "totalTokens": 15 }
+}

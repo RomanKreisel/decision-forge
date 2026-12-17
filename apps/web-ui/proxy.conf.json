@@ -1,0 +1,22 @@
+{
+  "/api": {
+    "target": "http://127.0.0.1:4300",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/docs": {
+    "target": "http://127.0.0.1:4300",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/swagger-ui-bundle.js": {
+    "target": "http://127.0.0.1:4300",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/swagger-ui.css": {
+    "target": "http://127.0.0.1:4300",
+    "secure": false,
+    "changeOrigin": true
+  }
+}

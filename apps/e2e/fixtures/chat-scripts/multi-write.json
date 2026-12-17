@@ -1,0 +1,64 @@
+{
+  "trigger": "multi-write",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "44444444-4444-4444-8444-444444444444"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "44444444-4444-4444-8444-444444444444",
+        "title": "Multi write alpha",
+        "body": "## Context\n\nThe alpha context.\n\n## Decision\n\nAlpha decision.\n\n## Consequences\n\nAlpha consequences.",
+        "summary": "Write the alpha decision"
+      }
+    },
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "55555555-5555-4555-8555-555555555555"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "55555555-5555-4555-8555-555555555555",
+        "body": "## Context\n\nThe beta context.\n\n## Decision\n\nSee [the alpha decision](multi-write-alpha_44444444-4444-4444-8444-444444444444.md).\n\n## Consequences\n\nBeta consequences.",
+        "summary": "Link beta to the alpha decision"
+      }
+    },
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "44444444-4444-4444-8444-444444444444"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "44444444-4444-4444-8444-444444444444",
+        "body": "## Context\n\nThe alpha context.\n\n## Decision\n\nAlpha decision.\n\n## Consequences\n\nAlpha consequences.\n\n## Follow-up\n\nThe follow-up note.",
+        "summary": "Append the follow-up note to the alpha decision"
+      }
+    },
+    {
+      "tool": "decision-forge.open_changes",
+      "args": {}
+    },
+    {
+      "tool": "decision-forge.open_search_results",
+      "args": {
+        "query": "multi write alpha"
+      }
+    }
+  ],
+  "finalText": "I wrote three change groups, then opened the changes list and the search results so you can inspect both.",
+  "usage": {
+    "promptTokens": 480,
+    "completionTokens": 240,
+    "totalTokens": 720
+  }
+}

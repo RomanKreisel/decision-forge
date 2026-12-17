@@ -1,0 +1,25 @@
+{
+  "trigger": "overlap-newer",
+  "steps": [
+    {
+      "tool": "decision-forge.read_adr",
+      "args": {
+        "reference": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+      }
+    },
+    {
+      "tool": "decision-forge.update_adr",
+      "args": {
+        "reference": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "body": "## Context\n\nOverlap context.\n\n## Decision\n\nSecond decision text.\n\n## Consequences\n\nOverlap consequences.",
+        "summary": "Set the second overlapping decision text"
+      }
+    }
+  ],
+  "finalText": "I replaced the same decision line again, so undoing the older change would conflict.",
+  "usage": {
+    "promptTokens": 220,
+    "completionTokens": 90,
+    "totalTokens": 310
+  }
+}

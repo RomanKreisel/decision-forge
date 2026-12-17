@@ -1,0 +1,6 @@
+{
+  "trigger": "e2e-answer-prompt",
+  "steps": [],
+  "finalText": "Use **SQLite with WAL mode** for the embedded analytics store; see Semantic alpha storage and Alpha storage decision for the rationale.",
+  "usage": { "promptTokens": 420, "completionTokens": 40, "totalTokens": 460 }
+}

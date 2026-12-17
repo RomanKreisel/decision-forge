@@ -1,0 +1,476 @@
+// Package adr implements the ADR corpus: parsing, validation, linting, and
+// storage. This file owns attachment storage and validation.
+package adr
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"git.romankreisel.de/decision-forge/pkg/fsutil"
+)
+
+const (
+	attachmentDirName     = AttachmentsDirName
+	attachmentNameMaxLen  = 100
+	attachmentNamePattern = `[^a-z0-9._-]+`
+)
+
+var (
+	// ErrAttachmentTooLarge reports an upload over the configured limit.
+	ErrAttachmentTooLarge = errors.New("attachment exceeds the maximum size")
+	// ErrAttachmentUnsupported is retained for API compatibility; unknown
+	// types are now stored as non-inline downloads.
+	ErrAttachmentUnsupported = errors.New("attachment type is not supported")
+	// ErrAttachmentNotFound reports a missing attachment or one owned by another ADR.
+	ErrAttachmentNotFound = errors.New("attachment not found")
+	// ErrAttachmentInvalid reports an invalid filename or ownership reference.
+	ErrAttachmentInvalid = errors.New("invalid attachment")
+)
+
+var (
+	uuidPattern        = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	invalidNamePattern = regexp.MustCompile(attachmentNamePattern)
+)
+
+// Attachment is one stored file owned by an ADR.
+type Attachment struct {
+	Owner       string
+	Filename    string
+	Size        int64
+	ContentType string
+	Hash        string
+	Inline      bool
+}
+
+// Ref returns the canonical API reference for the attachment.
+func (a Attachment) Ref() string {
+	return "adr://attachment/" + strings.ToLower(a.Owner) + "/" + a.Filename
+}
+
+// Path returns the on-disk relative path for the attachment.
+func (a Attachment) Path() string {
+	return "attachments/" + strings.ToLower(a.Owner) + "/" + a.Filename
+}
+
+// AttachmentInventory is the on-disk attachment state used by lint and
+// cleanup. Owners maps a lowercased ADR UUID to its stored filenames; Legacy
+// lists flat files directly under attachments/ from the pre-folder model.
+type AttachmentInventory struct {
+	Owners map[string]map[string]bool
+	Legacy []string
+}
+
+// AttachmentStore stores attachments under <adr_dir>/attachments/<adr-uuid>.
+type AttachmentStore struct {
+	dir          string
+	maxFileBytes int64
+}
+
+// NewAttachmentStore creates a store for the given ADR directory and limit.
+func NewAttachmentStore(adrDir string, maxFileBytes int64) *AttachmentStore {
+	return &AttachmentStore{dir: filepath.Join(adrDir, attachmentDirName), maxFileBytes: maxFileBytes}
+}
+
+// Dir returns the absolute attachments directory.
+func (s *AttachmentStore) Dir() string {
+	return s.dir
+}
+
+// MaxFileBytes returns the configured per-file limit (0 means unlimited).
+func (s *AttachmentStore) MaxFileBytes() int64 { return s.maxFileBytes }
+
+func (s *AttachmentStore) ownerDir(adrUUID string) (string, error) {
+	if !uuidPattern.MatchString(adrUUID) {
+		return "", fmt.Errorf("%w: invalid ADR UUID", ErrAttachmentInvalid)
+	}
+	dir := filepath.Join(s.dir, strings.ToLower(adrUUID))
+	if !isWithinDir(s.dir, dir) {
+		return "", fmt.Errorf("%w: owner escapes attachments directory", ErrAttachmentInvalid)
+	}
+	return dir, nil
+}
+
+// Upload validates and stores one file owned by adrUUID. The returned
+// attachment contains the stored filename, size, detected content type, hash,
+// and inline flag.
+func (s *AttachmentStore) Upload(adrUUID, originalName string, data []byte) (*Attachment, error) {
+	dir, err := s.ownerDir(adrUUID)
+	if err != nil {
+		return nil, err
+	}
+	if s.maxFileBytes > 0 && int64(len(data)) > s.maxFileBytes {
+		return nil, fmt.Errorf("%w: limit is %d bytes", ErrAttachmentTooLarge, s.maxFileBytes)
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("%w: empty file", ErrAttachmentInvalid)
+	}
+	contentType, inline := sniffAttachmentType(data)
+	base, ext, err := sanitizeAttachmentName(originalName)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("create attachments directory: %w", err)
+	}
+	filename, err := writeUniqueAttachment(dir, base, ext, data)
+	if err != nil {
+		return nil, err
+	}
+	return newAttachment(adrUUID, filename, data, contentType, inline), nil
+}
+
+// List returns every attachment owned by adrUUID, sorted by filename.
+func (s *AttachmentStore) List(adrUUID string) ([]Attachment, error) {
+	dir, err := s.ownerDir(adrUUID)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return []Attachment{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read attachments directory: %w", err)
+	}
+	result := make([]Attachment, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		attachment, readErr := readAttachment(strings.ToLower(adrUUID), dir, entry.Name())
+		if readErr != nil {
+			continue
+		}
+		result = append(result, *attachment)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].Filename < result[j].Filename })
+	return result, nil
+}
+
+// Get returns one attachment owned by adrUUID and its bytes.
+func (s *AttachmentStore) Get(adrUUID, filename string) (*Attachment, []byte, error) {
+	path, err := s.resolve(adrUUID, filename)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, ErrAttachmentNotFound
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("read attachment: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
+		return nil, nil, fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read attachment: %w", err)
+	}
+	contentType, inline := sniffAttachmentType(data)
+	return newAttachment(adrUUID, filename, data, contentType, inline), data, nil
+}
+
+// Replace overwrites the bytes of an existing attachment at the same name.
+func (s *AttachmentStore) Replace(adrUUID, filename string, data []byte) (*Attachment, error) {
+	path, err := s.resolve(adrUUID, filename)
+	if err != nil {
+		return nil, err
+	}
+	if s.maxFileBytes > 0 && int64(len(data)) > s.maxFileBytes {
+		return nil, fmt.Errorf("%w: limit is %d bytes", ErrAttachmentTooLarge, s.maxFileBytes)
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("%w: empty file", ErrAttachmentInvalid)
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrAttachmentNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read attachment: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
+		return nil, fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
+	}
+	contentType, inline := sniffAttachmentType(data)
+	if err := fsutil.WriteFileAtomic(path, data, 0o644); err != nil {
+		return nil, fmt.Errorf("write attachment: %w", err)
+	}
+	return newAttachment(adrUUID, filename, data, contentType, inline), nil
+}
+
+// Restore writes exact bytes at an existing or new attachment name. It is the
+// undo counterpart to Upload/Replace and never allocates a collision suffix.
+func (s *AttachmentStore) Restore(adrUUID, filename string, data []byte) (*Attachment, error) {
+	dir, err := s.ownerDir(adrUUID)
+	if err != nil {
+		return nil, err
+	}
+	path, err := s.resolve(adrUUID, filename)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("create attachments directory: %w", err)
+	}
+	if info, statErr := os.Lstat(path); statErr == nil && (info.Mode()&os.ModeSymlink != 0 || info.IsDir()) {
+		return nil, fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
+	}
+	contentType, inline := sniffAttachmentType(data)
+	if err := fsutil.WriteFileAtomic(path, data, 0o644); err != nil {
+		return nil, fmt.Errorf("write attachment: %w", err)
+	}
+	return newAttachment(adrUUID, filename, data, contentType, inline), nil
+}
+
+// Rename changes an attachment's filename within its owner folder. The caller
+// is responsible for rewriting body references.
+func (s *AttachmentStore) Rename(adrUUID, oldName, newName string) (*Attachment, error) {
+	oldPath, err := s.resolve(adrUUID, oldName)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(oldPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrAttachmentNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read attachment: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
+		return nil, fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
+	}
+	base, ext, err := sanitizeAttachmentName(newName)
+	if err != nil {
+		return nil, err
+	}
+	dir, _ := s.ownerDir(adrUUID)
+	filename := base + ext
+	newPath := filepath.Join(dir, filename)
+	if !isWithinDir(dir, newPath) {
+		return nil, fmt.Errorf("%w: path escapes owner folder", ErrAttachmentInvalid)
+	}
+	if filename != oldName {
+		if _, statErr := os.Lstat(newPath); statErr == nil {
+			return nil, fmt.Errorf("%w: target name already exists", ErrAttachmentInvalid)
+		}
+	}
+	if err := os.Rename(oldPath, newPath); err != nil {
+		return nil, fmt.Errorf("rename attachment: %w", err)
+	}
+	data, err := os.ReadFile(newPath)
+	if err != nil {
+		return nil, fmt.Errorf("read attachment: %w", err)
+	}
+	contentType, inline := sniffAttachmentType(data)
+	return newAttachment(adrUUID, filename, data, contentType, inline), nil
+}
+
+// Delete removes one attachment from its owner folder.
+func (s *AttachmentStore) Delete(adrUUID, filename string) error {
+	path, err := s.resolve(adrUUID, filename)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrAttachmentNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("read attachment: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
+		return fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("remove attachment: %w", err)
+	}
+	return nil
+}
+
+// DeleteAll removes an ADR's whole attachment folder. A missing folder is not
+// an error.
+func (s *AttachmentStore) DeleteAll(adrUUID string) error {
+	dir, err := s.ownerDir(adrUUID)
+	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("remove attachment folder: %w", err)
+	}
+	return nil
+}
+
+// Inventory returns the current on-disk attachment state.
+func (s *AttachmentStore) Inventory() (AttachmentInventory, error) {
+	inventory := AttachmentInventory{Owners: map[string]map[string]bool{}}
+	entries, err := os.ReadDir(s.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return inventory, nil
+	}
+	if err != nil {
+		return inventory, fmt.Errorf("read attachments directory: %w", err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			owner := strings.ToLower(entry.Name())
+			if !uuidPattern.MatchString(owner) {
+				continue
+			}
+			files, readErr := os.ReadDir(filepath.Join(s.dir, entry.Name()))
+			if readErr != nil {
+				continue
+			}
+			names := map[string]bool{}
+			for _, file := range files {
+				if file.IsDir() || file.Type()&os.ModeSymlink != 0 {
+					continue
+				}
+				names[file.Name()] = true
+			}
+			inventory.Owners[owner] = names
+			continue
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		inventory.Legacy = append(inventory.Legacy, entry.Name())
+	}
+	sort.Strings(inventory.Legacy)
+	return inventory, nil
+}
+
+func (s *AttachmentStore) resolve(adrUUID, filename string) (string, error) {
+	dir, err := s.ownerDir(adrUUID)
+	if err != nil {
+		return "", err
+	}
+	if filename == "" || filename == "." || filename == ".." ||
+		filepath.Base(filename) != filename || strings.ContainsAny(filename, `/\`) ||
+		strings.HasPrefix(filename, ".") {
+		return "", fmt.Errorf("%w: invalid attachment name", ErrAttachmentInvalid)
+	}
+	path := filepath.Join(dir, filename)
+	if !isWithinDir(dir, path) {
+		return "", fmt.Errorf("%w: path escapes owner folder", ErrAttachmentInvalid)
+	}
+	return path, nil
+}
+
+func newAttachment(owner, filename string, data []byte, contentType string, inline bool) *Attachment {
+	sum := sha256.Sum256(data)
+	return &Attachment{
+		Owner:       strings.ToLower(owner),
+		Filename:    filename,
+		Size:        int64(len(data)),
+		ContentType: contentType,
+		Hash:        hex.EncodeToString(sum[:]),
+		Inline:      inline,
+	}
+}
+
+func readAttachment(owner, dir, filename string) (*Attachment, error) {
+	path := filepath.Join(dir, filename)
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
+		return nil, ErrAttachmentNotFound
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	contentType, inline := sniffAttachmentType(data)
+	return newAttachment(owner, filename, data, contentType, inline), nil
+}
+
+func writeUniqueAttachment(dir, base, ext string, data []byte) (string, error) {
+	for attempt := 1; attempt <= 1000; attempt++ {
+		name := base
+		if attempt > 1 {
+			name = fmt.Sprintf("%s-%d", base, attempt)
+		}
+		if len(name) > attachmentNameMaxLen {
+			name = name[:attachmentNameMaxLen]
+		}
+		filename := name + ext
+		path := filepath.Join(dir, filename)
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("create attachment: %w", err)
+		}
+		if _, writeErr := file.Write(data); writeErr != nil {
+			_ = file.Close()
+			_ = os.Remove(path)
+			return "", fmt.Errorf("write attachment: %w", writeErr)
+		}
+		if closeErr := file.Close(); closeErr != nil {
+			_ = os.Remove(path)
+			return "", fmt.Errorf("write attachment: %w", closeErr)
+		}
+		return filename, nil
+	}
+	return "", fmt.Errorf("could not allocate a unique attachment name")
+}
+
+func sanitizeAttachmentName(original string) (string, string, error) {
+	name := strings.TrimSpace(filepath.Base(strings.ReplaceAll(original, "\\", "/")))
+	ext := strings.ToLower(filepath.Ext(name))
+	base := strings.TrimSuffix(name, filepath.Ext(name))
+	base = strings.ToLower(base)
+	base = invalidNamePattern.ReplaceAllString(base, "-")
+	base = strings.Trim(base, ".-_")
+	if base == "" {
+		return "", "", fmt.Errorf("%w: missing name", ErrAttachmentInvalid)
+	}
+	if len(base) > attachmentNameMaxLen {
+		base = base[:attachmentNameMaxLen]
+	}
+	if ext == "." {
+		ext = ""
+	}
+	if len(ext) > 16 {
+		return "", "", fmt.Errorf("%w: unsupported extension", ErrAttachmentInvalid)
+	}
+	return base, ext, nil
+}
+
+func sniffAttachmentType(data []byte) (string, bool) {
+	if len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP" {
+		return "image/webp", true
+	}
+	contentType := http.DetectContentType(data)
+	if strings.HasPrefix(contentType, "image/") {
+		switch contentType {
+		case "image/png", "image/jpeg", "image/gif", "image/webp":
+			return contentType, true
+		}
+	}
+	if contentType == "" || contentType == "application/octet-stream" {
+		return "application/octet-stream", false
+	}
+	return contentType, false
+}
+
+func isWithinDir(root, target string) bool {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return false
+	}
+	return absTarget == absRoot || strings.HasPrefix(absTarget, absRoot+string(filepath.Separator))
+}
