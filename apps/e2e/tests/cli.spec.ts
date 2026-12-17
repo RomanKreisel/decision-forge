@@ -44,7 +44,7 @@ test.describe('dfcli command matrix', () => {
 
   test('--version and --help work without a project', () => {
     const version = dfcliOk(['--version'], { cwd: os.tmpdir() });
-    expect(version.stdout.trim()).toMatch(/^dfcli version \d+\.\d+\.\d+$/);
+    expect(version.stdout.trim()).toMatch(/^dfcli version \d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
 
     const help = dfcliOk(['--help'], { cwd: os.tmpdir() });
     expect(help.stdout).toContain('Usage');

@@ -1,0 +1,97 @@
+name: Release Smoke
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to verify (for example v0.9.1-rc.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-smoke-${{ github.event.workflow_run.head_branch || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve release tag
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag }}"
+          if [[ -z "$tag" ]]; then
+            tag="${{ github.event.workflow_run.head_branch }}"
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: '$tag'" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Download and verify macOS release assets
+        shell: bash
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$TAG" --repo "${{ github.repository }}" --dir dist \
+            --pattern "decision-forge-${VERSION}-macos-arm64.tar.gz" \
+            --pattern "decision-forge-${VERSION}-macos-x64.tar.gz" \
+            --pattern "SHA256SUMS"
+          cd dist
+          grep -E "decision-forge-${VERSION}-macos-(arm64|x64)\.tar\.gz$" SHA256SUMS > macos-sums
+          shasum -a 256 -c macos-sums
+
+      - name: Smoke native macOS release binary
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            arm64) arch="arm64" ;;
+            x86_64) arch="x64" ;;
+            *)
+              echo "Unsupported macOS architecture: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+          mkdir -p "bin-${arch}"
+          tar -xzf "dist/decision-forge-${VERSION}-macos-${arch}.tar.gz" -C "bin-${arch}"
+          bash tools/smoke-release-binary.sh "$VERSION" "$PWD/bin-${arch}/dfcli"
+
+      - name: Smoke macOS x64 release binary when Rosetta is available
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$(uname -m)" != "arm64" ]]; then
+            echo "Skipping additional architecture smoke on $(uname -m) runner."
+            exit 0
+          fi
+          if ! arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
+            echo "Skipping macOS x64 runtime smoke: Rosetta is not available on this runner."
+            exit 0
+          fi
+          mkdir -p bin-x64
+          tar -xzf "dist/decision-forge-${VERSION}-macos-x64.tar.gz" -C bin-x64
+          bash tools/smoke-release-binary.sh "$VERSION" arch -x86_64 "$PWD/bin-x64/dfcli"
