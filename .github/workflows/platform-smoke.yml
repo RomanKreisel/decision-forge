@@ -1,0 +1,106 @@
+name: Platform Smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: Smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web-ui/package-lock.json
+            apps/e2e/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install web UI dependencies
+        run: npm --prefix apps/web-ui ci
+
+      - name: Install E2E dependencies
+        run: npm --prefix apps/e2e ci
+
+      - name: Build CLI and embedded web UI
+        run: npm run build
+
+      - name: Run CLI and web smoke checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          dfcli="$GITHUB_WORKSPACE/dfcli"
+          work="$(mktemp -d)"
+          web_pid=""
+          cleanup() {
+            if [[ -n "$web_pid" ]]; then
+              kill "$web_pid" 2>/dev/null || true
+              wait "$web_pid" 2>/dev/null || true
+            fi
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+
+          "$dfcli" --version
+          cd "$work"
+          "$dfcli" init --demo=livescores
+          "$dfcli" adr list >/dev/null
+          "$dfcli" adr lint --strict >/dev/null
+          "$dfcli" export site --out public/adr --status all --summaries off >/dev/null
+          test -f public/adr/index.html
+
+          DF_SECRET_STORE=memory "$dfcli" web --no-browser -p 43199 > web.log 2>&1 &
+          web_pid=$!
+          healthy=0
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:43199/api/health >/dev/null; then
+              healthy=1
+              break
+            fi
+            if ! kill -0 "$web_pid" 2>/dev/null; then
+              cat web.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if [[ "$healthy" -ne 1 ]]; then
+            cat web.log
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:43199/api/health
+
+      - name: Install Playwright Chromium (Linux)
+        if: runner.os == 'Linux'
+        working-directory: apps/e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright Chromium (macOS)
+        if: runner.os == 'macOS'
+        working-directory: apps/e2e
+        run: npx playwright install chromium
+
+      - name: Run the E2E suite
+        run: npm run check:e2e
