@@ -43,8 +43,18 @@ jobs:
       - name: Build CLI and embedded web UI
         run: npm run build
 
+      - name: Configure AI summaries
+        run: |
+          cat > .decision-forge/ai-settings.yml <<'YAML'
+          version: 1
+          ai_enabled: true
+          ai_provider: openrouter
+          YAML
+
       - name: Build static ADR site
-        run: ./dfcli export site --out _site/adr --status all --summaries off --base-url https://romankreisel.github.io/decision-forge/adr/
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: ./dfcli export site --out _site/adr --status all --summaries require --base-url https://romankreisel.github.io/decision-forge/adr/
 
       - name: Assemble Pages site
         run: |

@@ -100,6 +100,11 @@ func RunAIStatus(env Env, opts AIStatusOptions) error {
 	}
 	keyConfigured := false
 	if providerName != "" {
+		if providerKeyConfiguredFromEnv(providerName) {
+			keyConfigured = true
+		}
+	}
+	if providerName != "" && !keyConfigured {
 		account := secrets.GlobalAIKeyAccount(providerName)
 		if keyScope == config.AIKeyScopeProject {
 			account = ""

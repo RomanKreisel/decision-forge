@@ -12,11 +12,14 @@ database or hosted service.
 
 ## Status
 
-Pre-1.0 and under active development. The roadmap and the decisions behind it live
-in [`reboot/realignment.md`](reboot/realignment.md); all project decisions are recorded
-in [`docs/adr/`](docs/adr/).
+Pre-1.0 and under active development. All project decisions are recorded in
+[`docs/adr/`](docs/adr/).
 
-## Install on Windows
+## Install
+
+Prebuilt binaries are published on [GitHub Releases](https://github.com/RomanKreisel/decision-forge/releases/latest).
+
+### Windows x64
 
 Windows 10/11 x64 builds are available from
 [GitHub Releases](https://github.com/RomanKreisel/decision-forge/releases):
@@ -24,16 +27,26 @@ Windows 10/11 x64 builds are available from
 - `decision-forge-<version>-windows-x64-setup.exe` installs DecisionForge and
   `dfcli` for the current user (no administrator prompt), adds a Start Menu
   shortcut, and optionally adds `dfcli` to your `PATH`.
-- `decision-forge-<version>-windows-x64.zip` is the portable archive.
+- `decision-forge-<version>-windows-x64.zip` is the portable archive
+  (`dfcli.exe` and `DecisionForge.exe`).
 
 ```powershell
 winget install --id RomanKreisel.DecisionForge -e
 ```
 
-Builds are currently unsigned, so Windows SmartScreen may warn when the
-installer is downloaded directly from a browser.
+### Linux and macOS
 
-## Quick start
+| Platform | Archive |
+| --- | --- |
+| Linux x64 | `decision-forge-<version>-linux-x64.tar.gz` |
+| macOS x64 | `decision-forge-<version>-macos-x64.tar.gz` |
+| macOS arm64 | `decision-forge-<version>-macos-arm64.tar.gz` |
+
+Extract the archive, put `dfcli` on your `PATH` (`chmod +x dfcli`), and verify the download against the release's `SHA256SUMS`. Then run `dfcli init` in your project and `dfcli web` to open the local UI.
+
+The release binaries are currently unsigned: Windows SmartScreen may warn when the installer is downloaded directly from a browser, and macOS may require allowing the downloaded binary in System Settings.
+
+## Build from source
 
 Requirements: Go (see [`go.mod`](go.mod)), Node.js, and npm.
 
@@ -58,6 +71,14 @@ dfcli export site --out public/adr  # publish a static ADR site
 
 Run `./dfcli --help` or see the project page for the full feature overview.
 
+## Technology
+
+- **CLI and local service:** Go, with a JSON API and ETag-based optimistic locking.
+- **Web UI:** Angular with signals and Angular Material, embedded in `dfcli`.
+- **Storage:** Markdown files in Git plus disposable local cache sidecars; no database.
+- **AI:** Provider-agnostic agent loop with reviewable edits and an undo journal.
+- **Search:** Keyword search plus optional whole-document semantic retrieval.
+
 ## Project layout
 
 ```text
@@ -68,21 +89,10 @@ decision-forge/
 │   ├── web-ui/       # Angular web UI
 │   └── e2e/          # Playwright E2E suite and demo harness
 ├── pkg/              # Shared Go domain, API, AI, RAG, export, and config packages
-├── docs/             # ADR corpus, package map, export docs, and assets
-├── reboot/           # Reboot decisions, roadmap, and step results
+├── docs/             # ADR corpus, assets, and demo docs
 ├── tools/            # Build, codegen, and release tooling
 └── tools.go          # Pinned Go tool dependencies
 ```
-
-See [`docs/go-packages.md`](docs/go-packages.md) for the package map and ownership.
-
-## Technology
-
-- **CLI and local service:** Go, with a JSON API and ETag-based optimistic locking.
-- **Web UI:** Angular with signals and Angular Material, embedded in `dfcli`.
-- **Storage:** Markdown files in Git plus disposable local cache sidecars; no database.
-- **AI:** Provider-agnostic agent loop with reviewable edits and an undo journal.
-- **Search:** Keyword search plus optional whole-document semantic retrieval.
 
 ## Development
 
@@ -102,9 +112,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, checks, and release steps, a
 
 - [Project page, screenshots & demo](https://romankreisel.github.io/decision-forge/)
 - [Decision records](docs/adr/)
-- [ADR structure definition](docs/adr/adr-structure-definition_d61e771e-9924-47ba-b70a-a373923631bd.md)
-- [Static site export](docs/static-site-export.md)
-- [Go package map](docs/go-packages.md)
+- [Published ADR site (static export)](https://romankreisel.github.io/decision-forge/adr/index.html)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 - [License (MIT)](LICENSE.txt)
