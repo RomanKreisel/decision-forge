@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/api"
 )
 
 // LintAdrs returns the corpus lint report used by the header badge, the /lint

@@ -13,8 +13,8 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/prompts"
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/ai/prompts"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"gopkg.in/yaml.v3"
 )
 

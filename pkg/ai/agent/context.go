@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 // Context compaction bounds. Compaction only starts after the soft limit; below

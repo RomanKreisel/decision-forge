@@ -4,9 +4,9 @@ import (
 	"errors"
 	"net/http"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // MapRepositoryError converts repository errors to Huma HTTP errors following

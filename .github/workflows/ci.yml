@@ -59,8 +59,17 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
 
-      # These scripts only invoke `go` and `node -e`; no npm install is needed.
+      # The generated Go sources are gitignored, so a fresh checkout must
+      # generate them before linting, ADR linting, and tests.
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Generate generated Go sources
+        run: npm run build:specgen
+
       - name: Lint the Go code
         run: npm run lint:cli
 
@@ -99,6 +108,9 @@ jobs:
       - name: Install E2E dependencies
         run: npm --prefix apps/e2e ci
 
+      - name: Generate generated Go sources
+        run: npm run build:specgen
+
       - name: Cache the Angular build
         uses: actions/cache@v6
         with:
@@ -122,9 +134,7 @@ jobs:
       - name: Run the E2E suite
         run: npm run check:e2e
 
-  # Single summary status. The project is not hosted on GitHub today, so no
-  # branch protection rule consumes it; the job keeps the gate name stable if
-  # protection is ever enabled.
+  # Single summary status consumed by the main branch protection ruleset.
   gate:
     needs: [web, go, e2e]
     if: always()

@@ -1,8 +1,8 @@
 package adr
 
 import (
-	"git.romankreisel.de/decision-forge/pkg/adr/bodylinks"
-	"git.romankreisel.de/decision-forge/pkg/etag"
+	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/etag"
 )
 
 // ETag is an opaque content hash used to detect changes to an ADR.

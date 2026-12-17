@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 // Loop budgets from the agent-loop ADR.

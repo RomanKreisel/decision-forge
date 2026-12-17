@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/agent"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider/fake"
-	"git.romankreisel.de/decision-forge/pkg/ai/tools"
-	"git.romankreisel.de/decision-forge/pkg/changes"
-	"git.romankreisel.de/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider/fake"
+	"github.com/romankreisel/decision-forge/pkg/ai/tools"
+	"github.com/romankreisel/decision-forge/pkg/changes"
+	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
 // emptyRegistry satisfies agent.Registry for runs that need no tools.

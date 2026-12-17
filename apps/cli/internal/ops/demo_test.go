@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/demopacks"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/demopacks"
 )
 
 func countMarkdown(t *testing.T, dir string) int {

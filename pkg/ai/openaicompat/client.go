@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/version"
+	"github.com/romankreisel/decision-forge/pkg/version"
 )
 
 const (

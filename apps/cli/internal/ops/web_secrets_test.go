@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/secrets"
+	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
 
 func TestSecretStoreFromEnv(t *testing.T) {

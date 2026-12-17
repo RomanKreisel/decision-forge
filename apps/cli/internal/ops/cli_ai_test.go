@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/secrets"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
 
 type staticProvider struct {

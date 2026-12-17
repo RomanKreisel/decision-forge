@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/adrtemplate"
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/version"
+	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/version"
 )
 
 var binPath string

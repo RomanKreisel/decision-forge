@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 )
 
 // ADR style sample bounds. Six samples at this size stay well below the tool

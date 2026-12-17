@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // ApplyChangeSet writes a previously planned change set under the project lock.

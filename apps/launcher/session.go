@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/webprotocol"
+	"github.com/romankreisel/decision-forge/pkg/webprotocol"
 )
 
 // Registry of live launcher-managed sessions. The launcher owns at most one

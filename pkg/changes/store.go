@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // marshalIndent renders v as indented JSON with a trailing newline, preserving

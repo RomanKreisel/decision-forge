@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.romankreisel.de/decision-forge/apps/cli/internal/ops"
+	"github.com/romankreisel/decision-forge/apps/cli/internal/ops"
 	"github.com/spf13/cobra"
 )
 

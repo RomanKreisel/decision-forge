@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 // writeScript writes one scripted fixture into a fresh provider.

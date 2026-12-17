@@ -3,8 +3,8 @@ package ops
 import (
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/agent"
-	"git.romankreisel.de/decision-forge/pkg/ai/chat"
+	"github.com/romankreisel/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/ai/chat"
 )
 
 // TestTurnToBodyToolErrors guards the projection rule that a failed tool keeps

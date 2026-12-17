@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/adrtemplate"
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/etag"
+	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/etag"
 )
 
 // memTargets is an in-memory TargetStore with the same ETag CAS contract as the

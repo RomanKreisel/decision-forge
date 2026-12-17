@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"git.romankreisel.de/decision-forge/pkg/api"
-	"git.romankreisel.de/decision-forge/pkg/uistate"
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/romankreisel/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/uistate"
 )
 
 // GetUIState returns the complete persisted preference set.

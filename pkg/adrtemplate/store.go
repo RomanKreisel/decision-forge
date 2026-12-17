@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"sync"
 
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/etag"
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/etag"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // DefaultTemplateName is the name of the template that init writes into a new

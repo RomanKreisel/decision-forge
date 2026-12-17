@@ -10,9 +10,9 @@ import (
 	"testing"
 	"uuid"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/adrtemplate"
-	"git.romankreisel.de/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
+	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
 func setupProject(t *testing.T) (root string, orgDir string) {

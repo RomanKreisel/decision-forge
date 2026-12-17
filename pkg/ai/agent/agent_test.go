@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 // errCodeFor normalizes provider failures into run.error codes. HTTP 401/403

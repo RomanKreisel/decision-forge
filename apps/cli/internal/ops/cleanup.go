@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/workspace"
+	"github.com/romankreisel/decision-forge/pkg/workspace"
 )
 
 // CleanupOptions configures RunCleanup.

@@ -58,6 +58,14 @@ npm run dev         # backend watcher + Angular dev server with HMR
 - In the pull request description, explain the why and list the commands you
   ran.
 
+## Releasing
+
+Releases are built by `.github/workflows/release.yml` from `v*` tags:
+
+1. Update `version.json` to the release version and merge the change to `main`.
+2. Create and push the matching tag, for example `git tag v0.9.1 && git push origin v0.9.1`.
+3. The workflow verifies the tag matches `version.json`, builds Windows x64, Linux x64, and macOS x64/arm64 archives with `SHA256SUMS`, and creates the GitHub Release. A suffix such as `-rc.1` marks it as a pre-release.
+
 ## Security
 
 Do not report security vulnerabilities in public issues. See

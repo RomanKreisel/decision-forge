@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 // Step is one scripted step of a fake run.

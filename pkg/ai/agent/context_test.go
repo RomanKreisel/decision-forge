@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 func TestReadNudgeRemindsAfterThreeReadsWithoutWrite(t *testing.T) {

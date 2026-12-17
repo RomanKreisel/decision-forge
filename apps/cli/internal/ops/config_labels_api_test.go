@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.romankreisel.de/decision-forge/pkg/api"
-	"git.romankreisel.de/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
 func TestConfig_LabelsRoundTripAndValidation(t *testing.T) {

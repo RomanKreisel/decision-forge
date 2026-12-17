@@ -17,12 +17,12 @@ import (
 	"sync"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/ai/prompts"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
-	"git.romankreisel.de/decision-forge/pkg/ai/sessionid"
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
-	"git.romankreisel.de/decision-forge/pkg/parallel"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/ai/prompts"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/sessionid"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/parallel"
 )
 
 const (

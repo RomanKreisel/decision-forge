@@ -3,7 +3,7 @@ package api
 import (
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 )
 
 // FormatETag wraps a bare ETag hash in RFC 7232 strong quoted form.

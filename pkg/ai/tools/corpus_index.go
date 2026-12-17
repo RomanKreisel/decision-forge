@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 )
 
 // maxCorpusIndexRows bounds the always-present index. Larger corpora fall back

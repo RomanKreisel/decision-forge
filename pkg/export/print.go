@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 )
 
 // Print document limits. The whole document is capped by the API layer; these

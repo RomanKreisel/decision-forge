@@ -134,55 +134,55 @@ flowchart TB
 
 | Package | Import path | Responsibility |
 |---------|-------------|----------------|
-| `apps/cli` | `git.romankreisel.de/decision-forge/apps/cli` | `dfcli` process entry point. Delegates to the cobra command tree and maps a command error to the process exit code. |
-| `apps/cli/cmd` | `git.romankreisel.de/decision-forge/apps/cli/cmd` | Cobra command tree and flag parsing for `init`, `web`, and `adr create/edit/list/lint`. Translates flags into `ops` options; holds no domain logic. |
-| `apps/cli/internal/ops` | `git.romankreisel.de/decision-forge/apps/cli/internal/ops` | CLI operations over the shared packages (`init`, list, lint, create, edit, web), plus the local API handler composition. Owns the `Env` I/O seam and the human/JSONL web output split. |
-| `apps/cli/web-ui` | `git.romankreisel.de/decision-forge/apps/cli/web-ui` | Embeds the built Angular SPA and serves it with explicit cache headers, including the runtime `/assets/settings.json` document. |
-| `apps/launcher` | `git.romankreisel.de/decision-forge/apps/launcher` | Windows tray launcher. Owns project selection, one hidden `dfcli.exe web` child per project, the JSONL session protocol scanner, the browser-open/shutdown commands, and the Win32/Job Object plumbing. Non-Windows builds provide an empty `main`. |
+| `apps/cli` | `github.com/romankreisel/decision-forge/apps/cli` | `dfcli` process entry point. Delegates to the cobra command tree and maps a command error to the process exit code. |
+| `apps/cli/cmd` | `github.com/romankreisel/decision-forge/apps/cli/cmd` | Cobra command tree and flag parsing for `init`, `web`, and `adr create/edit/list/lint`. Translates flags into `ops` options; holds no domain logic. |
+| `apps/cli/internal/ops` | `github.com/romankreisel/decision-forge/apps/cli/internal/ops` | CLI operations over the shared packages (`init`, list, lint, create, edit, web), plus the local API handler composition. Owns the `Env` I/O seam and the human/JSONL web output split. |
+| `apps/cli/web-ui` | `github.com/romankreisel/decision-forge/apps/cli/web-ui` | Embeds the built Angular SPA and serves it with explicit cache headers, including the runtime `/assets/settings.json` document. |
+| `apps/launcher` | `github.com/romankreisel/decision-forge/apps/launcher` | Windows tray launcher. Owns project selection, one hidden `dfcli.exe web` child per project, the JSONL session protocol scanner, the browser-open/shutdown commands, and the Win32/Job Object plumbing. Non-Windows builds provide an empty `main`. |
 
 ## Core ADR and workspace packages
 
 | Package | Import path | Responsibility |
 |---------|-------------|----------------|
-| `pkg/adr` | `git.romankreisel.de/decision-forge/pkg/adr` | ADR parsing, validation, linting, corpus indexing, reference rewriting, and the filesystem repository (`FSAdrRepository`). |
-| `pkg/adr/bodylinks` | `git.romankreisel.de/decision-forge/pkg/adr/bodylinks` | Leaf package that transforms link destinations between the on-disk relative form and the canonical `adr://` form. It never resolves files itself. |
-| `pkg/export` | `git.romankreisel.de/decision-forge/pkg/export` | Shared static ADR site generator: selection closure/locks, sanitized Markdown, semantic HTML/CSS, search, machine-readable companions, manifest, and directory/ZIP sinks. Used by the CLI and the local API. |
-| `pkg/adrtemplate` | `git.romankreisel.de/decision-forge/pkg/adrtemplate` | Embeds and renders the default ADR Markdown template; owns the template store, ETag handling, and template resolution. |
-| `pkg/config` | `git.romankreisel.de/decision-forge/pkg/config` | Project configuration loading/saving, defaults, and the `.decision-forge/` directory layout. |
-| `pkg/etag` | `git.romankreisel.de/decision-forge/pkg/etag` | Bare content-hash computation used for optimistic locking. |
-| `pkg/fsutil` | `git.romankreisel.de/decision-forge/pkg/fsutil` | Shared filesystem helpers, notably atomic file writes. |
-| `pkg/version` | `git.romankreisel.de/decision-forge/pkg/version` | Reads the generated version value from the repository-root `version.json`. |
+| `pkg/adr` | `github.com/romankreisel/decision-forge/pkg/adr` | ADR parsing, validation, linting, corpus indexing, reference rewriting, and the filesystem repository (`FSAdrRepository`). |
+| `pkg/adr/bodylinks` | `github.com/romankreisel/decision-forge/pkg/adr/bodylinks` | Leaf package that transforms link destinations between the on-disk relative form and the canonical `adr://` form. It never resolves files itself. |
+| `pkg/export` | `github.com/romankreisel/decision-forge/pkg/export` | Shared static ADR site generator: selection closure/locks, sanitized Markdown, semantic HTML/CSS, search, machine-readable companions, manifest, and directory/ZIP sinks. Used by the CLI and the local API. |
+| `pkg/adrtemplate` | `github.com/romankreisel/decision-forge/pkg/adrtemplate` | Embeds and renders the default ADR Markdown template; owns the template store, ETag handling, and template resolution. |
+| `pkg/config` | `github.com/romankreisel/decision-forge/pkg/config` | Project configuration loading/saving, defaults, and the `.decision-forge/` directory layout. |
+| `pkg/etag` | `github.com/romankreisel/decision-forge/pkg/etag` | Bare content-hash computation used for optimistic locking. |
+| `pkg/fsutil` | `github.com/romankreisel/decision-forge/pkg/fsutil` | Shared filesystem helpers, notably atomic file writes. |
+| `pkg/version` | `github.com/romankreisel/decision-forge/pkg/version` | Reads the generated version value from the repository-root `version.json`. |
 
 ## AI and chat packages
 
 | Package | Import path | Responsibility |
 |---------|-------------|----------------|
-| `pkg/ai/provider` | `git.romankreisel.de/decision-forge/pkg/ai/provider` | Normalized chat-completion streaming seam (`Provider`, messages, request/response events, pricing) consumed by the agent loop. |
-| `pkg/ai/prompts` | `git.romankreisel.de/decision-forge/pkg/ai/prompts` | Single source of truth for built-in and fixed server-owned AI prompt text (chat fallback, compaction, runtime rules, ADR summary). |
-| `pkg/ai/openrouter` | `git.romankreisel.de/decision-forge/pkg/ai/openrouter` | Thin OpenRouter HTTP client with normalized wire types for chat streaming, model listing/cost lookup, and evaluation. |
-| `pkg/ai/provider/openrouter` | `git.romankreisel.de/decision-forge/pkg/ai/provider/openrouter` | Adapter from the OpenRouter wire client to the normalized `provider.Provider` seam. |
-| `pkg/ai/provider/fake` | `git.romankreisel.de/decision-forge/pkg/ai/provider/fake` | Deterministic, offline provider and embedder for tests and demo mode. |
-| `pkg/ai/agent` | `git.romankreisel.de/decision-forge/pkg/ai/agent` | Minimal agent loop: assembles messages/tool definitions, streams model output, executes tool calls through a registry, and enforces run limits. It knows nothing about HTTP, SSE, or persistence. |
-| `pkg/ai/chat` | `git.romankreisel.de/decision-forge/pkg/ai/chat` | Chat service behind `/api/ai/chat`: runs the agent loop, persists the transcript as JSONL, compacts old segments, enforces the single-run guard, and orchestrates the proposal store/apply/revert flow. Events surface through a channel; HTTP framing lives in `pkg/api`. |
-| `pkg/ai/tools` | `git.romankreisel.de/decision-forge/pkg/ai/tools` | Tool registry for the chat agent: read-only research tools and proposal-only write tools, with content caps and the `decision-forge.` namespace. |
-| `pkg/adrsummary` | `git.romankreisel.de/decision-forge/pkg/adrsummary` | Lazily generated short ADR summaries and labels for the `list_adrs` tool, cached as disposable model-specific sidecars in the hidden `.summaries/` corpus directory. |
-| `pkg/proposal` | `git.romankreisel.de/decision-forge/pkg/proposal` | Proposal/apply split for AI writes: builds complete documents with a unified diff, holds them in a TTL store, and applies them through the repository write paths so ETag/link/embedding rules still run. |
-| `pkg/proposal/revert` | `git.romankreisel.de/decision-forge/pkg/proposal/revert` | Disk-based write-ahead revert journal for applied proposals, with bounded pruning and current-ETag-guarded inverse writes. |
-| `pkg/rag` | `git.romankreisel.de/decision-forge/pkg/rag` | Local whole-document embedding retrieval over an ADR directory, with disposable per-document cache sidecars and cosine-similarity ordering. |
-| `pkg/rag/eval` | `git.romankreisel.de/decision-forge/pkg/rag/eval` | Command that measures the semantic-search release gate (keyword baseline vs. semantic pipeline, hit rate, latency, token usage). |
-| `pkg/websearch` | `git.romankreisel.de/decision-forge/pkg/websearch` | Web-research service behind the chat's `web_search`/`web_fetch`: Wikipedia and Tavily search providers plus a size-capped, SSRF-guarded page fetcher. |
+| `pkg/ai/provider` | `github.com/romankreisel/decision-forge/pkg/ai/provider` | Normalized chat-completion streaming seam (`Provider`, messages, request/response events, pricing) consumed by the agent loop. |
+| `pkg/ai/prompts` | `github.com/romankreisel/decision-forge/pkg/ai/prompts` | Single source of truth for built-in and fixed server-owned AI prompt text (chat fallback, compaction, runtime rules, ADR summary). |
+| `pkg/ai/openrouter` | `github.com/romankreisel/decision-forge/pkg/ai/openrouter` | Thin OpenRouter HTTP client with normalized wire types for chat streaming, model listing/cost lookup, and evaluation. |
+| `pkg/ai/provider/openrouter` | `github.com/romankreisel/decision-forge/pkg/ai/provider/openrouter` | Adapter from the OpenRouter wire client to the normalized `provider.Provider` seam. |
+| `pkg/ai/provider/fake` | `github.com/romankreisel/decision-forge/pkg/ai/provider/fake` | Deterministic, offline provider and embedder for tests and demo mode. |
+| `pkg/ai/agent` | `github.com/romankreisel/decision-forge/pkg/ai/agent` | Minimal agent loop: assembles messages/tool definitions, streams model output, executes tool calls through a registry, and enforces run limits. It knows nothing about HTTP, SSE, or persistence. |
+| `pkg/ai/chat` | `github.com/romankreisel/decision-forge/pkg/ai/chat` | Chat service behind `/api/ai/chat`: runs the agent loop, persists the transcript as JSONL, compacts old segments, enforces the single-run guard, and orchestrates the proposal store/apply/revert flow. Events surface through a channel; HTTP framing lives in `pkg/api`. |
+| `pkg/ai/tools` | `github.com/romankreisel/decision-forge/pkg/ai/tools` | Tool registry for the chat agent: read-only research tools and proposal-only write tools, with content caps and the `decision-forge.` namespace. |
+| `pkg/adrsummary` | `github.com/romankreisel/decision-forge/pkg/adrsummary` | Lazily generated short ADR summaries and labels for the `list_adrs` tool, cached as disposable model-specific sidecars in the hidden `.summaries/` corpus directory. |
+| `pkg/proposal` | `github.com/romankreisel/decision-forge/pkg/proposal` | Proposal/apply split for AI writes: builds complete documents with a unified diff, holds them in a TTL store, and applies them through the repository write paths so ETag/link/embedding rules still run. |
+| `pkg/proposal/revert` | `github.com/romankreisel/decision-forge/pkg/proposal/revert` | Disk-based write-ahead revert journal for applied proposals, with bounded pruning and current-ETag-guarded inverse writes. |
+| `pkg/rag` | `github.com/romankreisel/decision-forge/pkg/rag` | Local whole-document embedding retrieval over an ADR directory, with disposable per-document cache sidecars and cosine-similarity ordering. |
+| `pkg/rag/eval` | `github.com/romankreisel/decision-forge/pkg/rag/eval` | Command that measures the semantic-search release gate (keyword baseline vs. semantic pipeline, hit rate, latency, token usage). |
+| `pkg/websearch` | `github.com/romankreisel/decision-forge/pkg/websearch` | Web-research service behind the chat's `web_search`/`web_fetch`: Wikipedia and Tavily search providers plus a size-capped, SSRF-guarded page fetcher. |
 
 ## API and access packages
 
 | Package | Import path | Responsibility |
 |---------|-------------|----------------|
-| `pkg/api` | `git.romankreisel.de/decision-forge/pkg/api` | HTTP API served by `dfcli web`: health, ADR/template/config/AI endpoints, bootstrap/session auth, lifecycle SSE, security middleware, OpenAPI generation, and Swagger UI. |
-| `pkg/secrets` | `git.romankreisel.de/decision-forge/pkg/secrets` | Credential storage behind a `Store` interface: OS keychain by default and an in-memory store for tests. Never writes secrets to project config or disk. |
-| `pkg/webprotocol` | `git.romankreisel.de/decision-forge/pkg/webprotocol` | Versioned JSONL stdio protocol shared by `dfcli web --stdio=jsonl` and the Windows launcher: event/command types, compact writer, parser, and protocol version. |
+| `pkg/api` | `github.com/romankreisel/decision-forge/pkg/api` | HTTP API served by `dfcli web`: health, ADR/template/config/AI endpoints, bootstrap/session auth, lifecycle SSE, security middleware, OpenAPI generation, and Swagger UI. |
+| `pkg/secrets` | `github.com/romankreisel/decision-forge/pkg/secrets` | Credential storage behind a `Store` interface: OS keychain by default and an in-memory store for tests. Never writes secrets to project config or disk. |
+| `pkg/webprotocol` | `github.com/romankreisel/decision-forge/pkg/webprotocol` | Versioned JSONL stdio protocol shared by `dfcli web --stdio=jsonl` and the Windows launcher: event/command types, compact writer, parser, and protocol version. |
 
 ## Build tooling
 
 | Package | Import path | Responsibility |
 |---------|-------------|----------------|
-| `tools/acquire-swagger-ui` | `git.romankreisel.de/decision-forge/tools/acquire-swagger-ui` | Copies the Swagger UI distribution assets into the repository for embedding and serving. |
-| `tools/make-ico` | `git.romankreisel.de/decision-forge/tools/make-ico` | Generates the committed multi-size Windows icon (and optional per-size PNGs) from the SPA logo. |
+| `tools/acquire-swagger-ui` | `github.com/romankreisel/decision-forge/tools/acquire-swagger-ui` | Copies the Swagger UI distribution assets into the repository for embedding and serving. |
+| `tools/make-ico` | `github.com/romankreisel/decision-forge/tools/make-ico` | Generates the committed multi-size Windows icon (and optional per-size PNGs) from the SPA logo. |

@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr/bodylinks"
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // rewriteReferences scans all ADR files in orgDir (excluding the ADR at

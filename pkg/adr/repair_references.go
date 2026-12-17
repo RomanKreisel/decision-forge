@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
 )
 
 // RepairBrokenReferences rewrites same-directory links and supersededBy values

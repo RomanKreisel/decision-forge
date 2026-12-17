@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/tools"
+	"github.com/romankreisel/decision-forge/pkg/ai/tools"
 )
 
 // ChangeApplied forwards change.applied to the live stream with the change

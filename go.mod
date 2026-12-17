@@ -1,4 +1,4 @@
-module git.romankreisel.de/decision-forge
+module github.com/romankreisel/decision-forge
 
 go 1.27.5
 

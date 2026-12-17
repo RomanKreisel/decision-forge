@@ -1,0 +1,218 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag, version, and release branch
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Tag '$tag' must match v<major>.<minor>.<patch>[-prerelease]."
+            exit 1
+          fi
+
+          version="$(node -p "require('./version.json').version")"
+          if [[ "$tag" != "v$version" ]]; then
+            echo "Tag '$tag' does not match version.json ('$version')."
+            exit 1
+          fi
+
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if git ls-remote --exit-code --heads origin 'refs/heads/release/*' >/dev/null 2>&1; then
+            git fetch --no-tags origin '+refs/heads/release/*:refs/remotes/origin/release/*'
+          fi
+          if ! git branch -r --contains "$GITHUB_SHA" | grep -Eq 'origin/(main|release/.+)$'; then
+            echo "Release commit must be contained in main or a release/* branch."
+            exit 1
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: verify-version
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web-ui/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install web UI dependencies
+        run: npm --prefix apps/web-ui ci
+
+      - name: Build desktop artifacts
+        run: npm run build
+
+      - name: Package Windows x64 archive
+        shell: pwsh
+        run: |
+          $version = "${{ needs.verify-version.outputs.version }}"
+          Compress-Archive -Path dfcli.exe,DecisionForge.exe,README.md,LICENSE.txt -DestinationPath "decision-forge-$version-windows-x64.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64
+          path: decision-forge-*-windows-x64.zip
+          if-no-files-found: error
+
+  linux:
+    needs: verify-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web-ui/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install web UI dependencies
+        run: npm --prefix apps/web-ui ci
+
+      - name: Build desktop artifacts
+        run: npm run build
+
+      - name: Package Linux x64 archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.verify-version.outputs.version }}"
+          tar -czf "decision-forge-$version-linux-x64.tar.gz" dfcli README.md LICENSE.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-x64
+          path: decision-forge-*-linux-x64.tar.gz
+          if-no-files-found: error
+
+  macos:
+    needs: verify-version
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web-ui/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install web UI dependencies
+        run: npm --prefix apps/web-ui ci
+
+      - name: Generate sources and build web UI
+        run: |
+          npm run build:specgen
+          npm run build:web-ui
+
+      - name: Build macOS CLI binaries
+        run: |
+          node tools/build-release.mjs --goos darwin --goarch amd64 --out dist-release/dfcli-darwin-amd64
+          node tools/build-release.mjs --goos darwin --goarch arm64 --out dist-release/dfcli-darwin-arm64
+
+      - name: Package macOS archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.verify-version.outputs.version }}"
+          mkdir -p stage-x64 stage-arm64
+          cp dist-release/dfcli-darwin-amd64 stage-x64/dfcli
+          cp dist-release/dfcli-darwin-arm64 stage-arm64/dfcli
+          cp README.md LICENSE.txt stage-x64/
+          cp README.md LICENSE.txt stage-arm64/
+          tar -czf "decision-forge-$version-macos-x64.tar.gz" -C stage-x64 dfcli README.md LICENSE.txt
+          tar -czf "decision-forge-$version-macos-arm64.tar.gz" -C stage-arm64 dfcli README.md LICENSE.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: decision-forge-*-macos-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [verify-version, windows, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create checksums and GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum decision-forge-* > SHA256SUMS
+          tag="${GITHUB_REF_NAME}"
+          args=(--title "$tag" --generate-notes)
+          if [[ "$tag" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$tag" decision-forge-* SHA256SUMS "${args[@]}"

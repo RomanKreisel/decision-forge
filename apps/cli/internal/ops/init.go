@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"git.romankreisel.de/decision-forge/pkg/adrsummary"
-	"git.romankreisel.de/decision-forge/pkg/adrtemplate"
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/demopacks"
-	"git.romankreisel.de/decision-forge/pkg/rag"
+	"github.com/romankreisel/decision-forge/pkg/adrsummary"
+	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/demopacks"
+	"github.com/romankreisel/decision-forge/pkg/rag"
 )
 
 // InitOptions configures RunInit.

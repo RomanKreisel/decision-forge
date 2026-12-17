@@ -16,14 +16,14 @@ import (
 	"syscall"
 	"time"
 
-	webui "git.romankreisel.de/decision-forge/apps/cli/web-ui"
-	"git.romankreisel.de/decision-forge/pkg/api"
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
-	"git.romankreisel.de/decision-forge/pkg/secrets"
-	"git.romankreisel.de/decision-forge/pkg/watch"
-	"git.romankreisel.de/decision-forge/pkg/webprotocol"
 	"github.com/pkg/browser"
+	webui "github.com/romankreisel/decision-forge/apps/cli/web-ui"
+	"github.com/romankreisel/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/secrets"
+	"github.com/romankreisel/decision-forge/pkg/watch"
+	"github.com/romankreisel/decision-forge/pkg/webprotocol"
 )
 
 // WebOptions configures RunWeb.

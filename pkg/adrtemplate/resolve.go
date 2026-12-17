@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.romankreisel.de/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
 // ResolveTemplate looks up the named template in templates, reads it from within

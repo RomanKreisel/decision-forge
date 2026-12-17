@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	"git.romankreisel.de/decision-forge/apps/cli/internal/ops"
+	"github.com/romankreisel/decision-forge/apps/cli/internal/ops"
 	"github.com/spf13/cobra"
 )
 

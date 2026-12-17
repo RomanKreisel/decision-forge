@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 	xhtml "golang.org/x/net/html"
 )
 

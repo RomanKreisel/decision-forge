@@ -9,9 +9,9 @@ import (
 	"errors"
 	"sync"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/openaicompat"
-	"git.romankreisel.de/decision-forge/pkg/ai/opencode"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
+	"github.com/romankreisel/decision-forge/pkg/ai/opencode"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 // New returns a provider backed by the given OpenCode wire client.

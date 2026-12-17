@@ -6,7 +6,7 @@ import (
 	"strings"
 	"uuid"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 )
 
 // adrArgs is the shared document shape of a change. The *Set fields are

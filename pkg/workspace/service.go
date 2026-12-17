@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/changes"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/changes"
 )
 
 // Scope names are shared by the CLI, the HTTP API, and the settings dialog.

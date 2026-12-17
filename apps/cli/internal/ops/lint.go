@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 )
 
 // LintOptions configures RunLint.

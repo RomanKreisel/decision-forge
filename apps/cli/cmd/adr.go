@@ -7,9 +7,9 @@ import (
 	"os"
 	"os/exec"
 
-	"git.romankreisel.de/decision-forge/apps/cli/internal/ops"
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/apps/cli/internal/ops"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/spf13/cobra"
 )
 

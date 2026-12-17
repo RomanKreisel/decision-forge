@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.romankreisel.de/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
 )
 
 // RefKind identifies how one ADR references another.

@@ -3,7 +3,7 @@ package openrouter
 import (
 	"context"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/openaicompat"
+	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
 )
 
 // Wire types shared with the OpenAI-compatible client. They remain aliases so

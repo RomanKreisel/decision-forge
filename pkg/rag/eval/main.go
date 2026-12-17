@@ -22,13 +22,13 @@ import (
 	"strings"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/adr"
-	"git.romankreisel.de/decision-forge/pkg/ai/openaicompat"
-	aiopencode "git.romankreisel.de/decision-forge/pkg/ai/opencode"
-	aiopenrouter "git.romankreisel.de/decision-forge/pkg/ai/openrouter"
-	"git.romankreisel.de/decision-forge/pkg/config"
-	"git.romankreisel.de/decision-forge/pkg/rag"
-	"git.romankreisel.de/decision-forge/pkg/secrets"
+	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
+	aiopencode "github.com/romankreisel/decision-forge/pkg/ai/opencode"
+	aiopenrouter "github.com/romankreisel/decision-forge/pkg/ai/openrouter"
+	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/rag"
+	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
 
 type querySpec struct {

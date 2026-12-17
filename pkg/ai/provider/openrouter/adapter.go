@@ -8,9 +8,9 @@ import (
 	"errors"
 	"sync"
 
-	"git.romankreisel.de/decision-forge/pkg/ai/openaicompat"
-	"git.romankreisel.de/decision-forge/pkg/ai/openrouter"
-	"git.romankreisel.de/decision-forge/pkg/ai/provider"
+	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
+	"github.com/romankreisel/decision-forge/pkg/ai/openrouter"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 // New returns a provider backed by the given wire client.

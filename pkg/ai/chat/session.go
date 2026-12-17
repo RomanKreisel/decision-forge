@@ -8,7 +8,7 @@ import (
 	"strings"
 	"uuid"
 
-	"git.romankreisel.de/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // sessionFile stores the provider session ID for the project's single persisted

@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"git.romankreisel.de/decision-forge/pkg/api"
-	"git.romankreisel.de/decision-forge/pkg/workspace"
+	"github.com/romankreisel/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/workspace"
 )
 
 func TestSidecarJobAdvanceUpdatesProgressAndCacheStatusTogether(t *testing.T) {
