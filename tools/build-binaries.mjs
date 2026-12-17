@@ -51,10 +51,21 @@ function prepareIconSources(hash) {
 
 // Generates and caches the Windows resource .syso files, then copies the
 // amd64 one next to the Go packages so the linker embeds it automatically.
+// Windows PE VERSIONINFO and manifest identity fields require four numeric
+// parts; a SemVer prerelease suffix such as -rc.1 cannot be encoded there.
+function windowsVersion(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(version);
+  if (match === null) {
+    throw new Error(`version ${version} must start with <major>.<minor>.<patch>`);
+  }
+  return `${match[1]}.${match[2]}.${match[3]}.0`;
+}
+
 function prepareWinres(version, hash) {
   const iconDir = prepareIconSources(hash);
   const iconSizes = [16, 24, 32, 48, 64, 128, 256].map(size => `dfcli_${String(size)}.png`);
   const cacheDir = path.join(repoRoot, '.cache', 'winres', hash);
+  const winVersion = windowsVersion(version);
   for (const variant of ['cli', 'launcher']) {
     const dir = path.join(cacheDir, variant);
     const template = readFileSync(path.join(repoRoot, 'tools', 'winres', variant, 'winres.json'), 'utf8');
@@ -65,7 +76,7 @@ function prepareWinres(version, hash) {
         cpSync(path.join(iconDir, png), path.join(dir, png));
       }
     }
-    const rendered = template.replaceAll('{{VERSION}}', version);
+    const rendered = template.replaceAll('{{VERSION}}', winVersion);
     // Only rewrite when the content changed, so the cache directory itself
     // stays byte-stable across runs.
     const target = path.join(dir, 'rsrc.json');

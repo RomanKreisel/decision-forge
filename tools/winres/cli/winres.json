@@ -3,16 +3,16 @@
     "#1": {
       "0000": {
         "fixed": {
-          "file_version": "{{VERSION}}.0",
-          "product_version": "{{VERSION}}.0",
+          "file_version": "{{VERSION}}",
+          "product_version": "{{VERSION}}",
           "type": "APP"
         },
         "info": {
           "0409": {
             "ProductName": "DecisionForge",
             "FileDescription": "DecisionForge CLI",
-            "FileVersion": "{{VERSION}}.0",
-            "ProductVersion": "{{VERSION}}.0",
+            "FileVersion": "{{VERSION}}",
+            "ProductVersion": "{{VERSION}}",
             "CompanyName": "DecisionForge",
             "LegalCopyright": "Copyright (c) DecisionForge contributors"
           }
