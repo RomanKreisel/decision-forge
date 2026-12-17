@@ -15,6 +15,7 @@ Thumbs.db
 
 # Ignore generated results
 dist/*
+dist-release/
 dfcli
 # Local lint and codegen caches/locks
 .eslintcache
