@@ -103,6 +103,57 @@ func TestResolveAISelectsProviderAndOnlyItsKey(t *testing.T) {
 	}
 }
 
+func TestResolveAIUsesProviderEnvironmentFallback(t *testing.T) {
+	t.Setenv("OPENROUTER_API_KEY", "env-openrouter-key")
+	t.Setenv("OPENCODE_API_KEY", "env-opencode-key")
+	for _, tc := range []struct {
+		provider string
+		wantKey  string
+	}{
+		{provider: config.ProviderOpenRouter, wantKey: "env-openrouter-key"},
+		{provider: config.ProviderOpenCode, wantKey: "env-opencode-key"},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			var captured aiRuntimeFactoryConfig
+			ts := newAITestServer(t,
+				"version: 1\nadr_dir: docs/adr\nai_enabled: true\nai_provider: "+tc.provider+"\n",
+				WithAIProviderFactory(func(_ context.Context, cfg aiRuntimeFactoryConfig) (*aiRuntime, error) {
+					captured = cfg
+					return &aiRuntime{ProviderName: cfg.Provider, Plan: cfg.Plan, Key: cfg.Key}, nil
+				}),
+			)
+			if _, err := ts.handler.resolveAI(context.Background(), aiRuntimeOptions{RequireEnabled: true, RequireKey: true}); err != nil {
+				t.Fatalf("resolveAI: %v", err)
+			}
+			if captured.Key != tc.wantKey {
+				t.Errorf("factory key = %q, want environment key %q", captured.Key, tc.wantKey)
+			}
+		})
+	}
+}
+
+func TestResolveAIPrefersKeychainOverEnvironment(t *testing.T) {
+	t.Setenv("OPENROUTER_API_KEY", "env-openrouter-key")
+	t.Setenv("OPENCODE_API_KEY", "")
+	var captured aiRuntimeFactoryConfig
+	ts := newAITestServer(t,
+		"version: 1\nadr_dir: docs/adr\nai_enabled: true\nai_provider: openrouter\n",
+		WithAIProviderFactory(func(_ context.Context, cfg aiRuntimeFactoryConfig) (*aiRuntime, error) {
+			captured = cfg
+			return &aiRuntime{ProviderName: cfg.Provider, Plan: cfg.Plan, Key: cfg.Key}, nil
+		}),
+	)
+	if err := ts.store.Set("openrouter", "keychain-key"); err != nil {
+		t.Fatalf("set key: %v", err)
+	}
+	if _, err := ts.handler.resolveAI(context.Background(), aiRuntimeOptions{RequireEnabled: true, RequireKey: true}); err != nil {
+		t.Fatalf("resolveAI: %v", err)
+	}
+	if captured.Key != "keychain-key" {
+		t.Errorf("factory key = %q, want keychain key", captured.Key)
+	}
+}
+
 type sessionRecordingProvider struct {
 	provider.Provider
 	sessionID string

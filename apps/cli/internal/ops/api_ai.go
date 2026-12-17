@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -88,27 +89,75 @@ func aiKeyAccountForConfig(cfg *config.Config, provider string) (string, error) 
 	}
 }
 
-// providerKeyFromStore reads the provider key for the configured scope. A
-// missing project key is an error; it never falls back to the global key.
+// Conventional provider environment variables for CI and headless runs where
+// no OS keychain is available.
+const (
+	openRouterAPIKeyEnv = "OPENROUTER_API_KEY"
+	openCodeAPIKeyEnv   = "OPENCODE_API_KEY"
+)
+
+// providerAPIKeyEnvName returns the conventional environment variable for a
+// provider, or "" when it has no environment-backed credential.
+func providerAPIKeyEnvName(provider string) string {
+	switch strings.TrimSpace(provider) {
+	case config.ProviderOpenRouter:
+		return openRouterAPIKeyEnv
+	case config.ProviderOpenCode:
+		return openCodeAPIKeyEnv
+	default:
+		return ""
+	}
+}
+
+// providerKeyFromEnv returns a non-empty provider credential from the process
+// environment. It is the fallback for CI/headless runs without a keychain.
+func providerKeyFromEnv(provider string) (string, bool) {
+	name := providerAPIKeyEnvName(provider)
+	if name == "" {
+		return "", false
+	}
+	value := strings.TrimSpace(os.Getenv(name))
+	if value == "" {
+		return "", false
+	}
+	return value, true
+}
+
+func providerKeyConfiguredFromEnv(provider string) bool {
+	_, ok := providerKeyFromEnv(provider)
+	return ok
+}
+
+// providerKeyFromStore reads the provider key for the configured scope from the
+// OS keychain, then falls back to the provider's conventional environment
+// variable. A missing project keychain entry never falls back to the global
+// keychain account.
 func providerKeyFromStore(cfg *config.Config, provider string, store secrets.Store) (string, error) {
 	if provider == config.ProviderFake {
 		return "", nil
 	}
+	var accountErr error
+	if store != nil {
+		account, err := aiKeyAccountForConfig(cfg, provider)
+		if err != nil {
+			accountErr = err
+		} else if key, err := store.Get(account); err == nil && strings.TrimSpace(key) != "" {
+			return key, nil
+		}
+	}
+	if key, ok := providerKeyFromEnv(provider); ok {
+		return key, nil
+	}
 	if store == nil {
 		return "", errors.New("provider key is not configured")
 	}
-	account, err := aiKeyAccountForConfig(cfg, provider)
-	if err != nil {
-		return "", err
+	if accountErr != nil {
+		return "", accountErr
 	}
-	key, err := store.Get(account)
-	if err != nil || strings.TrimSpace(key) == "" {
-		if strings.EqualFold(strings.TrimSpace(cfg.AIKeyScope), config.AIKeyScopeProject) {
-			return "", errors.New("project provider key is not configured")
-		}
-		return "", errors.New("provider key is not configured")
+	if strings.EqualFold(strings.TrimSpace(cfg.AIKeyScope), config.AIKeyScopeProject) {
+		return "", errors.New("project provider key is not configured")
 	}
-	return key, nil
+	return "", errors.New("provider key is not configured")
 }
 
 // resolveProviderKey reads the provider key for the configured scope.

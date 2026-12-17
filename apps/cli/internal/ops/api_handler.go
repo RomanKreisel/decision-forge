@@ -1152,6 +1152,9 @@ func (h *APIHandler) GetAIKeyStatus(ctx context.Context, input *api.GetAIKeyStat
 			return nil, huma.Error500InternalServerError(err.Error())
 		}
 	}
+	if !configured && providerKeyConfiguredFromEnv(target.Provider) {
+		configured = true
+	}
 	return &api.GetAIKeyStatusOutput{Body: target.status(configured)}, nil
 }
 
@@ -1195,7 +1198,7 @@ func (h *APIHandler) DeleteAIKey(ctx context.Context, input *api.DeleteAIKeyInpu
 	if err := h.secrets.Delete(target.Account); err != nil && !errors.Is(err, secrets.ErrNotFound) {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
-	return &api.DeleteAIKeyOutput{Body: target.status(false)}, nil
+	return &api.DeleteAIKeyOutput{Body: target.status(providerKeyConfiguredFromEnv(target.Provider))}, nil
 }
 
 func findingsToBody(findings []adr.Finding) []api.FindingBody {

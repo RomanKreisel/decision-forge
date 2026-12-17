@@ -180,6 +180,26 @@ func TestAIStatusRejectsUnsupportedFormat(t *testing.T) {
 	}
 }
 
+func TestAIStatusReportsEnvironmentKey(t *testing.T) {
+	t.Setenv("OPENROUTER_API_KEY", "env-status-key")
+	t.Setenv("OPENCODE_API_KEY", "")
+	root := writeAIStatusConfig(t, "version: 1\nadr_dir: docs/adr\nai_enabled: true\nai_provider: openrouter\n")
+	env, out := aiStatusEnv(t, root)
+
+	if err := RunAIStatus(env, AIStatusOptions{Store: secrets.NewMemoryStore()}); err != nil {
+		t.Fatalf("RunAIStatus: %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{"Key configured: yes", "Ready: yes"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("output = %q, want %q", text, want)
+		}
+	}
+	if strings.Contains(text, "env-status-key") {
+		t.Error("status output leaked the environment key")
+	}
+}
+
 func TestAIStatusReportsProjectScopeAndUsesProjectAccount(t *testing.T) {
 	root := t.TempDir()
 	writeProjectConfig(t, root, "version: 1\nadr_dir: docs/adr\n")

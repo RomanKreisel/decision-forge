@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. The keychain is the default; environment references are the explicit headless path. Plaintext configuration is not supported.
+  Reboot decision. The keychain is the default; provider environment variables are the headless/CI fallback. Plaintext configuration is not supported.
 labels:
   - Security
   - Data
@@ -35,12 +35,13 @@ Provider credentials are stored in the **OS credential store** through `github.c
 - A project may opt into `ai_key_scope: project` in the local `ai-settings.yml`. Its account is `project:<project_id>:<provider>`, where `project_id` is a stable UUID in the shared `config.yml`. This lets one project appear separately in the provider's billing and statistics. Global remains the default; project scope never falls back to the global key.
 - The config stores the provider, key scope, and project ID and no secret. The API exposes only `{provider, scope, configured}` to the SPA.
 - The secret is never returned by an API endpoint, never written to a log, and never placed in a URL.
+- For CI, containers, and headless Linux, the CLI and local service read `OPENROUTER_API_KEY` for OpenRouter and `OPENCODE_API_KEY` for OpenCode when the scoped keychain entry is absent.
 
 ### Resolution
 
 1. The settings slice persists the provider as the flat `ai_provider` key, the scope as `ai_key_scope`, and stores the credential in the OS keychain under the account selected by that scope.
-2. Global scope reads the account named by the provider. Project scope reads `project:<project_id>:<provider>`; a missing project key is an error, not a fallback.
-3. `env:NAME` reads the named environment variable. This is the documented path for CI, containers, and headless Linux.
+2. Global scope reads the account named by the provider. Project scope reads `project:<project_id>:<provider>`; a missing project key is an error, not a fallback to the global keychain account.
+3. When the scoped keychain entry is absent, `OPENROUTER_API_KEY` (OpenRouter) or `OPENCODE_API_KEY` (OpenCode) supplies the provider key. These conventional environment variables are the documented path for CI, containers, and headless Linux. The keychain remains the default; the environment is a fallback.
 4. `dfcli web` accepts `DF_SECRET_STORE=memory` to run with a volatile in-memory store instead of the keychain. It exists for automated end-to-end tests and sandboxed runs that must not touch the user's real keychain; the keychain remains the default.
 5. If nothing resolves, AI features are disabled with an actionable message. There is no silent fallback to a plaintext file.
 
