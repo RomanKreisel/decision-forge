@@ -8,6 +8,8 @@
 
 *An ADR workspace that lives in your repo, reviews like code, and answers questions like the teammate who was in the room.*
 
+<p><a href="https://github.com/RomanKreisel/decision-forge#install"><strong>Install DecisionForge →</strong></a> · <a href="https://github.com/RomanKreisel/decision-forge">View source on GitHub →</a></p>
+
 </div>
 
 > **In one breath:** plain Markdown ADRs in Git, a Go CLI and a local web UI over the same corpus, stable decision links, a lint gate you can put in CI, and an AI assistant that reads and edits the records with a reviewable undo journal.
@@ -103,4 +105,4 @@ For engineers: a searchable *why* next to the code. For the people who sign the 
 
 **Your architecture already has a history. Make it reviewable.**
 
-<p align="center"><sub><a href="LICENSE.txt">MIT</a> · local-first · pre-1.0</sub></p>
+<p align="center"><sub><a href="LICENSE.txt">MIT</a> · <a href="https://github.com/RomanKreisel/decision-forge#install">Install</a> · <a href="https://github.com/RomanKreisel/decision-forge">GitHub</a> · local-first · pre-1.0</sub></p>
