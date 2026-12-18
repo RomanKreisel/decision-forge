@@ -1,0 +1,120 @@
+name: Homebrew
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag to publish to Homebrew (for example v0.9.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homebrew-${{ github.event.workflow_run.head_branch || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Resolve stable release tag
+        id: release
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$RELEASE_TAG}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: '$tag'" >&2
+            exit 1
+          fi
+          skip=false
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Skipping Homebrew update for prerelease tag $tag."
+            skip=true
+          fi
+          {
+            echo "skip=$skip"
+            echo "tag=$tag"
+            echo "version=${tag#v}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Update Homebrew formula
+        if: steps.release.outputs.skip != 'true'
+        shell: bash
+        env:
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${TAP_TOKEN:-}" ]]; then
+            echo 'The TAP_TOKEN repository secret is not configured.' >&2
+            exit 1
+          fi
+
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          sums="$(curl -fsSL "${base}/SHA256SUMS")"
+          arm_sha="$(printf '%s\n' "$sums" | awk -v f="decision-forge-${VERSION}-macos-arm64.tar.gz" '$2 == f { print $1 }')"
+          x64_sha="$(printf '%s\n' "$sums" | awk -v f="decision-forge-${VERSION}-macos-x64.tar.gz" '$2 == f { print $1 }')"
+          for sha in "$arm_sha" "$x64_sha"; do
+            if [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "Could not resolve macOS checksums for ${TAG}." >&2
+              exit 1
+            fi
+          done
+
+          tap_repo="${GITHUB_REPOSITORY_OWNER}/homebrew-tap"
+          export GH_TOKEN="$TAP_TOKEN"
+          gh auth setup-git
+          git clone --depth 1 "https://github.com/${tap_repo}.git" tap
+          cd tap
+
+          cat > Formula/decision-forge.rb <<EOF
+          class DecisionForge < Formula
+            desc "Local-first workspace for Architecture Decision Records"
+            homepage "https://github.com/${GITHUB_REPOSITORY}"
+            version "${VERSION}"
+            license "MIT"
+
+            on_macos do
+              on_arm do
+                url "https://github.com/${GITHUB_REPOSITORY}/releases/download/v#{version}/decision-forge-#{version}-macos-arm64.tar.gz"
+                sha256 "${arm_sha}"
+              end
+
+              on_intel do
+                url "https://github.com/${GITHUB_REPOSITORY}/releases/download/v#{version}/decision-forge-#{version}-macos-x64.tar.gz"
+                sha256 "${x64_sha}"
+              end
+            end
+
+            def install
+              bin.install "dfcli"
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/dfcli --version")
+            end
+          end
+          EOF
+
+          if git diff --quiet -- Formula/decision-forge.rb; then
+            echo "Formula is already at ${VERSION}; nothing to push."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/decision-forge.rb
+          git commit -m "chore: update decision-forge to ${VERSION}"
+          git push origin HEAD:main
