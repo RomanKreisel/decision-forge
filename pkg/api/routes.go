@@ -403,7 +403,7 @@ func registerRoutes(api huma.API, mux *http.ServeMux, handler Handler) {
 		Path:          "/api/maintenance/recalculate-sidecars",
 		Summary:       "Start an asynchronous sidecar recalculation job",
 		DefaultStatus: http.StatusAccepted,
-		Errors:        []int{409, 503},
+		Errors:        []int{409, 422, 503},
 	}, handler.RecalculateSidecars)
 
 	huma.Register(api, huma.Operation{

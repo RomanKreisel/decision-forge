@@ -25,6 +25,7 @@ function chatConfigMock(aiChatModel = 'openai/gpt-6-luna') {
     templates: [],
     aiProvider: 'openrouter',
     aiEnabled: true,
+    sidecarAutoUpdate: true,
     aiEmbeddingModel: 'openai/text-embedding-3-small',
     aiChatModel,
     aiSummaryModel: 'openai/gpt-6-luna',

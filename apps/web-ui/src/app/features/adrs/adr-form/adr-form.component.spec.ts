@@ -119,6 +119,7 @@ const projectConfig: ProjectConfig = {
   ],
   aiProvider: 'openrouter',
   aiEnabled: false,
+  sidecarAutoUpdate: true,
   aiEmbeddingModel: 'openai/text-embedding-3-small',
   aiChatModel: 'openai/gpt-6-luna',
   aiSummaryModel: 'openai/gpt-6-luna',

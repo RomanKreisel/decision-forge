@@ -38,6 +38,9 @@ type AISettings struct {
 	AIRunTimeoutSeconds int     `yaml:"ai_run_timeout_seconds,omitempty"`
 
 	AIAutoKeepOldestChanges *bool `yaml:"ai_auto_keep_oldest_changes,omitempty"`
+	// SidecarAutoUpdate toggles automatic sidecar updates while dfcli web is
+	// running. Nil means the default (enabled).
+	SidecarAutoUpdate *bool `yaml:"sidecar_auto_update,omitempty"`
 
 	raw []byte
 }
@@ -62,6 +65,7 @@ var aiSettingsKeys = []string{
 	"ai_web_search_provider",
 	"ai_run_timeout_seconds",
 	"ai_auto_keep_oldest_changes",
+	"sidecar_auto_update",
 	"ai_search_rerank_model",
 	"ai_search_rerank_prompt",
 }
@@ -172,6 +176,7 @@ func (a *AISettings) applyToMapping(mapping *yaml.Node) error {
 		{key: "ai_web_search_provider", value: a.AIWebSearchProvider},
 		{key: "ai_run_timeout_seconds", value: a.AIRunTimeoutSeconds},
 		{key: "ai_auto_keep_oldest_changes", value: a.AutoKeepOldestChanges()},
+		{key: "sidecar_auto_update", value: a.SidecarAutoUpdateOn()},
 	}
 	for _, entry := range values {
 		if err := setMappingValue(mapping, entry.key, entry.value); err != nil {
@@ -207,6 +212,12 @@ func (a *AISettings) applyToMapping(mapping *yaml.Node) error {
 // pending change instead of refusing a new write (default true).
 func (a *AISettings) AutoKeepOldestChanges() bool {
 	return a.AIAutoKeepOldestChanges == nil || *a.AIAutoKeepOldestChanges
+}
+
+// SidecarAutoUpdateOn reports whether the web server automatically updates
+// missing or outdated sidecars in the background (default true).
+func (a *AISettings) SidecarAutoUpdateOn() bool {
+	return a.SidecarAutoUpdate == nil || *a.SidecarAutoUpdate
 }
 
 // loadAISettings reads the local AI settings file, or builds a fresh document

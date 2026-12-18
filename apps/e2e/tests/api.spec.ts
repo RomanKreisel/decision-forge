@@ -76,7 +76,7 @@ test.describe('HTTP API contract', () => {
     await clearChatHistory();
   });
 
-  async function enableFakeChat(): Promise<void> {
+  async function enableFakeChat(options: { sidecarAutoUpdate?: boolean } = {}): Promise<void> {
     const config = await getConfig();
     await updateConfig(
       {
@@ -84,6 +84,7 @@ test.describe('HTTP API contract', () => {
         aiProvider: 'fake',
         templates: config.body.templates ?? [],
         aiEnabled: true,
+        sidecarAutoUpdate: options.sidecarAutoUpdate,
       },
       config.etag,
     );
@@ -1084,34 +1085,31 @@ test.describe('HTTP API contract', () => {
           summary?: string;
           labels?: string[];
         });
+    const sidecarsFor = (model: string): Array<{ model?: string; summary?: string; labels?: string[] }> =>
+      sidecars().filter(sidecar => sidecar.model === model);
 
     try {
       await seedTarget('77777777-7777-4777-8777-777777777777', 'E2E summary model target');
       await setModels('openai/e2e-chat-model-a', summaryModelA);
       await listCorpus();
       expect(existsSync(summaryDir)).toBe(true);
-      const first = sidecars();
-      expect(first.length).toBeGreaterThan(0);
-      expect(first.every(sidecar => sidecar.model === summaryModelA)).toBe(true);
-      expect(first[0]?.summary).toBeTruthy();
+      const firstA = sidecarsFor(summaryModelA);
+      expect(firstA.length).toBeGreaterThan(0);
+      expect(firstA[0]?.summary).toBeTruthy();
       // Labels now live in the ADR frontmatter; the summary sidecar carries
       // only the summary.
 
       // Switching only the chat model must not regenerate summary sidecars.
       await setModels('openai/e2e-chat-model-b', summaryModelA);
       await listCorpus();
-      const afterChatSwitch = sidecars();
-      expect(afterChatSwitch.length).toBe(first.length);
-      expect(afterChatSwitch.every(sidecar => sidecar.model === summaryModelA)).toBe(true);
+      expect(sidecarsFor(summaryModelA).length).toBe(firstA.length);
 
       // Switching the summary model creates a new model-specific set; the old
       // sidecars remain disposable.
       await setModels('openai/e2e-chat-model-b', summaryModelB);
       await listCorpus();
-      const afterSummarySwitch = sidecars();
-      expect(afterSummarySwitch.length).toBeGreaterThan(first.length);
-      expect(afterSummarySwitch.some(sidecar => sidecar.model === summaryModelB)).toBe(true);
-      expect(afterSummarySwitch.some(sidecar => sidecar.model === summaryModelA)).toBe(true);
+      expect(sidecarsFor(summaryModelB).length).toBeGreaterThan(0);
+      expect(sidecarsFor(summaryModelA).length).toBe(firstA.length);
 
       const ignore = readFileSync(path.join(adrDir, '.gitignore'), 'utf8');
       expect(ignore).toContain('.summaries/');
@@ -1145,7 +1143,7 @@ test.describe('HTTP API contract', () => {
     const adrDir = path.join(loadState().projectDir, config.body.adrDir);
     try {
       await seedTarget('12121212-1212-4212-8212-121212121212', 'E2E sidecar recalculate target');
-      await enableFakeChat();
+      await enableFakeChat({ sidecarAutoUpdate: false });
 
       const started = await apiFetch<{ jobId: string; statusUrl: string }>('/api/maintenance/recalculate-sidecars', {
         method: 'POST',
@@ -1193,6 +1191,7 @@ test.describe('HTTP API contract', () => {
           aiProvider: config.body.aiProvider,
           templates: config.body.templates ?? [],
           aiEnabled: config.body.aiEnabled,
+          sidecarAutoUpdate: config.body.sidecarAutoUpdate,
           aiEmbeddingModel: config.body.aiEmbeddingModel,
           aiChatModel: config.body.aiChatModel,
           aiSummaryModel: config.body.aiSummaryModel,
@@ -1201,6 +1200,135 @@ test.describe('HTTP API contract', () => {
           aiSearchAnswerPrompt: config.body.aiSearchAnswerPrompt,
           aiChatSystemPrompt: config.body.aiChatSystemPrompt,
           aiWebSearchProvider: config.body.aiWebSearchProvider,
+        },
+        restore.etag,
+      );
+    }
+  });
+
+  test('manual sidecar updates are refused while auto-update is enabled and missing mode only fills gaps', async () => {
+    const config = await getConfig();
+    try {
+      await seedTarget('13131313-1313-4313-8313-131313131313', 'E2E sidecar missing target');
+      await enableFakeChat({ sidecarAutoUpdate: true });
+
+      const refused = await apiFetch<{ title?: string }>('/api/maintenance/recalculate-sidecars?mode=missing', {
+        method: 'POST',
+      });
+      expect(refused.status).toBe(409);
+
+      const current = await getConfig();
+      const disabled = await updateConfig(
+        {
+          adrDir: current.body.adrDir,
+          aiProvider: 'fake',
+          templates: current.body.templates ?? [],
+          aiEnabled: true,
+          sidecarAutoUpdate: false,
+        },
+        current.etag,
+      );
+      expect(disabled.status).toBe(200);
+
+      const cleared = await apiFetch<{ results: { scope: string; deleted: number }[] }>('/api/maintenance/cleanup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scopes: ['cache'], dryRun: false, confirm: true }),
+      });
+      expect(cleared.status).toBe(200);
+
+      type SidecarJob = {
+        state: 'queued' | 'running' | 'succeeded' | 'failed';
+        progress: { percent: number; completed: number; total: number };
+        result?: { embeddings: number; summaries: number };
+      };
+      const runMissing = async (): Promise<SidecarJob> => {
+        const started = await apiFetch<{ jobId: string; statusUrl: string }>(
+          '/api/maintenance/recalculate-sidecars?mode=missing',
+          { method: 'POST' },
+        );
+        expect(started.status).toBe(202);
+        for (let attempt = 0; attempt < 300; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          const polled = await apiFetch<SidecarJob>(started.body.statusUrl);
+          expect(polled.status).toBe(200);
+          if (polled.body.state === 'succeeded' || polled.body.state === 'failed') {
+            return polled.body;
+          }
+        }
+        throw new Error('missing sidecar job did not finish');
+      };
+
+      const first = await runMissing();
+      expect(first.state).toBe('succeeded');
+      expect(first.result?.embeddings).toBeGreaterThan(0);
+      expect(first.result?.summaries).toBeGreaterThan(0);
+
+      const second = await runMissing();
+      expect(second.state).toBe('succeeded');
+      expect(second.result?.embeddings).toBe(0);
+      expect(second.result?.summaries).toBe(0);
+    } finally {
+      const restore = await getConfig();
+      await updateConfig(
+        {
+          adrDir: config.body.adrDir,
+          aiProvider: config.body.aiProvider,
+          templates: config.body.templates ?? [],
+          aiEnabled: config.body.aiEnabled,
+          sidecarAutoUpdate: config.body.sidecarAutoUpdate,
+        },
+        restore.etag,
+      );
+    }
+  });
+
+  test('auto-update refreshes sidecars after an ADR change on disk', async () => {
+    const config = await getConfig();
+    const adrDir = path.join(loadState().projectDir, config.body.adrDir);
+    const payload = adrPayload({ title: 'E2E auto sidecar target' });
+    try {
+      await enableFakeChat({ sidecarAutoUpdate: true });
+      const cleared = await apiFetch('/api/maintenance/cleanup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scopes: ['cache'], dryRun: false, confirm: true }),
+      });
+      expect(cleared.status).toBe(200);
+
+      const created = await createAdr(payload);
+      expect(created.status).toBe(200);
+
+      let summaries = 0;
+      let embeddings = 0;
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        summaries = existsSync(path.join(adrDir, '.summaries'))
+          ? readdirSync(path.join(adrDir, '.summaries')).filter(name => name.endsWith('.json')).length
+          : 0;
+        embeddings = existsSync(path.join(adrDir, '.embeddings'))
+          ? readdirSync(path.join(adrDir, '.embeddings')).filter(name => name.endsWith('.json')).length
+          : 0;
+        if (summaries > 0 && embeddings > 0) {
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+      expect(summaries).toBeGreaterThan(0);
+      expect(embeddings).toBeGreaterThan(0);
+    } finally {
+      const current = await getAdr(payload.id);
+      if (current.status === 200) {
+        await deleteAdr(payload.id, current.etag);
+      }
+      const restore = await getConfig();
+      await updateConfig(
+        {
+          adrDir: config.body.adrDir,
+          aiProvider: config.body.aiProvider,
+          templates: config.body.templates ?? [],
+          aiEnabled: config.body.aiEnabled,
+          sidecarAutoUpdate: config.body.sidecarAutoUpdate,
         },
         restore.etag,
       );

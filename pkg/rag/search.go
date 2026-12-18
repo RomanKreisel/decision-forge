@@ -562,10 +562,10 @@ func readCache(adrPath, model, contentHash string) ([]float64, error) {
 	path := cachePath(adrPath, model)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read cache %s: %w", filepath.Base(path), err)
+		// A sidecar is a disposable cache. An unreadable entry (including a
+		// transient Windows sharing violation while a background pass rewrites
+		// it) is treated as missing and regenerated, never shown or reported.
+		return nil, nil
 	}
 	var cached embeddingCache
 	if err := json.Unmarshal(data, &cached); err != nil {

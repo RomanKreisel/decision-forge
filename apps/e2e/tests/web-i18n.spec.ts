@@ -95,6 +95,7 @@ test.describe('German locale rendering', () => {
     await expect(card).toContainText(tDe('settings.localData.action.cache'));
     await expect(card).toContainText(tDe('settings.localData.action.orphans'));
     await expect(card.getByTestId('settings-recalculate-cache')).toHaveText(tDe('settings.localData.recalculate'));
+    await expect(card.getByTestId('settings-update-missing-sidecars')).toHaveText(tDe('settings.localData.updateMissing'));
     await expect(card.getByTestId('settings-clear-all')).toHaveText(tDe('settings.localData.clearAll'));
   });
 

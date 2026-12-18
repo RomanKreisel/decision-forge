@@ -85,15 +85,9 @@ func (s *Service) GenerateIDs(ctx context.Context, ids []string, writeCache bool
 	cacheWritable := writeCache && EnsureGitignore(s.adrDir) == nil
 	var firstErr error
 	for _, batch := range batchDocuments(missing) {
-		generated, generateErr := s.generate(ctx, batch)
-		if generateErr != nil {
-			if firstErr == nil {
-				firstErr = generateErr
-			}
-			if ctx.Err() != nil {
-				break
-			}
-			continue
+		generated, _, generateErr := s.generateWithRetries(ctx, batch)
+		if generateErr != nil && firstErr == nil {
+			firstErr = generateErr
 		}
 		byID := make(map[string]*document, len(batch))
 		for _, doc := range batch {
@@ -112,8 +106,8 @@ func (s *Service) GenerateIDs(ctx context.Context, ids []string, writeCache bool
 				cacheWritable = false
 			}
 		}
-		if len(generated) < len(batch) && firstErr == nil {
-			firstErr = fmt.Errorf("summary provider returned %d of %d requested ADR summaries", len(generated), len(batch))
+		if ctx.Err() != nil {
+			break
 		}
 	}
 	if firstErr != nil {

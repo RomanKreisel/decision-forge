@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
+	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/rag"
 	"github.com/romankreisel/decision-forge/pkg/workspace"
 )
@@ -47,6 +50,13 @@ func (h *APIHandler) Cleanup(ctx context.Context, input *api.CleanupInput) (*api
 	if err != nil {
 		return nil, err
 	}
+	// Clearing the cache must stay available while automatic sidecar updates
+	// are on. Stop an active automatic pass first so it cannot write sidecars
+	// into the directory while cleanup removes them.
+	if h.sidecarUpdater != nil && !input.Body.DryRun && input.Body.Confirm && cleanupTouchesCache(input.Body.Scopes) {
+		h.sidecarUpdater.Pause(ctx)
+		defer h.sidecarUpdater.Resume()
+	}
 	result, err := svc.Cleanup(workspace.CleanupRequest{
 		Scopes:  input.Body.Scopes,
 		DryRun:  input.Body.DryRun,
@@ -68,10 +78,38 @@ func (h *APIHandler) Cleanup(ctx context.Context, input *api.CleanupInput) (*api
 	return &api.CleanupOutput{Body: body}, nil
 }
 
-// RecalculateSidecars starts an asynchronous, session-owned rebuild. The
-// caller polls GetRecalculateSidecarsJob for percentage progress and the
-// refreshed cache inventory.
+func cleanupTouchesCache(scopes []string) bool {
+	for _, scope := range scopes {
+		if strings.EqualFold(strings.TrimSpace(scope), workspace.ScopeCache) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *APIHandler) sidecarAutoUpdateOn() bool {
+	if h.projectRoot == "" {
+		return false
+	}
+	cfg, err := config.Load(h.projectRoot)
+	return err == nil && cfg.SidecarAutoUpdateOn()
+}
+
+// RecalculateSidecars starts an asynchronous, session-owned sidecar update.
+// Mode "missing" creates only missing or outdated sidecars; the default "all"
+// rebuilds every sidecar after clearing the cache. Manual updates are refused
+// while automatic background updating is enabled.
 func (h *APIHandler) RecalculateSidecars(ctx context.Context, input *api.RecalculateSidecarsInput) (*api.RecalculateSidecarsOutput, error) {
+	if h.sidecarAutoUpdateOn() {
+		return nil, huma.Error409Conflict("disable automatic sidecar updates in Settings before updating sidecars manually")
+	}
+	mode := strings.ToLower(strings.TrimSpace(input.Mode))
+	if mode == "" {
+		mode = "all"
+	}
+	if mode != "all" && mode != "missing" {
+		return nil, huma.Error422UnprocessableEntity("unsupported sidecar update mode (valid: all, missing)")
+	}
 	svc, err := h.projectService()
 	if err != nil {
 		return nil, err
@@ -88,18 +126,24 @@ func (h *APIHandler) RecalculateSidecars(ctx context.Context, input *api.Recalcu
 	case rt.Config.EffectiveAISummaryModel() == "":
 		return nil, huma.Error503ServiceUnavailable("sidecar recalculation is unavailable: choose a summary model in Settings")
 	}
-	entries, _, err := svc.List()
-	if err != nil {
-		return nil, api.MapRepositoryError(err)
-	}
-	paths := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if entry.Path != "" {
-			paths = append(paths, entry.Path)
+	var paths []string
+	if mode == "all" {
+		entries, _, err := svc.List()
+		if err != nil {
+			return nil, api.MapRepositoryError(err)
+		}
+		paths = make([]string, 0, len(entries))
+		for _, entry := range entries {
+			if entry.Path != "" {
+				paths = append(paths, entry.Path)
+			}
 		}
 	}
 
 	job, err := apiSidecarJobManager().start(api.SessionIDFromContext(ctx), func(jobCtx context.Context, job *sidecarJob) (*api.SidecarRecalculationResultBody, *api.SidecarRecalculationErrorBody) {
+		if mode == "missing" {
+			return h.runMissingSidecarUpdate(jobCtx, job, svc, rt)
+		}
 		return h.runSidecarRecalculation(jobCtx, job, svc, rt, paths)
 	})
 	if errors.Is(err, errSidecarJobBusy) {
@@ -186,6 +230,72 @@ func (h *APIHandler) runSidecarRecalculation(ctx context.Context, job *sidecarJo
 			return nil, sidecarJobFailure("status_failed", err, rt.Key)
 		}
 		job.advance(100, 0, 0, "no ADRs to recalculate", cache)
+	}
+	return &api.SidecarRecalculationResultBody{Embeddings: embeddings, Summaries: summaries}, nil
+}
+
+// runMissingSidecarUpdate creates only missing or outdated sidecars without
+// clearing the cache. Progress reports written ADR sidecars across both
+// scopes; the cache inventory is refreshed with each step.
+func (h *APIHandler) runMissingSidecarUpdate(ctx context.Context, job *sidecarJob, svc *workspace.Service, rt *aiRuntime) (*api.SidecarRecalculationResultBody, *api.SidecarRecalculationErrorBody) {
+	entries, _, err := svc.List()
+	if err != nil {
+		return nil, sidecarJobFailure("status_failed", err, rt.Key)
+	}
+	status, err := svc.Status()
+	if err != nil {
+		return nil, sidecarJobFailure("status_failed", err, rt.Key)
+	}
+	job.setStatus(maintenanceStatusToBody(status))
+
+	total := len(entries) * 2
+	var progressMu sync.Mutex
+	summaryDone, embeddingDone := 0, 0
+	report := func() {
+		progressMu.Lock()
+		defer progressMu.Unlock()
+		completed := summaryDone + embeddingDone
+		percent := 100.0
+		if total > 0 {
+			percent = math.Round(float64(completed)*1000/float64(total)) / 10
+		}
+		cache, cacheErr := svc.CacheStatus()
+		if cacheErr != nil {
+			return
+		}
+		job.advance(percent, completed, total, fmt.Sprintf("updated %d of %d sidecars", completed, total), cache)
+	}
+	embeddings, summaries, err := updateMissingSidecars(ctx, svc.ADRDir(), sidecarUpdateOptions{
+		SummaryModel:   rt.Config.EffectiveAISummaryModel(),
+		Provider:       rt.Provider,
+		EmbeddingModel: rt.Config.EffectiveAIEmbeddingModel(),
+		Embedder:       rt.Embedder,
+		Workers:        2,
+		SummaryProgress: func(done, _ int) {
+			progressMu.Lock()
+			summaryDone = done
+			progressMu.Unlock()
+			report()
+		},
+		EmbeddingProgress: func(done, _ int) {
+			progressMu.Lock()
+			embeddingDone = done
+			progressMu.Unlock()
+			report()
+		},
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil
+		}
+		return nil, sidecarJobFailure("update_failed", err, rt.Key)
+	}
+	if total == 0 {
+		cache, cacheErr := svc.CacheStatus()
+		if cacheErr != nil {
+			return nil, sidecarJobFailure("status_failed", cacheErr, rt.Key)
+		}
+		job.advance(100, 0, 0, "no sidecars to update", cache)
 	}
 	return &api.SidecarRecalculationResultBody{Embeddings: embeddings, Summaries: summaries}, nil
 }

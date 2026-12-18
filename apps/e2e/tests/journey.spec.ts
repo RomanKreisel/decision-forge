@@ -1200,6 +1200,10 @@ test.describe('Local data settings', () => {
       await expect(card.locator(`[data-scope="${scope}"]`)).toBeVisible();
     }
     await expect(page.getByTestId('settings-recalculate-cache')).toBeVisible();
+    await expect(page.getByTestId('settings-recalculate-cache')).toBeDisabled();
+    await expect(page.getByTestId('settings-update-missing-sidecars')).toBeVisible();
+    await expect(page.getByTestId('settings-update-missing-sidecars')).toBeDisabled();
+    await expect(page.getByTestId('settings-sidecar-auto-update')).toBeVisible();
     await expect(card.locator('[data-scope="cache"] .scope-count')).toHaveText(
       /^\d+ file\(s\), \d+(\.\d{1,2})? KiB$/,
     );
@@ -1225,6 +1229,7 @@ test.describe('Local data settings', () => {
           aiProvider: 'fake',
           templates: config.body.templates ?? [],
           aiEnabled: true,
+          sidecarAutoUpdate: false,
         },
         config.etag,
       );
@@ -1253,6 +1258,7 @@ test.describe('Local data settings', () => {
           aiProvider: config.body.aiProvider,
           templates: config.body.templates ?? [],
           aiEnabled: config.body.aiEnabled,
+          sidecarAutoUpdate: config.body.sidecarAutoUpdate,
         },
         restore.etag,
       );

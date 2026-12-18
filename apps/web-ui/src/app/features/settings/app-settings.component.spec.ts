@@ -76,6 +76,7 @@ const loadedConfig: ProjectConfig = {
     },
   },
   aiEnabled: false,
+  sidecarAutoUpdate: true,
   aiEmbeddingModel: 'openai/text-embedding-3-small',
   aiChatModel: 'openai/gpt-6-luna',
   aiSummaryModel: 'openai/gpt-6-luna',
@@ -111,6 +112,7 @@ const savedConfig: ProjectConfig = {
   ...loadedConfig,
   adrDir: 'docs/decisions',
 };
+
 
 describe('AppSettingsComponent', () => {
   let fixture: ComponentFixture<AppSettingsComponent>;
@@ -343,6 +345,7 @@ describe('AppSettingsComponent', () => {
         aiKeyScope: 'global',
         aiEnabled: false,
         watcherEnabled: true,
+        sidecarAutoUpdate: true,
         aiAutoKeepOldestChanges: true,
         aiEmbeddingModel: 'openai/text-embedding-3-small',
         aiChatModel: 'openai/gpt-6-luna',
@@ -401,6 +404,7 @@ describe('AppSettingsComponent', () => {
         aiKeyScope: 'global',
         aiEnabled: false,
         watcherEnabled: true,
+        sidecarAutoUpdate: true,
         aiAutoKeepOldestChanges: true,
         aiEmbeddingModel: 'openai/text-embedding-3-small',
         aiChatModel: 'openai/gpt-6-luna',

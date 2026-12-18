@@ -194,7 +194,37 @@ func TestEnrichRetriesOnlyMissingSummaries(t *testing.T) {
 	}
 }
 
-func TestEnrichStopsAfterThreeMissingSummaryRetries(t *testing.T) {
+func TestEnrichRetriesStillMissingADRsIndividually(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < 6; i++ {
+		writeTestADR(t, dir, i, fmt.Sprintf("Retry %02d", i), "Body.")
+	}
+	singleCalls := 0
+	completer := &fakeCompleter{respond: func(inputs []summaryInput) (string, error) {
+		if len(inputs) > 1 {
+			return defaultSummaryResponse(inputs[:len(inputs)-1]), nil
+		}
+		singleCalls++
+		if singleCalls <= maxSummaryRetries {
+			return `{"summaries":[]}`, nil
+		}
+		return defaultSummaryResponse(inputs), nil
+	}}
+	summaries, err := NewService(dir, "model", completer).Enrich(context.Background())
+	if err != nil {
+		t.Fatalf("Enrich: %v", err)
+	}
+	if len(summaries) != 6 {
+		t.Fatalf("summaries = %d, want 6", len(summaries))
+	}
+	// Three batch attempts (the initial request plus two retries), then one
+	// successful single-ADR fallback request.
+	if completer.calls != maxSummaryRetries+2 {
+		t.Fatalf("calls = %d, want batch retries plus one single-ADR call", completer.calls)
+	}
+}
+
+func TestEnrichStopsAfterTwoMissingSummaryRetriesAndPerADRFallback(t *testing.T) {
 	dir := t.TempDir()
 	for i := 0; i < 6; i++ {
 		writeTestADR(t, dir, i, fmt.Sprintf("Retry %02d", i), "Body.")
@@ -216,8 +246,8 @@ func TestEnrichStopsAfterThreeMissingSummaryRetries(t *testing.T) {
 	if len(summaries) != 5 {
 		t.Fatalf("summaries = %d, want the 5 accepted summaries", len(summaries))
 	}
-	if completer.calls != maxSummaryRetries+1 {
-		t.Fatalf("calls = %d, want initial plus %d retries", completer.calls, maxSummaryRetries)
+	if completer.calls != (maxSummaryRetries+1)*2 {
+		t.Fatalf("calls = %d, want batch attempts plus per-ADR attempts", completer.calls)
 	}
 }
 
@@ -422,6 +452,27 @@ func TestRecalculateOneWritesOnlyTheGivenADRSidecar(t *testing.T) {
 	}
 	if _, err := os.Stat(sidecarPath(secondPath, "openai/chat-model")); !os.IsNotExist(err) {
 		t.Errorf("second sidecar was written before its ADR: %v", err)
+	}
+}
+
+func TestRecalculateOneRetriesTransientEmptyResponse(t *testing.T) {
+	dir := t.TempDir()
+	firstPath, _, _ := writeTestADR(t, dir, 0, "First Decision", "Use SQLite for storage.")
+	attempt := 0
+	completer := &fakeCompleter{respond: func(inputs []summaryInput) (string, error) {
+		attempt++
+		if attempt <= maxSummaryRetries {
+			return `{"summaries":[]}`, nil
+		}
+		return defaultSummaryResponse(inputs), nil
+	}}
+	service := NewService(dir, "openai/chat-model", completer)
+
+	if _, err := service.RecalculateOne(context.Background(), firstPath); err != nil {
+		t.Fatalf("RecalculateOne: %v", err)
+	}
+	if completer.calls != maxSummaryRetries+1 {
+		t.Fatalf("calls = %d, want initial request plus %d retries", completer.calls, maxSummaryRetries)
 	}
 }
 

@@ -35,7 +35,7 @@ const (
 	taskMarker        = "decision-forge:adr-summary"
 	maxBatchDocuments = 12
 	maxBatchChars     = 24_000
-	maxSummaryRetries = 3
+	maxSummaryRetries = 2
 	maxDocumentRunes  = 6_000
 	maxSummaryRunes   = 280
 )
@@ -216,12 +216,12 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) (Summary, 
 	}
 	digest := sha256.Sum256(markdown)
 	doc := &document{path: adrPath, adr: parsed, hash: hex.EncodeToString(digest[:])}
-	generated, err := s.generate(ctx, []*document{doc})
+	generated, pending, err := s.generateWithRetries(ctx, []*document{doc})
 	if err != nil {
 		return Summary{}, err
 	}
 	summary, ok := generated[parsed.Frontmatter.ID]
-	if !ok {
+	if !ok || len(pending) > 0 {
 		return Summary{}, errors.New("summary provider returned no usable ADR summary")
 	}
 	if err := writeSidecar(adrPath, s.model, doc.hash, summary); err != nil {
@@ -484,11 +484,20 @@ func (s *Service) generate(ctx context.Context, batch []*document) (map[string]S
 // generateWithRetries asks for the whole batch first, then retries only the
 // missing ADR IDs up to maxSummaryRetries times. A provider error is retried
 // as well so a transient parse or network failure does not fail the batch
-// immediately.
+// immediately. If ADR IDs still remain after the batch retries, each missing
+// ADR is retried individually up to maxSummaryRetries more times.
 func (s *Service) generateWithRetries(ctx context.Context, batch []*document) (map[string]Summary, []*document, error) {
 	generated := make(map[string]Summary, len(batch))
 	pending := batch
 	var lastErr error
+	merge := func(more map[string]Summary) {
+		for id, summary := range more {
+			if _, exists := generated[id]; !exists {
+				generated[id] = summary
+			}
+		}
+	}
+
 	for attempt := 0; attempt <= maxSummaryRetries && len(pending) > 0; attempt++ {
 		more, err := s.generate(ctx, pending)
 		if err != nil {
@@ -499,13 +508,34 @@ func (s *Service) generateWithRetries(ctx context.Context, batch []*document) (m
 			continue
 		}
 		lastErr = nil
-		for id, summary := range more {
-			if _, exists := generated[id]; !exists {
-				generated[id] = summary
+		merge(more)
+		pending = missingSummaryDocuments(batch, generated)
+	}
+
+	// A batch prompt that persistently omits one or more ADRs gets a per-ADR
+	// fallback. This gives each remaining ADR its own request and retry budget
+	// instead of asking for the whole batch again.
+	if len(pending) > 0 && ctx.Err() == nil && len(batch) > 1 {
+		for _, doc := range append([]*document(nil), pending...) {
+			for attempt := 0; attempt <= maxSummaryRetries; attempt++ {
+				if ctx.Err() != nil {
+					break
+				}
+				more, err := s.generate(ctx, []*document{doc})
+				if err != nil {
+					lastErr = err
+					continue
+				}
+				lastErr = nil
+				merge(more)
+				if _, ok := generated[doc.adr.Frontmatter.ID]; ok {
+					break
+				}
 			}
 		}
 		pending = missingSummaryDocuments(batch, generated)
 	}
+
 	if len(pending) == 0 {
 		return generated, nil, nil
 	}

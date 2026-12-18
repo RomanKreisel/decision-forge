@@ -113,6 +113,16 @@ func runWeb(env Env, opts WebOptions, out webOutput) error {
 		WithSecretStore(store),
 		WithCLIHelp(opts.CLIHelp),
 	)
+	var sidecarLog func(string)
+	if env.Stderr != nil {
+		sidecarLog = func(message string) {
+			fmt.Fprintf(env.Stderr, "%s sidecar: %s\n", time.Now().Format("15:04:05"), message)
+		}
+	}
+	updater := newSidecarUpdater(handler, sidecarLog)
+	handler.setSidecarUpdater(updater)
+	defer updater.Stop()
+	updater.Trigger()
 	addr := "127.0.0.1:" + strconv.Itoa(opts.Port)
 
 	listener, err := net.Listen("tcp", addr)
@@ -145,19 +155,37 @@ func runWeb(env Env, opts WebOptions, out webOutput) error {
 		return fmt.Errorf("build API router: %w", err)
 	}
 
-	// The corpus watcher turns external writes into one corpus.changed event,
-	// so every open client revalidates instead of showing stale data.
-	if cfg, cfgErr := config.Load(proj.Root); cfgErr == nil && cfg.WatcherOn() {
-		watcher := watch.New(watch.Options{
-			Dirs:     watchDirs(proj.Root, proj.AdrDir, cfg),
-			Debounce: cfg.WatcherDebounce(),
-			OnChange: func() {
-				lifecycle.Broadcast(api.LifecycleEvent{Type: "corpus.changed"})
-			},
-		})
-		watcher.Start()
-		defer watcher.Stop()
+	// The corpus watcher turns external writes into one corpus.changed event
+	// and wakes the background sidecar updater. It always polls while the web
+	// server runs; the saved config decides whether events and automatic
+	// sidecar updates are emitted on each change.
+	initialCfg, cfgErr := config.Load(proj.Root)
+	watchDebounce := 250 * time.Millisecond
+	watchDirsList := []string{proj.AdrDir}
+	if cfgErr == nil {
+		watchDebounce = initialCfg.WatcherDebounce()
+		watchDirsList = watchDirs(proj.Root, proj.AdrDir, initialCfg)
 	}
+	watcher := watch.New(watch.Options{
+		Dirs:     watchDirsList,
+		Debounce: watchDebounce,
+		OnChange: func() {
+			cfg, err := config.Load(proj.Root)
+			if err != nil {
+				lifecycle.Broadcast(api.LifecycleEvent{Type: "corpus.changed"})
+				updater.Trigger()
+				return
+			}
+			if cfg.WatcherOn() {
+				lifecycle.Broadcast(api.LifecycleEvent{Type: "corpus.changed"})
+			}
+			if cfg.SidecarAutoUpdateOn() {
+				updater.Trigger()
+			}
+		},
+	})
+	watcher.Start()
+	defer watcher.Stop()
 	// Abandoned temp files from a killed writer are harmless but noisy; the
 	// age threshold keeps a live writer's temp file untouched.
 	_, _ = fsutil.CleanStaleTemp(proj.AdrDir)

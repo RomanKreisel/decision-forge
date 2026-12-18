@@ -646,6 +646,18 @@
       </mat-card-header>
       <mat-card-content>
         <p class="hint">{{ 'settings.localData.description' | transloco }}</p>
+        <div class="toggle-row sidecar-auto-row">
+          <mat-slide-toggle
+            class="sidecar-auto-update-toggle"
+            [checked]="sidecarAutoUpdate()"
+            (change)="setSidecarAutoUpdate($event)"
+            [attr.aria-label]="'settings.localData.sidecarAutoUpdateLabel' | transloco"
+            data-testid="settings-sidecar-auto-update"
+          >
+            {{ 'settings.localData.sidecarAutoUpdateLabel' | transloco }}
+          </mat-slide-toggle>
+          <p class="hint">{{ 'settings.localData.sidecarAutoUpdateHint' | transloco }}</p>
+        </div>
         @if (maintenance.error(); as errorKey) {
           <p class="hint warn" role="alert">{{ errorKey | transloco }}</p>
         }
@@ -670,9 +682,19 @@
                           <button
                             mat-stroked-button
                             type="button"
+                            data-testid="settings-update-missing-sidecars"
+                            [disabled]="sidecarRecalculationDisabled()"
+                            [matTooltip]="sidecarUpdateTooltip() ? (sidecarUpdateTooltip() | transloco) : ''"
+                            (click)="updateMissingSidecars()"
+                          >
+                            {{ (maintenance.recalculating() ? 'settings.localData.recalculating' : 'settings.localData.updateMissing') | transloco }}
+                          </button>
+                          <button
+                            mat-stroked-button
+                            type="button"
                             data-testid="settings-recalculate-cache"
                             [disabled]="sidecarRecalculationDisabled()"
-                            [matTooltip]="canRecalculateSidecars() ? '' : ('settings.localData.recalculateUnavailable' | transloco)"
+                            [matTooltip]="sidecarUpdateTooltip() ? (sidecarUpdateTooltip() | transloco) : ''"
                             (click)="recalculateSidecars()"
                           >
                             {{ (maintenance.recalculating() ? 'settings.localData.recalculating' : 'settings.localData.recalculate') | transloco }}
@@ -681,7 +703,7 @@
                         <button
                           mat-stroked-button
                           type="button"
-                          [disabled]="maintenance.running() || maintenance.recalculating() || scope.count === 0"
+                          [disabled]="maintenance.running() || maintenance.recalculating()"
                           (click)="cleanupScope($any(scope.scope))"
                         >
                           {{ ('settings.localData.action.' + scope.scope) | transloco }}

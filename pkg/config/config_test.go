@@ -36,6 +36,70 @@ func readAISettings(t *testing.T, root string) string {
 	return string(data)
 }
 
+func TestSidecarAutoUpdateDefaultsOnAndPersists(t *testing.T) {
+	root := t.TempDir()
+	writeConfig(t, root, "version: 1\nadr_dir: docs/adr\n")
+	cfg, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.SidecarAutoUpdateOn() {
+		t.Fatal("SidecarAutoUpdateOn() = false, want default true")
+	}
+	off := false
+	cfg.SidecarAutoUpdate = &off
+	if err := Save(cfg, root); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	data, err := os.ReadFile(AISettingsPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "sidecar_auto_update: false") {
+		t.Fatalf("ai-settings.yml missing sidecar_auto_update: false:\n%s", data)
+	}
+	configData, err := os.ReadFile(ConfigPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(configData), "sidecar_auto_update") {
+		t.Fatalf("config.yml must not contain sidecar_auto_update:\n%s", configData)
+	}
+	reloaded, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load after save: %v", err)
+	}
+	if reloaded.SidecarAutoUpdateOn() {
+		t.Fatal("SidecarAutoUpdateOn() = true after saving false")
+	}
+}
+
+func TestSidecarAutoUpdateMigratesFromLegacyConfig(t *testing.T) {
+	root := t.TempDir()
+	writeConfig(t, root, "version: 1\nadr_dir: docs/adr\nsidecar_auto_update: false\n")
+	cfg, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.SidecarAutoUpdateOn() {
+		t.Fatal("SidecarAutoUpdateOn() = true, want migrated false")
+	}
+	configData, err := os.ReadFile(ConfigPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(configData), "sidecar_auto_update") {
+		t.Fatalf("config.yml still contains sidecar_auto_update:\n%s", configData)
+	}
+	aiData, err := os.ReadFile(AISettingsPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(aiData), "sidecar_auto_update: false") {
+		t.Fatalf("ai-settings.yml missing migrated sidecar_auto_update: false:\n%s", aiData)
+	}
+}
+
 func TestResolveAdrDir(t *testing.T) {
 	root := t.TempDir()
 

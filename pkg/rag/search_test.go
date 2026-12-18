@@ -161,6 +161,29 @@ func TestEnrichRunsBatchesConcurrently(t *testing.T) {
 	}
 }
 
+func TestSearchTreatsUnreadableCacheAsMissing(t *testing.T) {
+	dir := t.TempDir()
+	path, _ := writeSearchADR(t, dir, 0, "accepted", "Original body.")
+	embedder := &fakeEmbedder{}
+	service := NewService(dir, "test/model", embedder)
+
+	cacheFile := cachePath(path, "test/model")
+	if err := os.MkdirAll(filepath.Dir(cacheFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A directory at the cache path makes os.ReadFile fail on every platform,
+	// simulating an unreadable or transiently locked sidecar.
+	if err := os.Mkdir(cacheFile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Search(context.Background(), "query", nil); err != nil {
+		t.Fatalf("Search with unreadable cache: %v", err)
+	}
+	if len(embedder.inputs) != 1 || len(embedder.inputs[0]) != 2 {
+		t.Fatalf("embedding batches = %v, want query and re-embedded document", batchSizes(embedder.inputs))
+	}
+}
+
 func TestSearchCachesWholeDocumentsFiltersByStatusAndReembedsChanges(t *testing.T) {
 	dir := t.TempDir()
 	paths := make([]string, 0, 12)
