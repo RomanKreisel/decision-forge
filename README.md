@@ -91,7 +91,9 @@ dfcli web
 `dfcli web` picks a free port, opens the UI in your browser, and serves until you
 stop it — press `Q` in the terminal, use Ctrl+C, or close it from the launcher.
 Closing browser tabs does not end the server. On Windows, the `DecisionForge` tray
-launcher opens projects without a console window.
+launcher opens projects without a console window; because Windows may hide new tray
+icons, an explicit launch shows a notification (click it to open the menu) and opens
+the tray menu immediately when there are no recent projects yet.
 
 ## CLI commands
 

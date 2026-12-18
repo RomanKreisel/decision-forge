@@ -225,3 +225,34 @@ func TestTerminateLauncherProcessEndsProcess(t *testing.T) {
 		t.Fatal("helper process was still running after terminateLauncherProcess")
 	}
 }
+
+// TestStartupNotificationData covers the startup balloon payload. The fields
+// must target the existing tray icon and carry the full title/info text; a
+// truncated NIF_INFO payload would make the notification unreadable or make
+// Shell_NotifyIcon silently ignore it.
+func TestStartupNotificationData(t *testing.T) {
+	hwnd := windows.HWND(0x1234)
+	nid := startupNotificationData(hwnd)
+
+	if got, want := nid.Size, uint32(unsafe.Sizeof(notifyIconDataW{})); got != want {
+		t.Errorf("Size = %d, want %d", got, want)
+	}
+	if nid.Hwnd != hwnd {
+		t.Errorf("Hwnd = %v, want %v", nid.Hwnd, hwnd)
+	}
+	if nid.ID != 1 {
+		t.Errorf("ID = %d, want 1", nid.ID)
+	}
+	if nid.Flags != nifInfo {
+		t.Errorf("Flags = %#x, want nifInfo %#x", nid.Flags, nifInfo)
+	}
+	if want := uint32(niifInfo | niifRespectQuietTime); nid.InfoFlags != want {
+		t.Errorf("InfoFlags = %#x, want %#x", nid.InfoFlags, want)
+	}
+	if got := windows.UTF16ToString(nid.InfoTitle[:]); got != startupNotificationTitle {
+		t.Errorf("InfoTitle = %q, want %q", got, startupNotificationTitle)
+	}
+	if got := windows.UTF16ToString(nid.Info[:]); got != startupNotificationText {
+		t.Errorf("Info = %q, want %q", got, startupNotificationText)
+	}
+}
