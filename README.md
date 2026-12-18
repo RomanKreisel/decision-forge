@@ -34,7 +34,18 @@ Windows 10/11 x64 builds are available from
 winget install --id RomanKreisel.DecisionForge -e
 ```
 
-### Linux and macOS
+### macOS (Homebrew)
+
+```bash
+brew install RomanKreisel/tap/decision-forge
+```
+
+This installs `dfcli` for Apple Silicon (`arm64`) and Intel (`x64`); upgrade with
+`brew upgrade decision-forge`.
+
+### Linux and macOS archives
+
+If you prefer a manual download, the release archives are:
 
 | Platform | Archive |
 | --- | --- |

@@ -98,6 +98,25 @@ exists in `microsoft/winget-pkgs`:
   retry a failed submission. The PR still needs WinGet validation and merge
   before users see the update.
 
+### Homebrew
+
+The macOS package is maintained in the `RomanKreisel/homebrew-tap` repository as
+`Formula/decision-forge.rb`, which installs `dfcli` for Apple Silicon and Intel.
+Updates are automated for every stable release:
+
+- Enable automation: add a `TAP_TOKEN` repository secret. The token is a
+  fine-grained GitHub PAT for the account that maintains the tap with
+  `Contents: Read and write` access to `RomanKreisel/homebrew-tap`.
+- `.github/workflows/homebrew.yml` runs after a successful Release workflow,
+  reads the macOS SHA-256 values from the release's `SHA256SUMS`, and pushes the
+  updated version and checksums to the tap's `main` branch. Prerelease tags are
+  skipped. Use the workflow's manual dispatch with a tag to retry a failed
+  update.
+- Manual fallback: update `version` and both `sha256` values in
+  `Formula/decision-forge.rb` from `SHA256SUMS` and push to the tap. The tap
+  repository's `Test formula` workflow validates `brew install`, `brew test`,
+  and `dfcli --version` on macOS arm64 and Intel.
+
 ## Security
 
 Do not report security vulnerabilities in public issues. See
