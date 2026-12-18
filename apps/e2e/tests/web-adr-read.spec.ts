@@ -251,16 +251,27 @@ test.describe('ADR read view and editor layout', () => {
       await expect(viewer.locator('pre code.language-mermaid')).toHaveCount(0);
 
       // The SVG scales up to the diagram card's content width instead of
-      // staying at Mermaid's intrinsic width.
-      const scaling = await viewer.locator('.df-mermaid').evaluate(figure => {
-        const style = getComputedStyle(figure);
-        return {
-          contentWidth: figure.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-          svgWidth: figure.querySelector('svg')?.getBoundingClientRect().width ?? 0,
-        };
-      });
-      expect(scaling.svgWidth).toBeGreaterThan(0);
-      expect(Math.abs(scaling.svgWidth - scaling.contentWidth)).toBeLessThan(2);
+      // staying at Mermaid's intrinsic width. Poll current DOM because a late
+      // UI-preference update can re-render the viewer and briefly detach the
+      // figure between the visibility check and this measurement.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const root = document.querySelector<HTMLElement>('[data-testid="markdown-viewer"]');
+              const figure = root?.querySelector<HTMLElement>('.df-mermaid');
+              const svg = figure?.querySelector('svg');
+              if (root === null || figure === undefined || svg === undefined) {
+                return false;
+              }
+              const style = getComputedStyle(figure);
+              const contentWidth = figure.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+              const svgWidth = svg.getBoundingClientRect().width;
+              return svgWidth > 0 && Math.abs(svgWidth - contentWidth) < 2;
+            }),
+          { timeout: 15_000 },
+        )
+        .toBe(true);
 
       // Source preview uses the same renderer.
       await gotoApp(page, `/adrs/${id}/edit`);
