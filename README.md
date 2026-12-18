@@ -97,7 +97,7 @@ launcher opens projects without a console window.
 
 The rest of the CLI covers the common local workflows:
 
-```bash
+```text
 dfcli adr create              # create an ADR from a template in $EDITOR
 dfcli adr list                # list ADRs with status, date, and title
 dfcli adr view <id>           # render one ADR
