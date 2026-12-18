@@ -79,10 +79,20 @@ const (
 	wmDestroy   = 0x0002
 
 	nimAdd     = 0x0000
+	nimModify  = 0x0001
 	nimDelete  = 0x0002
 	nifMessage = 0x0001
 	nifIcon    = 0x0002
 	nifTip     = 0x0004
+	nifInfo    = 0x0010
+
+	// Notification callback codes delivered through wmAppTray.
+	ninBalloonUserClick = 0x0405
+
+	// dwInfoFlags for the startup balloon. RESPECT_QUIET_TIME keeps it out of
+	// Focus Assist / quiet hours instead of overriding the user's setting.
+	niifInfo             = 0x00000001
+	niifRespectQuietTime = 0x00000080
 
 	imageIcon = 1
 
@@ -137,6 +147,13 @@ const (
 	mutexName       = `Local\DecisionForge.Launcher`
 	showMenuMsgName = "DecisionForge.Launcher.ShowMenu"
 	maxRecents      = 10
+
+	// The startup balloon is the first-instance launch's visible cue. Windows
+	// hides new tray icons in the overflow area by default and offers no API
+	// to pin them, so the launcher says it is running and that a click opens
+	// the project menu.
+	startupNotificationTitle = "DecisionForge is running"
+	startupNotificationText  = "DecisionForge is running in the system tray. Click here to open a project. If the icon is hidden, look in the ^ overflow area."
 )
 
 // Timing for the wedged-UI recovery paths.
@@ -309,6 +326,18 @@ func run() error {
 	}
 	trimLauncherLog()
 	logLauncherEvent("launcher started (pid %d, %s)", os.Getpid(), dfcliPath)
+	if err := showStartupNotification(); err != nil {
+		logLauncherEvent("startup notification failed: %v", err)
+	} else {
+		logLauncherEvent("startup notification shown")
+	}
+	if len(recents) == 0 {
+		// With no recent projects the tray menu is the only immediate entry
+		// point. Open it on launch so the first run has visible feedback even
+		// when Windows suppresses notifications.
+		logLauncherEvent("no recent projects; opening tray menu on startup")
+		procPostMessageW.Call(uintptr(mainHwnd), uintptr(showMenuMsg), 0, 0)
+	}
 	startUIWatchdog(mainHwnd)
 	runMessageLoop()
 	logLauncherEvent("launcher stopped")
@@ -574,6 +603,39 @@ func removeTrayIcon() {
 	trayAdded = false
 }
 
+// startupNotificationData builds the NIM_MODIFY payload for the startup
+// balloon. It is separate from showStartupNotification so the wire struct can
+// be asserted in tests without displaying a real notification.
+func startupNotificationData(hwnd windows.HWND) notifyIconDataW {
+	nid := notifyIconDataW{
+		Size:      uint32(unsafe.Sizeof(notifyIconDataW{})),
+		Hwnd:      hwnd,
+		ID:        1,
+		Flags:     nifInfo,
+		InfoFlags: niifInfo | niifRespectQuietTime,
+	}
+	title, _ := windows.UTF16FromString(startupNotificationTitle)
+	copy(nid.InfoTitle[:], title)
+	info, _ := windows.UTF16FromString(startupNotificationText)
+	copy(nid.Info[:], info)
+	return nid
+}
+
+// showStartupNotification displays the first-instance launch balloon. Failure
+// is returned for the launcher log only: the tray icon and menu still work if
+// Windows or the shell refuses the notification.
+func showStartupNotification() error {
+	if !trayAdded || mainHwnd == 0 {
+		return fmt.Errorf("tray icon is not available")
+	}
+	nid := startupNotificationData(mainHwnd)
+	r, _, _ := procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
+	if r == 0 {
+		return fmt.Errorf("Shell_NotifyIconW(NIM_MODIFY) failed")
+	}
+	return nil
+}
+
 func runMessageLoop() {
 	var msg msgW
 	for {
@@ -598,6 +660,9 @@ func wndProcImpl(hwnd, msg, wParam, lParam uintptr) uintptr {
 		// (message only) or NOTIFYICON_VERSION_4 (message plus icon id).
 		switch uint32(lParam) & 0xffff {
 		case wmLButtonUp, wmRButtonUp:
+			showTrayMenu()
+		case ninBalloonUserClick:
+			logLauncherEvent("startup notification clicked; opening tray menu")
 			showTrayMenu()
 		}
 		return 0
