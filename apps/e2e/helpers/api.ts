@@ -101,6 +101,8 @@ export type ConfigUpdate = Pick<ConfigBody,
   | 'aiOpencodePlan'
   | 'aiKeyScope'
   | 'aiEnabled'
+  | 'sidecarAutoUpdate'
+  | 'watcherEnabled'
   | 'aiEmbeddingModel'
   | 'aiChatModel'
   | 'aiSummaryModel'
@@ -308,6 +310,8 @@ export async function updateConfig(
     aiKeyScope: body.aiKeyScope ?? 'global',
     templates: body.templates ?? [],
     aiEnabled: body.aiEnabled ?? false,
+    sidecarAutoUpdate: body.sidecarAutoUpdate,
+    watcherEnabled: body.watcherEnabled,
     aiEmbeddingModel: body.aiEmbeddingModel ?? 'openai/text-embedding-3-small',
     aiChatModel: body.aiChatModel ?? 'openai/gpt-6-luna',
     aiSummaryModel: body.aiSummaryModel ?? 'openai/gpt-6-luna',

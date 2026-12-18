@@ -70,16 +70,26 @@ export class MaintenanceService {
     }
   }
 
-  /**
-   * Starts a background rebuild and polls it until it finishes. Every poll
-   * carries the refreshed inventory, so the cache counts and size update while
-   * the percentage advances.
-   */
+  /** Starts a full sidecar rebuild; the cache is cleared first. */
   async recalculate(): Promise<SidecarRecalculationResultBody | undefined> {
+    return this.updateSidecars('all');
+  }
+
+  /** Creates only missing or outdated sidecars without clearing the cache. */
+  async updateMissing(): Promise<SidecarRecalculationResultBody | undefined> {
+    return this.updateSidecars('missing');
+  }
+
+  /**
+   * Starts a background sidecar update and polls it until it finishes. Every
+   * poll carries the refreshed inventory, so the cache counts and size update
+   * while the percentage advances.
+   */
+  private async updateSidecars(mode: 'all' | 'missing'): Promise<SidecarRecalculationResultBody | undefined> {
     this.recalculatingSignal.set(true);
     this.recalculateProgressSignal.set({ percent: 0, completed: 0, total: 0, message: 'waiting to start' });
     try {
-      const started = await recalculateSidecars();
+      const started = await recalculateSidecars({ query: { mode } });
       if (started.error || !started.data) {
         this.errorSignal.set('settings.localData.recalculateFailed');
         return undefined;

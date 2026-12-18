@@ -131,6 +131,7 @@ export class ConfigService {
         aiKeyScope: payload.aiKeyScope ?? current?.aiKeyScope ?? 'global',
         aiEnabled: payload.aiEnabled,
         watcherEnabled: payload.watcherEnabled,
+        sidecarAutoUpdate: payload.sidecarAutoUpdate,
         aiAutoKeepOldestChanges: payload.aiAutoKeepOldestChanges,
         modelValidation: payload.modelValidation,
         aiEmbeddingModel: payload.aiEmbeddingModel,

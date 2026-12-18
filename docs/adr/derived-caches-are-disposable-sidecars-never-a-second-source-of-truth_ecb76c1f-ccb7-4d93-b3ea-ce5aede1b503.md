@@ -47,7 +47,7 @@ The app may be slower and a cache-only feature such as semantic ranking may be u
 
 | Concern | Rule |
 | --- | --- |
-| Creation | Lazily on first use. Never eager at startup. |
+| Creation | Lazily on first use, or in the background while `dfcli web` runs when `sidecar_auto_update` is enabled (default on). The background pass only fills missing or outdated entries; manual create/recreate is unavailable while it is enabled, and cache clearing stays available. |
 | Location | One hidden subdirectory per artifact kind inside the ADR directory. |
 | Version control | Never committed; the writer and init ensure the `.gitignore` rule exists. |
 | Identity | Content hash of the input plus model, prompt, and schema identity. A mismatch means stale. |
@@ -79,7 +79,7 @@ A consuming feature defines in its own record how it degrades. Silent partial re
 
 ### Negative
 
-- Lazy generation shows visible waiting on first use, which can look like a hang.
+- Lazy or background generation can still show visible waiting before sidecars exist; automatic updates may consume provider tokens without an explicit click unless disabled.
 - Token cost is repaid per clone and per model change; regenerated summaries can differ slightly.
 - Deleting, renaming, and external edits must keep two lifecycles consistent.
 - Every consuming feature needs a tested degraded path, because a missing cache is normal.

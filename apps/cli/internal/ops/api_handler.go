@@ -34,12 +34,13 @@ type APIHandler struct {
 	bodyLinks adr.BodyLinkAdapter
 	templates *adrtemplate.Store
 
-	projectRoot string
-	secrets     secrets.Store
-	aiClient    *aiopenrouter.Client
-	aiFactory   aiRuntimeFactory
-	configMu    sync.Mutex
-	cliHelp     func(...string) (string, error)
+	projectRoot    string
+	secrets        secrets.Store
+	aiClient       *aiopenrouter.Client
+	aiFactory      aiRuntimeFactory
+	configMu       sync.Mutex
+	cliHelp        func(...string) (string, error)
+	sidecarUpdater *sidecarUpdater
 
 	// chat wiring is built lazily on first chat request (project state
 	// directory, change store, and the guarded target stores).
@@ -98,6 +99,12 @@ func WithCLIHelp(help func(...string) (string, error)) APIHandlerOption {
 	return func(h *APIHandler) {
 		h.cliHelp = help
 	}
+}
+
+// setSidecarUpdater connects the web server's background sidecar updater so
+// config saves can wake it and cleanup can stop an active pass.
+func (h *APIHandler) setSidecarUpdater(u *sidecarUpdater) {
+	h.sidecarUpdater = u
 }
 
 // NewAPIHandler creates a new API handler for the given repository. Without
@@ -882,6 +889,7 @@ func configToBody(cfg *config.Config) api.ConfigBody {
 		AIWebSearchProvider:     cfg.AIWebSearchProvider,
 		Attachments:             api.ConfigAttachmentsBody{MaxFileBytes: cfg.Attachments.MaxFileBytes},
 		WatcherEnabled:          cfg.WatcherEnabled,
+		SidecarAutoUpdate:       cfg.SidecarAutoUpdateOn(),
 		WatcherDebounceMS:       cfg.WatcherDebounceMS,
 		AIAutoKeepOldestChanges: cfg.AutoKeepOldestChanges(),
 		PendingChangeLimit:      changes.PendingLimit,
@@ -1024,6 +1032,9 @@ func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigIn
 	if input.Body.WatcherEnabled != nil {
 		cfg.WatcherEnabled = input.Body.WatcherEnabled
 	}
+	if input.Body.SidecarAutoUpdate != nil {
+		cfg.SidecarAutoUpdate = input.Body.SidecarAutoUpdate
+	}
 	if input.Body.AIAutoKeepOldestChanges != nil {
 		cfg.AIAutoKeepOldestChanges = input.Body.AIAutoKeepOldestChanges
 	}
@@ -1057,6 +1068,12 @@ func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigIn
 	}
 	if err := config.Save(cfg, h.projectRoot); err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	if h.sidecarUpdater != nil {
+		if previous.SidecarAutoUpdateOn() && !cfg.SidecarAutoUpdateOn() {
+			h.sidecarUpdater.CancelRunning(ctx)
+		}
+		h.sidecarUpdater.Trigger()
 	}
 	savedETag, err := configETag(h.projectRoot)
 	if err != nil {
@@ -1177,6 +1194,9 @@ func (h *APIHandler) SetAIKey(ctx context.Context, input *api.SetAIKeyInput) (*a
 	}
 	if err := h.secrets.Set(target.Account, input.Body.APIKey); err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	if h.sidecarUpdater != nil {
+		h.sidecarUpdater.Trigger()
 	}
 	return &api.SetAIKeyOutput{Body: target.status(true)}, nil
 }

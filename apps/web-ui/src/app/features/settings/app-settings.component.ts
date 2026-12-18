@@ -282,10 +282,19 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     this.keyStatusRes.hasValue() &&
     this.keyStatusRes.value()?.configured === true,
   );
+  readonly sidecarAutoUpdateActive = computed(() => this.config()?.sidecarAutoUpdate ?? true);
   readonly sidecarRecalculationDisabled = computed(() =>
-    this.maintenance.running() || this.maintenance.recalculating() || !this.canRecalculateSidecars(),
+    this.maintenance.running() || this.maintenance.recalculating() || !this.sidecarUpdateAllowed(),
   );
+  readonly sidecarUpdateTooltip = computed(() => {
+    if (this.sidecarAutoUpdateActive()) {
+      return 'settings.localData.sidecarAutoUpdateActive';
+    }
+    return this.canRecalculateSidecars() ? '' : 'settings.localData.recalculateUnavailable';
+  });
+  readonly sidecarUpdateAllowed = computed(() => !this.sidecarAutoUpdateActive() && this.canRecalculateSidecars());
   readonly watcherEnabled = signal(true);
+  readonly sidecarAutoUpdate = signal(true);
   readonly autoKeepOldest = signal(true);
   readonly aiEmbeddingModel = signal('');
   readonly aiChatModel = signal('');
@@ -438,6 +447,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
       this.aiOpencodePlan.set(loaded.config.aiOpencodePlan ?? 'go');
       this.aiEnabled.set(loaded.config.aiEnabled);
       this.watcherEnabled.set(loaded.config.watcherEnabled ?? true);
+      this.sidecarAutoUpdate.set(loaded.config.sidecarAutoUpdate ?? true);
       this.autoKeepOldest.set(loaded.config.aiAutoKeepOldestChanges ?? true);
       this.aiEmbeddingModel.set(loaded.config.aiEmbeddingModel);
       this.aiChatModel.set(loaded.config.aiChatModel);
@@ -505,7 +515,6 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
 
   /** One button per scope; the dialog lists the counts before deleting. */
   async cleanupScope(scope: MaintenanceScope): Promise<void> {
-    const count = this.maintenance.scopeCount(scope);
     const dialogRef = this.dialog.open(ConfirmDialogComponent, {
       width: '460px',
       data: {
@@ -516,9 +525,28 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
       },
     });
     const confirmed = (await firstValueFrom(dialogRef.afterClosed())) as boolean | undefined;
-    if (confirmed && count > 0) {
+    if (confirmed) {
       await this.maintenance.cleanup([scope]);
     }
+  }
+
+  /** Creates only missing or outdated sidecars with the saved AI settings. */
+  async updateMissingSidecars(): Promise<void> {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '460px',
+      data: {
+        titleKey: 'settings.localData.updateMissingTitle',
+        messageKey: 'settings.localData.updateMissingConfirm',
+        confirmKey: 'settings.localData.updateMissingButton',
+        confirmColor: 'primary',
+      },
+    });
+    const confirmed = (await firstValueFrom(dialogRef.afterClosed())) as boolean | undefined;
+    if (!confirmed) {
+      return;
+    }
+    const result = await this.maintenance.updateMissing();
+    this.showSidecarResult(result);
   }
 
   /** Rebuilds every sidecar with the saved AI settings; the action costs tokens. */
@@ -537,16 +565,21 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
       return;
     }
     const result = await this.maintenance.recalculate();
-    if (result) {
-      this.snackBar.open(
-        this.transloco.translate('settings.localData.recalculateDone', {
-          embeddings: result.embeddings,
-          summaries: result.summaries,
-        }),
-        undefined,
-        { duration: 4000, panelClass: 'df-snackbar' },
-      );
+    this.showSidecarResult(result);
+  }
+
+  private showSidecarResult(result: { embeddings: number; summaries: number } | undefined): void {
+    if (!result) {
+      return;
     }
+    this.snackBar.open(
+      this.transloco.translate('settings.localData.recalculateDone', {
+        embeddings: result.embeddings,
+        summaries: result.summaries,
+      }),
+      undefined,
+      { duration: 4000, panelClass: 'df-snackbar' },
+    );
   }
 
   async cleanupAll(): Promise<void> {
@@ -727,6 +760,10 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
 
   setWatcherEnabled(event: MatSlideToggleChange): void {
     this.watcherEnabled.set(event.checked);
+  }
+
+  setSidecarAutoUpdate(event: MatSlideToggleChange): void {
+    this.sidecarAutoUpdate.set(event.checked);
   }
 
   setAutoKeepOldest(event: MatSlideToggleChange): void {
@@ -1017,6 +1054,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
           aiKeyScope: this.aiKeyScope(),
           aiEnabled: this.aiEnabled(),
           watcherEnabled: this.watcherEnabled(),
+          sidecarAutoUpdate: this.sidecarAutoUpdate(),
           aiAutoKeepOldestChanges: this.autoKeepOldest(),
           aiEmbeddingModel: this.aiEmbeddingModel(),
           aiChatModel: this.aiChatModel(),
@@ -1208,6 +1246,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     this.aiOpencodePlan.set(updated.config.aiOpencodePlan ?? 'go');
     this.aiEnabled.set(updated.config.aiEnabled);
     this.watcherEnabled.set(updated.config.watcherEnabled ?? true);
+    this.sidecarAutoUpdate.set(updated.config.sidecarAutoUpdate ?? true);
     this.autoKeepOldest.set(updated.config.aiAutoKeepOldestChanges ?? true);
     this.aiEmbeddingModel.set(updated.config.aiEmbeddingModel);
     this.aiChatModel.set(updated.config.aiChatModel);
@@ -1241,6 +1280,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
       aiKeyScope: this.aiKeyScope(),
       aiEnabled: this.aiEnabled(),
       watcherEnabled: this.watcherEnabled(),
+      sidecarAutoUpdate: this.sidecarAutoUpdate(),
       aiAutoKeepOldestChanges: this.autoKeepOldest(),
       aiEmbeddingModel: this.aiEmbeddingModel(),
       aiChatModel: this.aiChatModel(),

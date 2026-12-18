@@ -56,8 +56,10 @@ type CleanupOutput struct {
 	Body CleanupResultBody
 }
 
-// RecalculateSidecarsInput is the request to start a full sidecar rebuild.
-type RecalculateSidecarsInput struct{}
+// RecalculateSidecarsInput is the request to start a sidecar update job.
+type RecalculateSidecarsInput struct {
+	Mode string `query:"mode" required:"false" doc:"Sidecar update mode: all (default) rebuilds every sidecar; missing creates only missing or outdated sidecars"`
+}
 
 // RecalculateSidecarsBody is the accepted-job response of a sidecar rebuild.
 type RecalculateSidecarsBody struct {

@@ -46,6 +46,7 @@ export interface ProjectConfigUpdate {
   aiKeyScope?: 'global' | 'project';
   aiEnabled: boolean;
   watcherEnabled?: boolean | null;
+  sidecarAutoUpdate?: boolean;
   aiAutoKeepOldestChanges?: boolean;
   /** `changed` validates only changed model roles; empty/all validates every role. */
   modelValidation?: 'all' | 'changed';

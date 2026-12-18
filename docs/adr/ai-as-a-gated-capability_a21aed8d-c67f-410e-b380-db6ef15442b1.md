@@ -32,7 +32,8 @@ AI is **optional at runtime and gated at release**.
 - With AI disabled (the default), DecisionForge is fully usable: list, read, edit, link, validate, lint, attachments, and keyword search all work. AI surfaces make no provider calls.
 - When AI is explicitly enabled in project settings and a provider/key is configured and reachable, the gated AI surfaces are available.
 - When the provider fails, the UI degrades to the non-AI baseline with a visible, actionable message. It never blocks reading or editing.
-- AI usage is explicit: a request is sent only when the user invokes an AI action. Semantic search embeds only in response to a non-empty user query; `list_adrs` generates missing summaries/labels lazily inside a chat run; there is no background ingestion.
+- AI usage is explicit: a request is sent only when the user invokes an AI action or enables automatic sidecar maintenance. Semantic search embeds only in response to a non-empty user query; `list_adrs` generates missing summaries/labels lazily inside a chat run.
+- While `dfcli web` runs, a project setting (`sidecar_auto_update`, default on) fills missing or outdated summary and embedding sidecars in the background on startup and after ADR changes. It only writes disposable sidecars, never ADR content, and can be turned off in Settings. There is no background chat, agent run, or other ingestion.
 - The UI states that ADR content is sent to the configured provider and shows which endpoint is configured.
 
 ### Release gates
@@ -82,7 +83,7 @@ A failed gate is a **scope decision**, not a project failure. It must be recorde
 ### Neutral
 
 - "Optional" means configured or not configured, not a feature flag in the codebase. `ai_enabled` is the project-level explicit opt-in.
-- The RAG embedding pipeline is query-triggered and optional; it does not run in the background.
+- The RAG embedding pipeline is optional. Queries embed on demand; optional background sidecar maintenance (`sidecar_auto_update`) may refresh derived sidecars while the web server runs unless disabled.
 
 ## Relations
 

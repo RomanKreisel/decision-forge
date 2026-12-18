@@ -66,6 +66,7 @@ type ConfigBody struct {
 	AIWebSearchProvider     string                            `json:"aiWebSearchProvider" enum:"wikipedia,tavily" doc:"Web-search provider used by the chat web_search tool"`
 	Attachments             ConfigAttachmentsBody             `json:"attachments" doc:"Attachment policy"`
 	WatcherEnabled          *bool                             `json:"watcherEnabled" required:"false" doc:"Whether the corpus watcher and corpus.changed events are enabled (default true)"`
+	SidecarAutoUpdate       bool                              `json:"sidecarAutoUpdate" doc:"Whether the web server automatically updates missing or outdated sidecars in the background (default true)"`
 	WatcherDebounceMS       int                               `json:"watcherDebounceMs" required:"false" doc:"Quiet window in milliseconds before a corpus.changed event (default 250)"`
 	AIAutoKeepOldestChanges bool                              `json:"aiAutoKeepOldestChanges" required:"false" doc:"Keep the oldest pending change when the undo cap is reached (default true)"`
 	PendingChangeLimit      int                               `json:"pendingChangeLimit" required:"false" doc:"Pending change-set count at which the auto-keep policy starts"`
@@ -112,6 +113,7 @@ type UpdateConfigBody struct {
 	AIWebSearchProvider     string                `json:"aiWebSearchProvider" doc:"Web-search provider used by the chat web_search tool"`
 	Attachments             ConfigAttachmentsBody `json:"attachments" required:"false" doc:"Attachment policy; omitted values fall back to defaults"`
 	WatcherEnabled          *bool                 `json:"watcherEnabled" required:"false" doc:"Whether the corpus watcher and corpus.changed events are enabled"`
+	SidecarAutoUpdate       *bool                 `json:"sidecarAutoUpdate" required:"false" doc:"Whether the web server automatically updates missing or outdated sidecars in the background (default true)"`
 	AIAutoKeepOldestChanges *bool                 `json:"aiAutoKeepOldestChanges" required:"false" doc:"Keep the oldest pending change when the undo cap is reached (default true)"`
 	// ModelValidation selects the availability check: empty/all validates every
 	// selected model against the provider catalog; changed validates only roles
