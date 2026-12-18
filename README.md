@@ -46,17 +46,56 @@ Extract the archive, put `dfcli` on your `PATH` (`chmod +x dfcli`), and verify t
 
 The release binaries are currently unsigned: Windows SmartScreen may warn when the installer is downloaded directly from a browser, and macOS may require allowing the downloaded binary in System Settings.
 
-## Build from source
+## Quickstart
 
-Requirements: Go (see [`go.mod`](go.mod)), Node.js, and npm.
+Run `dfcli init` in your project directory to create `.decision-forge/config.yml`,
+the default ADR template, and the ADR directory:
 
 ```bash
-npm run init          # install dependencies and build everything
-./dfcli init          # create the project config, template, and ADR directory
-./dfcli web           # open the local web UI
+dfcli init
 ```
 
-The CLI covers the common local workflows:
+### Try it with a demo corpus
+
+To explore DecisionForge without writing ADRs first, seed a bundled demo pack:
+
+```bash
+dfcli init --demo=list        # list the bundled packs and exit
+dfcli init --demo=livescores  # seed a realistic 50-ADR demo corpus
+```
+
+Demo packs are static, embedded Markdown corpora for fictional products. They
+exist to show links, supersessions, filters, lint, search, and export on a real
+corpus instead of an empty directory. `--demo=list` writes nothing and works in
+an initialized project; seeding refuses an initialized project and an ADR
+directory that already contains records.
+
+Every seeded ADR carries a `DEMO CONTENT` marker, the role members are
+science-fiction characters with addresses under the reserved `.example` TLD,
+and the seeded ADR directory gets a `README.md` warning. Treat a seeded corpus
+as a showcase, never as your project's decision log.
+
+| Pack | Product | Stack | ADRs |
+| --- | --- | --- | --- |
+| `recipe-box` | Recipe and meal-planning web app | PHP / Laravel | 8 |
+| `expenses` | Employee expense and travel reimbursement, Android only | Java 21 / Spring Boot, Kotlin Android | 18 |
+| `livescores` | Live sports scores and push alerts | Go | 50 |
+| `marketplace` | E-commerce marketplace | .NET 10, Python for ranking | 160 |
+
+### Open the web UI
+
+```bash
+dfcli web
+```
+
+`dfcli web` picks a free port, opens the UI in your browser, and serves until you
+stop it — press `Q` in the terminal, use Ctrl+C, or close it from the launcher.
+Closing browser tabs does not end the server. On Windows, the `DecisionForge` tray
+launcher opens projects without a console window.
+
+## CLI commands
+
+The rest of the CLI covers the common local workflows:
 
 ```bash
 dfcli adr create              # create an ADR from a template in $EDITOR
@@ -65,13 +104,29 @@ dfcli adr view <id>           # render one ADR
 dfcli adr search "query"      # keyword search; add --semantic for AI search
 dfcli ai ask "question"       # semantic answer in the terminal
 dfcli adr lint                # validate links, metadata, and schema
+dfcli adr label apply --all   # assign labels from the project taxonomy
+dfcli ai status               # inspect AI configuration and sidecar coverage
 dfcli ai refresh              # refresh disposable summary/embedding caches
+dfcli cleanup                 # inspect and remove derived local state
 dfcli export site --out public/adr  # publish a static ADR site
 ```
 
-Run `./dfcli --help` or see the project page for the full feature overview.
+Run `dfcli --help` or see the project page for the full feature overview.
 
-## Technology
+## Development
+
+Requirements: Go (see [`go.mod`](go.mod)), Node.js, and npm.
+
+Build from source with:
+
+```bash
+npm run init          # install dependencies and build everything (produces ./dfcli)
+```
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, checks, and release steps, and
+[`AGENTS.md`](AGENTS.md) for repository conventions.
+
+### Technology
 
 - **CLI and local service:** Go, with a JSON API and ETag-based optimistic locking.
 - **Web UI:** Angular with signals and Angular Material, embedded in `dfcli`.
@@ -79,7 +134,7 @@ Run `./dfcli --help` or see the project page for the full feature overview.
 - **AI:** Provider-agnostic agent loop with reviewable edits and an undo journal.
 - **Search:** Keyword search plus optional whole-document semantic retrieval.
 
-## Project layout
+### Project layout
 
 ```text
 decision-forge/
@@ -94,7 +149,7 @@ decision-forge/
 └── tools.go          # Pinned Go tool dependencies
 ```
 
-## Development
+### npm scripts
 
 ```bash
 npm run init        # install dependencies and build everything
@@ -104,9 +159,6 @@ npm run lint        # web UI/E2E lint plus Go lint and ADR lint
 npm run test        # web UI, Go, and E2E tests
 npm run check       # full gate: codegen, lint, ADR lint, and all tests
 ```
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, checks, and release steps, and
-[`AGENTS.md`](AGENTS.md) for repository conventions.
 
 ## Links
 
