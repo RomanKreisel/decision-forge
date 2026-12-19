@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -106,13 +107,24 @@ func (h *APIHandler) chatProviderFactory(ctx context.Context) (provider.Provider
 	return rt.Provider, rt.Pricer, rt.Config, nil
 }
 
+// fakeProviders keeps one scripted provider per script directory for the
+// process lifetime. Script state such as an embedding failure budget then
+// persists across requests while the server runs, matching a real provider
+// process rather than resetting on every request.
+var fakeProviders sync.Map
+
 // fakeProvider resolves the scripted provider used by tests and demo mode.
 func fakeProvider() *fake.Provider {
 	dir := os.Getenv(fakeScriptsEnv)
 	if strings.TrimSpace(dir) == "" {
 		dir = defaultFakeScriptsDir
 	}
-	return fake.MustNew(dir)
+	if cached, ok := fakeProviders.Load(dir); ok {
+		return cached.(*fake.Provider)
+	}
+	created := fake.MustNew(dir)
+	actual, _ := fakeProviders.LoadOrStore(dir, created)
+	return actual.(*fake.Provider)
 }
 
 // chatRegistryFactory resolves the tool registry for one run. Tools whose

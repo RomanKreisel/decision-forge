@@ -3,13 +3,46 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/aisearch"
 	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/parallel"
 	"github.com/romankreisel/decision-forge/pkg/rag"
 )
+
+const (
+	fallbackSummaryWorkers = 4
+	fallbackExcerptRunes   = 600
+
+	fallbackKindEmbeddings = "embeddings"
+	fallbackKindOrdering   = "ordering"
+)
+
+// Stable failure kinds for semantic search, mapped to RFC 9457 problem types
+// by the HTTP handler.
+const (
+	semanticErrorKindAIUnavailable  = "ai_unavailable"
+	semanticErrorKindUnavailable    = "semantic_unavailable"
+	semanticErrorKindFallbackFailed = "llm_fallback_failed"
+)
+
+// semanticSearchError is a semantic-search failure with a stable kind while
+// keeping the human-readable detail used by the CLI and SPA.
+type semanticSearchError struct {
+	Kind   string
+	Detail string
+}
+
+func (e *semanticSearchError) Error() string { return e.Detail }
+
+func newSemanticSearchError(kind, detail string) error {
+	return &semanticSearchError{Kind: kind, Detail: detail}
+}
 
 // semanticSearchOptions controls one shared semantic search. The SPA and
 // adr search --semantic leave ForceAnswer false so only question-shaped
@@ -28,38 +61,51 @@ type semanticSearchResult struct {
 	EligibleCount  int
 	StatusCounts   map[string]int
 	Fallback       bool
+	FallbackKind   string
 	FallbackReason string
 }
 
 // runSemanticSearch is the one semantic-search pipeline behind the SPA search
-// answer, adr search --semantic, and ai ask. It uses the same rag retrieval,
-// canonical references, aisearch prompts, and model selection in every case.
+// answer, adr search --semantic, and ai ask. Every request first attempts the
+// embedding path; when embeddings are unavailable or fail it falls back to a
+// summary-based LLM search for the same filtered corpus. No fallback state is
+// cached, so the next search tries embeddings again.
 func runSemanticSearch(ctx context.Context, projectRoot string, cfg *config.Config, rt *aiRuntime, query string, statuses []string, opts semanticSearchOptions) (*semanticSearchResult, error) {
 	if strings.TrimSpace(query) == "" {
 		return nil, errors.New("query is required")
 	}
 	if cfg == nil || rt == nil {
-		return nil, errors.New("semantic search is unavailable")
+		return nil, newSemanticSearchError(semanticErrorKindUnavailable, "semantic search is unavailable")
 	}
 	embeddingModel := cfg.EffectiveAIEmbeddingModel()
 	searchModel := cfg.EffectiveAISearchModel()
+	if strings.TrimSpace(searchModel) == "" {
+		return nil, newSemanticSearchError(semanticErrorKindUnavailable, "semantic search is unavailable: choose a search model in Settings")
+	}
+	if rt.Provider == nil {
+		return nil, newSemanticSearchError(semanticErrorKindAIUnavailable, "semantic search is unavailable: no search provider is configured")
+	}
+	normalizedStatuses := normalizeSearchStatuses(statuses)
+	var embeddingErr error
 	switch {
 	case rt.Embedder == nil:
-		return nil, errors.New("semantic search is unavailable: the selected provider has no embedding support")
+		embeddingErr = errors.New("the selected provider has no embedding support")
 	case strings.TrimSpace(embeddingModel) == "":
-		return nil, errors.New("semantic search is unavailable: choose an embedding model in Settings")
-	case strings.TrimSpace(searchModel) == "":
-		return nil, errors.New("semantic search is unavailable: choose a search model in Settings")
-	case rt.Provider == nil:
-		return nil, errors.New("semantic search is unavailable: no search provider is configured")
+		embeddingErr = errors.New("choose an embedding model in Settings")
+	default:
+		service := rag.NewService(cfg.AdrDirAbs(projectRoot), embeddingModel, rt.Embedder)
+		candidates, err := service.Search(ctx, query, normalizedStatuses)
+		if err == nil {
+			return organizeSemanticCandidates(ctx, projectRoot, cfg, rt, query, candidates, searchModel, opts)
+		}
+		embeddingErr = err
 	}
+	return runSummaryFallback(ctx, projectRoot, cfg, rt, query, normalizedStatuses, searchModel, opts, embeddingErr)
+}
 
-	service := rag.NewService(cfg.AdrDirAbs(projectRoot), embeddingModel, rt.Embedder)
-	candidates, err := service.Search(ctx, query, normalizeSearchStatuses(statuses))
-	if err != nil {
-		return nil, err
-	}
-
+// organizeSemanticCandidates is the embedding-backed path: cosine candidates
+// are reordered by the search model and optionally answered.
+func organizeSemanticCandidates(ctx context.Context, projectRoot string, cfg *config.Config, rt *aiRuntime, query string, candidates *rag.SearchResult, searchModel string, opts semanticSearchOptions) (*semanticSearchResult, error) {
 	refs := make(map[string]string, len(candidates.Hits))
 	labels := make(map[string][]string, len(candidates.Hits))
 	repo := adr.NewFSAdrRepository(cfg.AdrDirAbs(projectRoot))
@@ -71,7 +117,10 @@ func runSemanticSearch(ctx context.Context, projectRoot string, cfg *config.Conf
 	}
 	result := aisearch.New(rt.Provider, searchModel, cfg.AISearchPrompt, cfg.AISearchAnswerPrompt).
 		OrganizeWithOptions(ctx, query, candidates, refs, aisearch.Options{ForceAnswer: opts.ForceAnswer})
-
+	fallbackKind := ""
+	if result.Fallback {
+		fallbackKind = fallbackKindOrdering
+	}
 	return &semanticSearchResult{
 		Answer:         result.Answer,
 		Hits:           result.Hits,
@@ -79,6 +128,138 @@ func runSemanticSearch(ctx context.Context, projectRoot string, cfg *config.Conf
 		EligibleCount:  result.EligibleCount,
 		StatusCounts:   result.StatusCounts,
 		Fallback:       result.Fallback,
+		FallbackKind:   fallbackKind,
 		FallbackReason: sanitizeTestDetail(result.FallbackReason, rt.Key),
 	}, nil
+}
+
+// runSummaryFallback ranks eligible ADRs by asking the search model to choose
+// from their summaries. Missing summaries for eligible ADRs are generated
+// concurrently first; ADRs outside the status filter are never included.
+func runSummaryFallback(ctx context.Context, projectRoot string, cfg *config.Config, rt *aiRuntime, query string, statuses []string, searchModel string, opts semanticSearchOptions, embeddingErr error) (*semanticSearchResult, error) {
+	adrDir := cfg.AdrDirAbs(projectRoot)
+	repo := adr.NewFSAdrRepository(adrDir)
+	entries, err := repo.AllWithPaths()
+	if err != nil {
+		return nil, newSemanticSearchError(semanticErrorKindFallbackFailed, "semantic search is unavailable: read ADRs for the summary fallback: "+sanitizeTestDetail(err.Error(), rt.Key))
+	}
+	statusFilter := make(map[string]bool, len(statuses))
+	for _, status := range statuses {
+		statusFilter[status] = true
+	}
+	allStatuses := len(statusFilter) == 0
+	statusCounts := make(map[string]int)
+	eligible := make([]*adr.FSAdr, 0, len(entries))
+	for _, entry := range entries {
+		statusCounts[entry.Frontmatter.Status]++
+		if allStatuses || statusFilter[entry.Frontmatter.Status] {
+			eligible = append(eligible, entry)
+		}
+	}
+	result := &semanticSearchResult{
+		Hits: []aisearch.Hit{}, Labels: map[string][]string{},
+		EligibleCount: len(eligible), StatusCounts: statusCounts,
+		FallbackKind:   fallbackKindEmbeddings,
+		FallbackReason: sanitizeTestDetail(embeddingErr.Error(), rt.Key),
+	}
+	if len(eligible) == 0 {
+		return result, nil
+	}
+
+	summaryModel := strings.TrimSpace(cfg.EffectiveAISummaryModel())
+	if summaryModel == "" {
+		summaryModel = searchModel
+	}
+	ids := make([]string, 0, len(eligible))
+	for _, entry := range eligible {
+		ids = append(ids, entry.Frontmatter.ID)
+	}
+	summaryService := adrsummary.NewService(adrDir, summaryModel, rt.Provider)
+	summaryService.SetWorkers(fallbackSummaryWorkers)
+	summaryService.SetLimiter(parallel.New(fallbackSummaryWorkers))
+	summaries, summaryErr := summaryService.EnsureFor(ctx, ids)
+	if ctx.Err() != nil {
+		return nil, newSemanticSearchError(semanticErrorKindFallbackFailed, "semantic search is unavailable: "+ctx.Err().Error())
+	}
+	// A summary that still failed after retries keeps its ADR eligible through
+	// a short body excerpt; the partial failure is reported in the fallback
+	// reason instead of being dropped. Only a failed selection aborts.
+	summaryText := ""
+	if summaryErr != nil {
+		summaryText = sanitizeTestDetail(summaryErr.Error(), rt.Key)
+		result.FallbackReason = strings.TrimSpace(result.FallbackReason + "; summary generation incomplete: " + summaryText)
+	}
+
+	catalog := make([]aisearch.CatalogEntry, 0, len(eligible))
+	labelsByID := make(map[string][]string, len(eligible))
+	for _, entry := range eligible {
+		id := entry.Frontmatter.ID
+		summary := ""
+		if cached, ok := summaries[id]; ok {
+			summary = strings.TrimSpace(cached.Summary)
+		}
+		if summary == "" {
+			summary = truncateText(entry.Body, fallbackExcerptRunes)
+		}
+		labelsByID[id] = entry.Frontmatter.Labels
+		catalog = append(catalog, aisearch.CatalogEntry{
+			ID: id, Reference: adrReferenceForEntry(entry), Title: entry.Title,
+			Status: entry.Frontmatter.Status, Date: entry.Frontmatter.Date,
+			Labels: entry.Frontmatter.Labels, Summary: summary, Body: entry.Body,
+		})
+	}
+
+	service := aisearch.New(rt.Provider, searchModel, cfg.AISearchPrompt, cfg.AISearchAnswerPrompt)
+	fallback, err := service.FallbackWithOptions(ctx, query, catalog, aisearch.Options{ForceAnswer: opts.ForceAnswer})
+	if err != nil {
+		embeddingText := sanitizeTestDetail(embeddingErr.Error(), rt.Key)
+		fallbackText := sanitizeTestDetail(err.Error(), rt.Key)
+		detail := fmt.Sprintf("semantic search is unavailable: embeddings failed (%s); summary fallback failed: %s", embeddingText, fallbackText)
+		if summaryText != "" {
+			detail += "; summary generation failed: " + summaryText
+		}
+		return nil, newSemanticSearchError(semanticErrorKindFallbackFailed, detail)
+	}
+	for _, hit := range fallback.Hits {
+		if labels := labelsByID[hit.ID]; len(labels) > 0 {
+			result.Labels[hit.ID] = labels
+		}
+	}
+	result.Answer = fallback.Answer
+	result.Hits = fallback.Hits
+	return result, nil
+}
+
+func adrReferenceForEntry(entry *adr.FSAdr) string {
+	if parsed, ok := adr.ParseAdrFilename(filepath.Base(entry.Path)); ok {
+		return parsed.String()
+	}
+	if parsed, ok := adr.ParseAdrFilename(adr.CanonicalFilename(&entry.ADR)); ok {
+		return parsed.String()
+	}
+	return "adr://" + entry.Frontmatter.ID
+}
+
+func truncateText(text string, limit int) string {
+	trimmed := strings.TrimSpace(text)
+	runes := []rune(trimmed)
+	if len(runes) <= limit {
+		return trimmed
+	}
+	return string(runes[:limit]) + "…"
+}
+
+// printSemanticFallbackNotice reports a semantic-search fallback on stderr.
+// The embedding-backed ordering fallback keeps its existing wording; the
+// summary fallback names the embedding outage explicitly.
+func printSemanticFallbackNotice(env Env, result *semanticSearchResult) {
+	if result == nil {
+		return
+	}
+	switch {
+	case result.FallbackKind == fallbackKindEmbeddings:
+		fmt.Fprintf(env.Stderr, "semantic embeddings unavailable; used AI summary fallback: %s\n", result.FallbackReason)
+	case result.Fallback:
+		fmt.Fprintf(env.Stderr, "semantic rerank unavailable: %s\n", result.FallbackReason)
+	}
 }

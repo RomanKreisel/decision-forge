@@ -75,10 +75,20 @@ The ~7.3 s average latency is dominated by reranking, which sends the ten candid
 - The title/status/date substring search remains available and unchanged when AI is off or semantic search is unavailable.
 - The evaluation set is 20 realistic questions with expected ADR targets, compared on top-3 hit rate, latency, and measured OpenRouter cost.
 
+### Summary-based LLM fallback
+
+- Every semantic search attempts the embedding path first. When embeddings are unavailable (no embedder, no embedding model, provider lacks embedding support) or fail (provider/index error), the same request falls back to ranking eligible ADRs from AI summaries. No fallback state is cached, so the next search tries embeddings again.
+- Only ADRs matching the active status filter take part. Missing or stale summaries for those eligible ADRs are generated concurrently (bounded workers) before selection. An ADR whose summary still fails keeps a short body excerpt in the summary catalog.
+- The search model selects and rates candidate IDs from the summary catalog with the same strict validation as reranking; the catalog is batched when large and bodies are only sent to the grounded answer stage for the selected hits.
+- A successful summary fallback returns normal hits and an optional answer with `fallbackKind: "embeddings"` and a sanitized `fallbackReason`. The SPA keeps the semantic results visible and shows a distinct notice (`search.aiEmbeddingFallback`); the CLI prints a fallback notice to stderr and includes the kind in JSON output.
+- If the summary fallback also fails, the request stays unavailable (see Failure behavior) and the SPA returns to keyword results.
+
 ### Failure behavior
 
-- AI disabled, key missing, embedding/index failure, quota/provider error, or oversized ADR: the SPA keeps the keyword results and shows a visible "semantic search unavailable" notice. It never returns partial semantic results or an empty page because embedding failed.
-- If embeddings succeed but search-model ordering or answering fails, or returns invalid output, the cosine order is shown with the `search-ordering-unavailable` notice rather than discarding the semantic results. No answer is shown in that fallback.
+- AI disabled or key missing: the endpoint returns 503 and the SPA keeps the keyword results with the "semantic search unavailable" notice.
+- When embeddings are unavailable or fail, the summary fallback runs first; only when that fallback also fails does the SPA return to keyword results with the notice. It never shows partial semantic results or an empty page because embedding failed.
+- If embeddings succeed but search-model ordering or answering fails, or returns invalid output, the cosine order is shown with the `search.aiUnavailable` notice rather than discarding the semantic results. No answer is shown in that fallback.
+- Semantic-search error responses use HTTP 503 with RFC 9457 `application/problem+json` bodies. Stable `type` URIs distinguish `urn:decision-forge:problem:search/ai-unavailable`, `urn:decision-forge:problem:search/semantic-unavailable`, and `urn:decision-forge:problem:search/llm-fallback-failed`; `detail` carries the sanitized cause, and `Retry-After` is reserved for transient/rate-limited failures.
 
 ## Alternatives Considered
 

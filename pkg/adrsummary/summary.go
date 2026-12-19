@@ -191,6 +191,22 @@ func (s *Service) RecalculateWithProgress(ctx context.Context, progress Progress
 	return written, err
 }
 
+// EnsureFor returns summaries for the given ADR IDs only. Cached sidecars are
+// reused; missing or stale ones are generated concurrently with the service's
+// workers and limiter. ADRs outside ids are neither sent to the provider nor
+// written; partial results are returned together with the error when some
+// accepted ADRs could not be summarized.
+func (s *Service) EnsureFor(ctx context.Context, ids []string) (map[string]Summary, error) {
+	only := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" {
+			only[id] = true
+		}
+	}
+	summaries, _, err := s.enrichScope(ctx, false, nil, only)
+	return summaries, err
+}
+
 // RecalculateOne regenerates the summary sidecar for one ADR file, ignoring the
 // cache. A maintenance job uses it to report progress per ADR.
 func (s *Service) RecalculateOne(ctx context.Context, adrPath string) (Summary, error) {
@@ -231,6 +247,11 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) (Summary, 
 }
 
 func (s *Service) enrich(ctx context.Context, force bool, progress ProgressFunc) (map[string]Summary, int, error) {
+	return s.enrichScope(ctx, force, progress, nil)
+}
+
+// enrichScope is enrich limited to only[ID] when only is non-nil.
+func (s *Service) enrichScope(ctx context.Context, force bool, progress ProgressFunc, only map[string]bool) (map[string]Summary, int, error) {
 	if strings.TrimSpace(s.model) == "" {
 		return nil, 0, errors.New("no ADR summary model is configured")
 	}
@@ -240,6 +261,15 @@ func (s *Service) enrich(ctx context.Context, force bool, progress ProgressFunc)
 	documents, err := readDocuments(s.adrDir)
 	if err != nil {
 		return nil, 0, err
+	}
+	if only != nil {
+		scoped := documents[:0]
+		for _, doc := range documents {
+			if only[doc.adr.Frontmatter.ID] {
+				scoped = append(scoped, doc)
+			}
+		}
+		documents = scoped
 	}
 	summaries := make(map[string]Summary, len(documents))
 	missing := make([]*document, 0, len(documents))

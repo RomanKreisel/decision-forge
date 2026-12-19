@@ -732,6 +732,7 @@
     "answerGenerated": "Von KI erzeugt",
     "answerGrounded": "Basierend auf den Ergebnissen unten. Prüfe die verlinkten Entscheidungen, bevor du dich auf diese Antwort verlässt.",
     "aiUnavailable": "Die semantische Suche ist nicht verfügbar. Stichwortergebnisse für dieselbe Anfrage werden angezeigt.",
+    "aiEmbeddingFallback": "Embeddings sind nicht verfügbar. Die Ergebnisse wurden anhand von KI-Zusammenfassungen sortiert; fehlende Zusammenfassungen wurden für diese Suche erzeugt, sofern möglich.",
     "noResults": "Keine Entscheidungen passen zu dieser Suche.",
     "showing": "{{shown}} von {{total}} Ergebnis(sen)",
     "columnTitle": "Titel",

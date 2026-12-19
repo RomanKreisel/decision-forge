@@ -2,12 +2,16 @@
 // candidates from pkg/rag are re-ordered by the configured search model with a
 // qualitative match rating, and a question-shaped query gets a short answer
 // grounded only in those candidates. Invalid model output always falls back to
-// the cosine order with no ratings and no answer.
+// the cosine order with no ratings and no answer. It also implements the
+// summary-catalog fallback used when embeddings are unavailable: the search
+// model selects candidates from ADR summaries, then the answer stage runs on
+// the selected full bodies; an invalid selection is returned as an error.
 package aisearch
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"sort"
@@ -79,6 +83,159 @@ type Options struct {
 	// question-shaped. The CLI's ai ask command uses it so every input is
 	// treated as a question; the SPA keeps the default question-shaped gate.
 	ForceAnswer bool
+}
+
+// CatalogEntry is one eligible ADR offered to the summary-based fallback.
+// Its metadata and Summary are sent to the selection model; Body is used only
+// by the grounded answer stage.
+type CatalogEntry struct {
+	ID        string
+	Reference string
+	Title     string
+	Status    string
+	Date      string
+	Labels    []string
+	Summary   string
+	Body      string
+}
+
+const (
+	fallbackCandidateLimit = 10
+	fallbackCatalogBudget  = 24_000
+	summaryCatalogRule     = "The candidates below are a summary catalog rather than full ADR bodies. Use each candidate's summary to judge relevance, and return strict JSON only in the same shape as before."
+)
+
+// FallbackWithOptions selects candidates from a summary catalog when
+// embeddings are unavailable, then runs the grounded answer stage on the
+// selected full ADR bodies. An unusable model response returns an error
+// instead of an empty successful result.
+func (s *Service) FallbackWithOptions(ctx context.Context, query string, entries []CatalogEntry, opts Options) (Result, error) {
+	result := Result{Hits: []Hit{}, StatusCounts: map[string]int{}}
+	if s == nil || s.completer == nil || strings.TrimSpace(s.rerankPrompt) == "" {
+		return result, errors.New("no search model or rerank prompt is configured")
+	}
+	if len(entries) == 0 {
+		return result, nil
+	}
+	selected := make([]Hit, 0, len(entries))
+	seen := make(map[string]bool, len(entries))
+	for _, batch := range batchCatalog(entries, fallbackCatalogBudget) {
+		hits, err := s.selectCatalogBatch(ctx, query, batch)
+		if err != nil {
+			return Result{}, err
+		}
+		for _, hit := range hits {
+			if seen[hit.ID] {
+				continue
+			}
+			seen[hit.ID] = true
+			selected = append(selected, hit)
+		}
+	}
+	sort.SliceStable(selected, func(i, j int) bool {
+		return ratingOrder(selected[i].Rating) < ratingOrder(selected[j].Rating)
+	})
+	if len(selected) > fallbackCandidateLimit {
+		selected = selected[:fallbackCandidateLimit]
+	}
+	result.Hits = selected
+	if s.answerPrompt != "" && len(selected) > 0 && (opts.ForceAnswer || IsQuestion(query)) {
+		ids := make([]string, 0, len(selected))
+		for _, hit := range selected {
+			ids = append(ids, hit.ID)
+		}
+		if setter, ok := s.completer.(provider.SessionSetter); ok {
+			setter.SetSessionID(sessionid.ADRs(ids))
+		}
+		result.Answer = s.answer(ctx, query, selected)
+	}
+	return result, nil
+}
+
+func batchCatalog(entries []CatalogEntry, budget int) [][]CatalogEntry {
+	batches := make([][]CatalogEntry, 0)
+	current := make([]CatalogEntry, 0)
+	size := 0
+	for _, entry := range entries {
+		entrySize := len(entry.ID) + len(entry.Reference) + len(entry.Title) + len(entry.Status) +
+			len(entry.Date) + len(entry.Summary) + len(strings.Join(entry.Labels, ","))
+		if len(current) > 0 && size+entrySize > budget {
+			batches = append(batches, current)
+			current = make([]CatalogEntry, 0)
+			size = 0
+		}
+		current = append(current, entry)
+		size += entrySize
+	}
+	if len(current) > 0 {
+		batches = append(batches, current)
+	}
+	return batches
+}
+
+func (s *Service) selectCatalogBatch(ctx context.Context, query string, batch []CatalogEntry) ([]Hit, error) {
+	byID := make(map[string]CatalogEntry, len(batch))
+	ids := make([]string, 0, len(batch))
+	candidates := make([]map[string]any, 0, len(batch))
+	for _, entry := range batch {
+		byID[entry.ID] = entry
+		ids = append(ids, entry.ID)
+		candidates = append(candidates, map[string]any{
+			"id": entry.ID, "reference": entry.Reference, "title": entry.Title,
+			"status": entry.Status, "date": entry.Date, "labels": entry.Labels,
+			"summary": entry.Summary,
+		})
+	}
+	payload, err := json.Marshal(map[string]any{"query": query, "candidates": candidates})
+	if err != nil {
+		return nil, errors.New("could not encode the summary catalog request")
+	}
+	if setter, ok := s.completer.(provider.SessionSetter); ok {
+		setter.SetSessionID(sessionid.ADRs(ids))
+	}
+	text, _, err := s.completer.CompleteChat(ctx, s.model, []provider.Message{
+		{Role: provider.RoleSystem, Content: s.rerankPrompt + "\n\n" + summaryCatalogRule},
+		{Role: provider.RoleUser, Content: string(payload)},
+	}, true)
+	if err != nil {
+		return nil, fmt.Errorf("summary selection model failed: %w", err)
+	}
+	var response rerankResponse
+	if err := json.Unmarshal([]byte(extractJSON(text)), &response); err != nil {
+		return nil, errors.New("summary selection model returned unusable JSON")
+	}
+	if len(response.Hits) == 0 {
+		return nil, errors.New("summary selection model returned no hits")
+	}
+	seen := make(map[string]bool, len(response.Hits))
+	hits := make([]Hit, 0, len(response.Hits))
+	for _, entry := range response.Hits {
+		candidate, ok := byID[entry.ID]
+		if !ok || seen[entry.ID] {
+			return nil, errors.New("summary selection model returned an invalid response")
+		}
+		rating, ok := normalizeRating(entry.Rating)
+		if !ok {
+			return nil, errors.New("summary selection model returned an invalid response")
+		}
+		seen[entry.ID] = true
+		hits = append(hits, Hit{
+			ID: candidate.ID, Reference: candidate.Reference, Title: candidate.Title,
+			Status: candidate.Status, Date: candidate.Date, Rating: rating, Body: candidate.Body,
+		})
+	}
+	return hits, nil
+}
+
+func ratingOrder(rating string) int {
+	switch rating {
+	case RatingHigh:
+		return 0
+	case RatingMedium:
+		return 1
+	default:
+		return 2
+	}
 }
 
 // Organize reorders the cosine candidates and optionally answers a

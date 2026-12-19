@@ -307,3 +307,31 @@ func TestCompleteChatGeneratesADRSummaryJSON(t *testing.T) {
 		t.Errorf("summary = %+v, want id, text, and labels", got)
 	}
 }
+
+func TestEmbeddingsHonoursScriptedEmbedErrorAndBudget(t *testing.T) {
+	p := writeScript(t, "embed.json", `{
+		"trigger": "outage",
+		"embedError": { "code": "provider_error", "message": "embeddings down" },
+		"embedFailures": 1,
+		"jsonText": "{\"hits\":[]}",
+		"text": "answer"
+	}`)
+	if _, err := p.Embeddings(context.Background(), "fake-model", []string{"query outage", "doc"}); err == nil || !strings.Contains(err.Error(), "embeddings down") {
+		t.Fatalf("first Embeddings error = %v, want the scripted outage", err)
+	}
+	vectors, err := p.Embeddings(context.Background(), "fake-model", []string{"query outage", "doc"})
+	if err != nil {
+		t.Fatalf("second Embeddings: %v", err)
+	}
+	if len(vectors) != 2 {
+		t.Fatalf("vectors = %d, want 2", len(vectors))
+	}
+	// CompleteChat still matches the script's chat response fields.
+	text, _, err := p.CompleteChat(context.Background(), "fake-model", []provider.Message{{Role: provider.RoleUser, Content: "query outage"}}, true)
+	if err != nil {
+		t.Fatalf("CompleteChat: %v", err)
+	}
+	if text != `{"hits":[]}` {
+		t.Fatalf("json response = %q", text)
+	}
+}

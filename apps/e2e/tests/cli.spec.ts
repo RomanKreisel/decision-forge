@@ -179,6 +179,36 @@ test.describe('dfcli command matrix', () => {
     expect(body.hits?.length).toBeGreaterThan(0);
   });
 
+  test('adr search and ai ask fall back to summaries when embeddings fail', () => {
+    const dir = initProject();
+    const id = '11111111-1111-4111-8111-111111111111';
+    const adrDir = path.join(dir, 'docs', 'adr');
+    writeFileSync(
+      path.join(adrDir, `${id}.md`),
+      `---\nid: "${id}"\nstatus: accepted\ndate: 2026-01-01\ndecision-makers:\n  - name: Example\n    email: example@example.com\n---\n\n# Alpha Decision\n\nThe agent loop is owned by the app.\n`,
+      'utf8',
+    );
+    writeFileSync(
+      path.join(dir, '.decision-forge', 'ai-settings.yml'),
+      'version: 1\nai_enabled: true\nai_provider: fake\nai_chat_model: chat\nai_summary_model: summary\nai_search_model: search\nai_embedding_model: embed\nai_search_prompt: rank\nai_search_answer_prompt: answer\n',
+      'utf8',
+    );
+    const env = { DF_FAKE_SCRIPTS: path.resolve(__dirname, '..', 'fixtures', 'fake-ai-scripts') };
+
+    const fallback = dfcliOk(['ai', 'ask', 'embed-outage-agent storage decision?'], { cwd: dir, env });
+    expect(fallback.stderr).toContain('semantic embeddings unavailable; used AI summary fallback');
+    expect(fallback.stdout).toContain('Alpha Decision');
+
+    const json = dfcliOk(['ai', 'ask', 'embed-outage-agent storage decision?', '--format', 'json'], { cwd: dir, env });
+    const body = JSON.parse(json.stdout) as { fallbackKind?: string; fallbackReason?: string; hits?: unknown[] };
+    expect(body.fallbackKind).toBe('embeddings');
+    expect(body.fallbackReason).toContain('fake embedding model failed on purpose');
+    expect(body.hits?.length).toBe(1);
+
+    const summaries = readdirSync(path.join(adrDir, '.summaries'));
+    expect(summaries).toHaveLength(1);
+  });
+
   test('semantic search and ai ask fail with actionable errors when AI is unconfigured', () => {
     const dir = initProject();
     const search = dfcli(['adr', 'search', '--semantic', 'agent loop'], { cwd: dir });

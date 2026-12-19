@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -9,30 +10,63 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/api"
 )
 
-// SearchADRs runs the two-stage semantic search: cosine candidates from the
-// corpus, then the configured search model re-orders them and optionally
-// answers a question-shaped query. AI must be enabled and a provider key
-// configured; keyword search stays the always-available baseline.
+// RFC 9457 problem type URIs for semantic search failures. Every failure stays
+// a 503 because the request is valid and the semantic-search capability (or a
+// dependency it needs) is currently unavailable; the type tells clients why.
+const (
+	problemSearchAIUnavailable       = "urn:decision-forge:problem:search/ai-unavailable"
+	problemSearchSemanticUnavailable = "urn:decision-forge:problem:search/semantic-unavailable"
+	problemSearchLLMFallbackFailed   = "urn:decision-forge:problem:search/llm-fallback-failed"
+)
+
+// serviceUnavailableProblem returns a 503 RFC 9457 problem response with a
+// stable type URI so clients switch notices on the type instead of the
+// human-readable detail.
+func serviceUnavailableProblem(problemType, detail string) error {
+	err := huma.Error503ServiceUnavailable(detail)
+	model, ok := err.(*huma.ErrorModel)
+	if !ok {
+		return err
+	}
+	model.Type = problemType
+	return model
+}
+
+// SearchADRs runs semantic search: cosine candidates from the corpus are
+// re-ordered by the configured search model and optionally answered. When
+// embeddings are unavailable or fail, the summary-based LLM fallback answers
+// the request instead. AI must be enabled and a provider key configured;
+// keyword search stays the always-available baseline.
 func (h *APIHandler) SearchADRs(ctx context.Context, input *api.SearchADRsInput) (*api.SearchADRsOutput, error) {
 	if strings.TrimSpace(input.Query) == "" {
 		return nil, huma.Error400BadRequest("q is required")
 	}
 	if h.projectRoot == "" {
-		return nil, huma.Error503ServiceUnavailable("semantic search is unavailable")
+		return nil, serviceUnavailableProblem(problemSearchSemanticUnavailable, "semantic search is unavailable")
 	}
 	rt, err := h.resolveAI(ctx, aiRuntimeOptions{RequireEnabled: true, RequireKey: true})
 	if err != nil {
-		return nil, huma.Error503ServiceUnavailable("semantic search is unavailable: " + err.Error())
+		return nil, serviceUnavailableProblem(problemSearchAIUnavailable, "semantic search is unavailable: "+err.Error())
 	}
 	result, err := runSemanticSearch(ctx, h.projectRoot, rt.Config, rt, input.Query, input.Status, semanticSearchOptions{})
 	if err != nil {
-		return nil, huma.Error503ServiceUnavailable(err.Error())
+		var semanticErr *semanticSearchError
+		problemType := problemSearchSemanticUnavailable
+		if errors.As(err, &semanticErr) {
+			switch semanticErr.Kind {
+			case semanticErrorKindAIUnavailable:
+				problemType = problemSearchAIUnavailable
+			case semanticErrorKindFallbackFailed:
+				problemType = problemSearchLLMFallbackFailed
+			}
+		}
+		return nil, serviceUnavailableProblem(problemType, err.Error())
 	}
 
 	body := api.SearchADRsBody{
 		Answer: result.Answer, Hits: make([]api.SearchHitBody, 0, len(result.Hits)),
 		EligibleCount: result.EligibleCount, StatusCounts: result.StatusCounts,
-		Fallback: result.Fallback, FallbackReason: result.FallbackReason,
+		Fallback: result.Fallback, FallbackKind: result.FallbackKind, FallbackReason: result.FallbackReason,
 	}
 	for _, hit := range result.Hits {
 		body.Hits = append(body.Hits, api.SearchHitBody{

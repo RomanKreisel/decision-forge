@@ -2337,6 +2337,108 @@ test.describe('HTTP API contract', () => {
       await server.stop();
     }
   });
+
+  test('embedding outage falls back to summary search, regenerates summaries per search, and reports RFC 9457 problems', async () => {
+    const server = await startServer();
+    try {
+      const config = await server.api<ConfigBody>('/api/config');
+      expect(config.status).toBe(200);
+      const seeded = [
+        { id: '44444444-4444-4444-8444-444444444444', title: 'Semantic alpha storage', status: 'accepted' },
+        { id: '55555555-5555-4555-8555-555555555555', title: 'Semantic beta storage', status: 'accepted' },
+        { id: '66666666-6666-4666-8666-666666666666', title: 'Semantic gamma storage', status: 'accepted' },
+        { id: '77777777-7777-4777-8777-777777777777', title: 'Semantic proposed storage', status: 'proposed' },
+      ];
+      for (const entry of seeded) {
+        const created = await server.api('/api/adrs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(adrPayload({
+            id: entry.id,
+            title: entry.title,
+            status: entry.status,
+            body: `## Context\n\n${entry.title}.\n\n## Decision\n\nUse SQLite with WAL mode for embedded storage.\n\n## Consequences\n\nLocal storage.`,
+          })),
+        });
+        expect(created.status).toBe(200);
+      }
+
+      const updated = await server.api<ConfigBody>('/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'If-Match': config.etag },
+        body: JSON.stringify({
+          adrDir: config.body.adrDir,
+          aiProvider: 'fake',
+          templates: config.body.templates ?? [],
+          aiEnabled: true,
+          aiEmbeddingModel: config.body.aiEmbeddingModel,
+          aiChatModel: config.body.aiChatModel,
+          aiSummaryModel: config.body.aiSummaryModel,
+          aiSearchModel: config.body.aiSearchModel ?? config.body.aiChatModel,
+          aiSearchPrompt: 'e2e-embed-rank: order the candidates',
+          aiSearchAnswerPrompt: 'e2e-embed-answer: answer from the candidates',
+          aiChatSystemPrompt: config.body.aiChatSystemPrompt,
+          aiCostCapUsd: config.body.aiCostCapUsd,
+          aiRunTimeoutSeconds: config.body.aiRunTimeoutSeconds,
+          aiWebSearchProvider: config.body.aiWebSearchProvider,
+        }),
+      });
+      expect(updated.status).toBe(200);
+
+      const acceptedQuery = 'e2e-embed-outage Which storage decision should we use?';
+      const fallback = await server.api<{
+        answer?: string;
+        fallback?: boolean;
+        fallbackKind?: string;
+        fallbackReason?: string;
+        eligibleCount: number;
+        statusCounts: Record<string, number>;
+        hits: { id: string; rating?: string; title: string }[];
+      }>(`/api/ai/search?q=${encodeURIComponent(acceptedQuery)}&status=accepted`);
+      expect(fallback.status).toBe(200);
+      expect(fallback.body.fallback ?? false).toBe(false);
+      expect(fallback.body.fallbackKind).toBe('embeddings');
+      expect(fallback.body.fallbackReason).toContain('fake embedding model failed on purpose');
+      expect(fallback.body.eligibleCount).toBe(3);
+      expect(fallback.body.statusCounts).toEqual({ accepted: 3, proposed: 1 });
+      expect(fallback.body.hits.map(hit => hit.id)).toEqual([seeded[2].id, seeded[1].id, seeded[0].id]);
+      expect(fallback.body.hits.map(hit => hit.rating)).toEqual(['high', 'medium', 'low']);
+      expect(fallback.body.answer).toContain('Semantic alpha storage');
+      expect(fallback.body.answer).toContain('](adr://44444444-4444-4444-8444-444444444444/');
+
+      // Missing summaries were generated for the eligible ADRs before
+      // selection; the isolated Go test asserts that ineligible ADRs are
+      // skipped, since the background sidecar updater may summarize the rest
+      // of the corpus concurrently.
+      expect(fallback.body.hits).toHaveLength(3);
+
+      // A new search retries embeddings; this fixture only fails the first call.
+      const retried = await server.api<{
+        fallback?: boolean;
+        fallbackKind?: string;
+        hits: { id: string; rating?: string }[];
+      }>(`/api/ai/search?q=${encodeURIComponent(acceptedQuery)}&status=accepted`);
+      expect(retried.status).toBe(200);
+      expect(retried.body.fallbackKind ?? '').toBe('');
+      expect(retried.body.fallback ?? false).toBe(false);
+      expect(retried.body.hits.length).toBeGreaterThan(0);
+
+      // Both paths failing stays a 503 with an RFC 9457 problem type.
+      const broken = await fetch(`${server.baseUrl}/api/ai/search?q=${encodeURIComponent('e2e-fallback-broken storage')}`, {
+        headers: { Cookie: server.cookie },
+      });
+      expect(broken.status).toBe(503);
+      expect(broken.headers.get('content-type') ?? '').toContain('application/problem+json');
+      const problem = await broken.json() as { type?: string; status?: number; detail?: string; title?: string };
+      expect(problem.type).toBe('urn:decision-forge:problem:search/llm-fallback-failed');
+      expect(problem.status).toBe(503);
+      expect(problem.title).toBeTruthy();
+      expect(problem.detail).toContain('embeddings failed');
+      expect(problem.detail).toContain('summary fallback failed');
+    } finally {
+      await server.stop();
+    }
+  });
 });
 
 async function deleteIfExists(uuid: string): Promise<void> {

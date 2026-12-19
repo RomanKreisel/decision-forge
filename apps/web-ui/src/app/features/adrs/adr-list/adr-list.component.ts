@@ -785,8 +785,16 @@ export class AdrListComponent {
       this.semanticCounts.set(result.statusCounts ?? null);
       this.semanticFallback.set(result.fallback === true);
       this.semanticRan.set(true);
-      this.semanticNotice.set(result.fallback === true ? 'search.aiUnavailable' : null);
-      this.semanticNoticeDetail.set(result.fallback === true ? (result.fallbackReason ?? '') : '');
+      if (result.fallback === true) {
+        this.semanticNotice.set('search.aiUnavailable');
+        this.semanticNoticeDetail.set(result.fallbackReason ?? '');
+      } else if (result.fallbackKind === 'embeddings') {
+        this.semanticNotice.set('search.aiEmbeddingFallback');
+        this.semanticNoticeDetail.set(result.fallbackReason ?? '');
+      } else {
+        this.semanticNotice.set(null);
+        this.semanticNoticeDetail.set('');
+      }
     } catch (err) {
       if (seq !== this.semanticRunSeq) {
         return;

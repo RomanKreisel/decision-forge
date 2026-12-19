@@ -306,6 +306,33 @@ describe('AdrListComponent', () => {
     expect(element.querySelector('[data-testid="search-notice"]')?.textContent).toContain('model not found');
   });
 
+  it('shows summary fallback hits with a dedicated notice while staying in AI mode', async () => {
+    aiEnabled = true;
+    aiKeyConfigured = true;
+    rows.set(items);
+    aiSearch.search.mockResolvedValue({
+      answer: 'Use Alpha.',
+      hits: [{ id: UUID_A, reference: 'adr://a', title: 'Alpha Decision', status: 'accepted', date: '2026-11-01', rating: 'high' }],
+      eligibleCount: 2,
+      statusCounts: { accepted: 1, proposed: 1 },
+      fallback: false,
+      fallbackKind: 'embeddings',
+      fallbackReason: 'embedding provider unavailable',
+    });
+    const { component, element, fixture } = create();
+    const input = element.querySelector('[data-testid="search-input"]') as HTMLInputElement;
+    input.value = 'alpha';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (element.querySelector('[data-testid="list-search-mode-ai"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(component.notice()).toBe('search.aiEmbeddingFallback'));
+    fixture.detectChanges();
+    expect(component.semanticActive()).toBe(true);
+    expect(component.noticeDetail()).toContain('embedding provider unavailable');
+    expect(component.rows().map((row) => row.id)).toEqual([UUID_A]);
+    expect(element.querySelector('[data-testid="search-answer"]')?.textContent).toContain('Use Alpha.');
+  });
+
   it('runs one semantic request when switching to AI with a query', async () => {
     aiEnabled = true;
     aiKeyConfigured = true;

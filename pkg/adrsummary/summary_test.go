@@ -166,6 +166,90 @@ func TestEnrichRunsBatchesConcurrentlyWithOneSession(t *testing.T) {
 	}
 }
 
+func TestEnsureForOnlySummarizesRequestedADRs(t *testing.T) {
+	dir := t.TempDir()
+	firstPath, firstID, _ := writeTestADR(t, dir, 0, "First Decision", "Use SQLite for storage.")
+	secondPath, secondID, _ := writeTestADR(t, dir, 1, "Second Decision", "Use Go for the service.")
+	thirdPath, thirdID, _ := writeTestADR(t, dir, 2, "Third Decision", "Use Postgres for reporting.")
+	completer := &fakeCompleter{}
+	service := NewService(dir, "openai/chat-model", completer)
+
+	summaries, err := service.EnsureFor(context.Background(), []string{firstID, thirdID})
+	if err != nil {
+		t.Fatalf("EnsureFor: %v", err)
+	}
+	if len(summaries) != 2 || summaries[firstID].Summary == "" || summaries[thirdID].Summary == "" {
+		t.Fatalf("summaries = %+v, want only the two requested ADRs", summaries)
+	}
+	if _, ok := summaries[secondID]; ok {
+		t.Fatalf("summaries include the unrequested ADR %s", secondID)
+	}
+	if completer.calls != 1 || len(completer.inputs[0]) != 2 {
+		t.Fatalf("completer calls = %d inputs = %v, want one batch of the two requested ADRs", completer.calls, completer.inputs)
+	}
+	for _, input := range completer.inputs[0] {
+		if input.ID == secondID {
+			t.Fatalf("unrequested ADR %s was sent to the provider", secondID)
+		}
+	}
+	if _, err := os.Stat(sidecarPath(firstPath, "openai/chat-model")); err != nil {
+		t.Errorf("requested sidecar missing: %v", err)
+	}
+	if _, err := os.Stat(sidecarPath(thirdPath, "openai/chat-model")); err != nil {
+		t.Errorf("requested sidecar missing: %v", err)
+	}
+	if _, err := os.Stat(sidecarPath(secondPath, "openai/chat-model")); !os.IsNotExist(err) {
+		t.Errorf("unrequested sidecar exists or stat failed unexpectedly: %v", err)
+	}
+
+	// A later request for the remaining ADR generates only that one.
+	if _, err := service.EnsureFor(context.Background(), []string{secondID}); err != nil {
+		t.Fatalf("second EnsureFor: %v", err)
+	}
+	if completer.calls != 2 || len(completer.inputs[1]) != 1 || completer.inputs[1][0].ID != secondID {
+		t.Fatalf("second batch = %v (calls %d), want only %s", completer.inputs, completer.calls, secondID)
+	}
+}
+
+func TestEnsureForRunsBatchesConcurrently(t *testing.T) {
+	dir := t.TempDir()
+	ids := make([]string, 0, 36)
+	for i := 0; i < 36; i++ {
+		_, id, _ := writeTestADR(t, dir, i, fmt.Sprintf("Scoped %02d", i), "Body.")
+		ids = append(ids, id)
+	}
+	completer := &blockingSummaryCompleter{started: make(chan struct{}, 4), release: make(chan struct{})}
+	service := NewService(dir, "model", completer)
+	service.SetWorkers(4)
+	service.SetLimiter(parallel.New(4))
+
+	done := make(chan error, 1)
+	go func() {
+		summaries, err := service.EnsureFor(context.Background(), ids[:30])
+		if err == nil && len(summaries) != 30 {
+			err = fmt.Errorf("summaries = %d, want 30", len(summaries))
+		}
+		done <- err
+	}()
+	for i := 0; i < 3; i++ {
+		select {
+		case <-completer.started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("filtered summary workers did not start concurrently")
+		}
+	}
+	close(completer.release)
+	if err := <-done; err != nil {
+		t.Fatalf("EnsureFor: %v", err)
+	}
+	completer.mu.Lock()
+	maxConcurrent := completer.max
+	completer.mu.Unlock()
+	if maxConcurrent < 2 {
+		t.Fatalf("max concurrent summaries = %d, want at least 2", maxConcurrent)
+	}
+}
+
 func TestEnrichRetriesOnlyMissingSummaries(t *testing.T) {
 	dir := t.TempDir()
 	for i := 0; i < 6; i++ {
