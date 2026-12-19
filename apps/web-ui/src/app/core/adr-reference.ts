@@ -14,6 +14,13 @@ const UUID_LENGTH = 36;
 // ADR_PATH_RE matches the SPA destinations /adrs/<uuid>_<slug> and
 // /adrs/<uuid>_<slug>/edit.
 const ADR_PATH_RE = /^\/adrs\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:_([^/?#]+?))?(?:\/edit)?\/?$/;
+// Attachment destinations embed an ADR UUID as their owner; they are files,
+// never ADR navigation targets, even when the filename ends in `.md`.
+const ATTACHMENT_PATH_RE = /^(?:adr:\/\/attachment\/|attachments\/)[0-9a-fA-F-]{36}\/[^/\\]+$/;
+
+function isAttachmentPath(value: string): boolean {
+  return ATTACHMENT_PATH_RE.test(value);
+}
 
 function stripQueryAndFragment(href: string): string {
   let value = href;
@@ -56,6 +63,9 @@ export function isAdrShapedHref(href: string): boolean {
   if (value.startsWith('#')) {
     return false;
   }
+  if (isAttachmentPath(value)) {
+    return false;
+  }
   if (ADR_PATH_RE.test(value)) {
     return true;
   }
@@ -77,6 +87,9 @@ export function parseAdrLinkTarget(href: string): AdrLinkTarget | null {
     return null;
   }
   if (value.startsWith('#')) {
+    return null;
+  }
+  if (isAttachmentPath(value)) {
     return null;
   }
   const adrMatch = ADR_PATH_RE.exec(value);

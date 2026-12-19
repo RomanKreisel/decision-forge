@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"sync"
@@ -349,15 +348,9 @@ func (m *SessionManager) validSessionID(r *http.Request) string {
 	return ""
 }
 
-// writeUnauthorized emits a single RFC 9457-shaped 401 body.
+// writeUnauthorized emits a single RFC 9457 problem document.
 func writeUnauthorized(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(http.StatusUnauthorized)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"title":  "Unauthorized",
-		"status": http.StatusUnauthorized,
-		"detail": "authentication required",
-	})
+	WriteProblem(w, http.StatusUnauthorized, "unauthorized", "authentication required")
 }
 
 // RequireSession is HTTP middleware enforcing an authenticated session for

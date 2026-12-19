@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |
-  Reboot decision. Supersedes the organization isolation, operational modes, serverless backend, and sync API records. Multi-organization support is deferred, not forbidden: the file format and reference grammar must not assume a global organization layer.
+  Supersedes the organization isolation, operational modes, serverless backend, and sync API records. Multi-organization support is deferred, not forbidden: the file format and reference grammar must not assume a global organization layer.
 labels:
   - Technology
   - Product
@@ -21,7 +21,7 @@ labels:
 
 The first system accumulated organization isolation, operational modes (standalone, synced, cloud), a remote backend, and a sync API before it had a single external user. Each layer added identity, routing, configuration, and conflict concepts that the actual job — understanding and changing the decisions of one project — never needed. The pre-mortem identified this as the second-system failure mode: architecture built for imagined scale instead of observed use.
 
-The reboot starts from the opposite assumption. The user is one architect on one repository. The data is already in that repository. The network is not required except for AI calls.
+This design starts from the opposite assumption. The user is one architect on one repository. The data is already in that repository. The network is not required except for AI calls.
 
 ## Decision
 

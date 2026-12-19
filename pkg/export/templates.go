@@ -6,6 +6,7 @@ const layoutTemplate = `
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src 'self' data: file:; font-src 'self' file:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>{{if .Page}}{{.Page.Title}} · {{.Title}}{{else}}{{.Title}}{{end}}</title>
   {{if .Page}}<meta name="description" content="{{.Page.Meta}}">{{end}}
   <link rel="stylesheet" href="{{.Root}}assets/site.css">
@@ -65,7 +66,7 @@ const indexTemplate = `
       <li><article class="df-adr-card">
         <h3><a href="adr/{{.HTMLName}}?adr={{.Slug}}">{{.Title}}</a></h3>
         <p class="df-card-meta"><span class="df-status df-status-{{.Status}}">{{.StatusLabel}}</span> <time datetime="{{.Date}}">{{.Date}}</time> <code>{{.ID}}</code></p>
-        {{if .HasSummary}}<p class="df-card-summary">{{.Summary}}</p>{{end}}
+        {{if .HasSummary}}<p class="df-card-summary"><span class="df-badge">{{index $.L "aiBadge"}}</span> {{.Summary}}</p>{{end}}
         {{if .Labels}}<p class="df-labels">{{range .Labels}}<span class="df-label df-label--c{{.Slot}}">{{.Name}}</span>{{end}}</p>{{end}}
       </article></li>
       {{end}}
@@ -86,6 +87,7 @@ const printTemplate = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'none'">
   <title>{{.Title}}</title>
   <style>{{.CSS}}</style>
 </head>

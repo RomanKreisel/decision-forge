@@ -12,9 +12,20 @@ import (
 var projectLocks sync.Map
 
 func (r *FSAdrRepository) projectLock() *sync.Mutex {
-	key, err := filepath.Abs(r.dir)
+	return projectLockForDir(r.dir)
+}
+
+// projectLockForDir returns the shared in-process lock for one ADR directory.
+// Attachments and the ADR repository use the same key so edits to an owner ADR
+// and its attachment folder serialize within the process. It is an
+// optimization; cross-process safety still comes from content comparisons.
+func projectLockForDir(dir string) *sync.Mutex {
+	key, err := filepath.Abs(dir)
 	if err != nil {
-		key = r.dir
+		key = dir
+	}
+	if resolved, evalErr := filepath.EvalSymlinks(key); evalErr == nil {
+		key = resolved
 	}
 	actual, _ := projectLocks.LoadOrStore(key, &sync.Mutex{})
 	return actual.(*sync.Mutex)

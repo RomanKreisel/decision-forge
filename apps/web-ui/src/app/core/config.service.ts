@@ -3,6 +3,7 @@ import { deleteAiKey, getAiKeyStatus, getConfig, listAiModels, setAiKey, testAiP
 import type { ErrorModel } from './api/generated';
 import type { AIModelOption, AIModelRole, AiKeyStatus, AiTestResult, ProjectConfig, ProjectConfigUpdate } from './model/config.model';
 import { ConfigValidationError, PreconditionFailedError } from './errors';
+import { apiValidationDetail } from './api/transport';
 import { LogService } from './log.service';
 import { NetworkStatusService, isNetworkLevelError } from './network-status.service';
 import { HTTP_PRECONDITION_FAILED, HTTP_UNPROCESSABLE_ENTITY } from './http-status';
@@ -13,13 +14,14 @@ export interface ConfigResource {
   etag: string;
 }
 
-function normalizeConfig(config: Omit<ProjectConfig, 'labels' | 'templates' | 'serverPrompts' | 'supportedAiProviders' | 'webSearchProviders'> & {
+function normalizeConfig(config: Omit<ProjectConfig, 'labels' | 'templates' | 'serverPrompts' | 'supportedAiProviders' | 'webSearchProviders' | 'aiProviderDescriptors'> & {
   labels: string[] | null;
   templates: ProjectConfig['templates'] | null;
   serverPrompts: ProjectConfig['serverPrompts'] | null;
   supportedAiProviders: string[] | null;
   webSearchProviders: string[] | null;
   aiProviderDefaults?: ProjectConfig['aiProviderDefaults'] | null;
+  aiProviderDescriptors?: ProjectConfig['aiProviderDescriptors'] | null;
 }): ProjectConfig {
   return {
     ...config,
@@ -29,11 +31,13 @@ function normalizeConfig(config: Omit<ProjectConfig, 'labels' | 'templates' | 's
     supportedAiProviders: config.supportedAiProviders ?? [],
     webSearchProviders: config.webSearchProviders ?? [],
     aiProviderDefaults: config.aiProviderDefaults ?? {},
+    aiProviderDescriptors: config.aiProviderDescriptors ?? [],
   };
 }
 
 function validationMessage(error: ErrorModel | undefined): string | undefined {
-  return error?.errors?.[0]?.message ?? error?.detail;
+  const detail = apiValidationDetail(error);
+  return detail === '' ? undefined : detail;
 }
 
 @Injectable({ providedIn: 'root' })

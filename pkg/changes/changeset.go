@@ -1,6 +1,7 @@
 package changes
 
 import (
+	"sort"
 	"strings"
 	"time"
 
@@ -30,6 +31,9 @@ func migrateChain(chain *Chain) {
 	}
 	if len(chain.Records) == 0 {
 		return
+	}
+	if chain.OriginOperation == "" {
+		chain.OriginOperation = chain.Records[0].Operation
 	}
 
 	skip := make(map[string][]string, len(chain.Records))
@@ -291,10 +295,74 @@ func manualOverlap(blocks []Block, oldContent, newContent string) map[string]boo
 	return overlap
 }
 
+// mapOffsetThroughEdits maps a byte offset in the pre-manual-save content to
+// the corresponding offset in the saved content. Offsets inside a changed range
+// or at an insertion boundary are ambiguous and return false so the caller can
+// accept the whole file instead of guessing.
+func mapOffsetThroughEdits(edits []gotextdiff.TextEdit, oldLen, target int) (int, bool) {
+	if target < 0 || target > oldLen {
+		return 0, false
+	}
+	ordered := append([]gotextdiff.TextEdit(nil), edits...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return ordered[i].Span.Start().Offset() < ordered[j].Span.Start().Offset()
+	})
+	oldPos, newPos := 0, 0
+	prevDeletionEnd := -1
+	for _, edit := range ordered {
+		start := edit.Span.Start().Offset()
+		end := edit.Span.End().Offset()
+		if start < oldPos || end < start || end > oldLen {
+			return 0, false
+		}
+		if target >= oldPos && target < start {
+			return newPos + (target - oldPos), true
+		}
+		newPos += start - oldPos
+		oldPos = start
+		if target == start {
+			if end == start {
+				if prevDeletionEnd == start {
+					// The line differ encodes a replacement as a deletion
+					// followed by an insertion at the deletion's end. A target
+					// at that boundary belongs after the replacement text.
+					return newPos + len(edit.NewText), true
+				}
+				if start == oldLen {
+					// A pure append at EOF: an offset at the old EOF maps to
+					// the boundary before the appended text. This keeps a
+					// pending block that ends at EOF anchored before a manual
+					// trailing addition instead of treating it as ambiguous.
+					return newPos, true
+				}
+				// A pure insertion at the target offset: before or after the
+				// inserted text are both plausible.
+				return 0, false
+			}
+			return newPos, true
+		}
+		if target > start && target < end {
+			return 0, false
+		}
+		newPos += len(edit.NewText)
+		oldPos = end
+		if end > start {
+			prevDeletionEnd = end
+		} else {
+			prevDeletionEnd = -1
+		}
+	}
+	if target >= oldPos && target <= oldLen {
+		return newPos + (target - oldPos), true
+	}
+	return 0, false
+}
+
 // acceptManualSave folds a saved manual edit into the accepted baseline. Blocks
-// touched by the edit are accepted whole; untouched blocks stay pending. If a
-// preserved block can no longer be located in the saved content the whole file
-// is accepted rather than risking a wrong revert.
+// touched by the edit are accepted whole; untouched blocks stay pending. Their
+// positions are mapped through the manual edit's line diff instead of reusing
+// the old line coordinates, and any ambiguity accepts the whole file rather
+// than risking a mis-placed revert (notably a pending deletion reinsertion).
 func (s *Store) acceptManualSave(chain *Chain, newContent string) error {
 	record := chain.aggregateRecord()
 	if record == nil || len(record.Blocks) == 0 {
@@ -305,24 +373,57 @@ func (s *Store) acceptManualSave(chain *Chain, newContent string) error {
 		return nil
 	}
 	overlap := manualOverlap(record.Blocks, oldContent, newContent)
-	accepted := newContent
+	edits := myers.ComputeEdits(span.URIFromPath("manual"), oldContent, newContent)
+	edits = gotextdiff.LineEdits(oldContent, edits)
+
+	type mappedBlock struct {
+		offset int
+		block  Block
+	}
+	mapped := make([]mappedBlock, 0, len(record.Blocks))
+	acceptWhole := false
 	for _, block := range record.Blocks {
 		if overlap[block.ID] {
 			continue
 		}
-		reverse := reverseBlock(newContent, block)
-		next, err := ApplyBlock(accepted, reverse)
-		if err != nil {
-			// The manual edit may have shifted the surrounding context; the
-			// block text itself is still a safe anchor when unique.
-			reverse.BeforeText, reverse.AfterText = "", ""
-			next, err = ApplyBlock(accepted, reverse)
-		}
-		if err != nil {
-			accepted = newContent
+		oldOffset := lineStartOffset(oldContent, block.NewStartLine)
+		if oldOffset < 0 || oldOffset > len(oldContent) ||
+			!strings.HasPrefix(oldContent[oldOffset:], block.NewText) {
+			acceptWhole = true
 			break
 		}
-		accepted = next
+		newOffset, ok := mapOffsetThroughEdits(edits, len(oldContent), oldOffset)
+		if !ok || newOffset < 0 || newOffset > len(newContent) ||
+			!strings.HasPrefix(newContent[newOffset:], block.NewText) {
+			acceptWhole = true
+			break
+		}
+		// The prefix check above proves the whole block text is still intact
+		// at the mapped start. Do not require the old block end offset to map
+		// exactly past EOF/trailing edits: a manual append at EOF is encoded as
+		// a replacement of the last line that retains the block text plus the
+		// appended suffix, and replacing only the block bytes is still exact.
+		mapped = append(mapped, mappedBlock{offset: newOffset, block: block})
+	}
+	accepted := newContent
+	if !acceptWhole {
+		sort.SliceStable(mapped, func(i, j int) bool { return mapped[i].offset < mapped[j].offset })
+		delta := 0
+		for _, item := range mapped {
+			start := item.offset + delta
+			block := item.block
+			if start < 0 || start+len(block.NewText) > len(accepted) ||
+				accepted[start:start+len(block.NewText)] != block.NewText {
+				accepted = newContent
+				acceptWhole = true
+				break
+			}
+			accepted = accepted[:start] + block.OldText + accepted[start+len(block.NewText):]
+			delta += len(block.OldText) - len(block.NewText)
+		}
+	}
+	if acceptWhole {
+		accepted = newContent
 	}
 	if err := chain.recomputeAggregate(accepted, newContent); err != nil {
 		return err

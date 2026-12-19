@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |
-  Reboot decision. Supersedes the date-based versioning record, the already superseded multi-spec record, and the pre-reboot API representation record. The exact spec generation mechanism is settled in the API contract step.
+  Supersedes the date-based versioning record, the already superseded multi-spec record, and the legacy API representation record. The exact spec generation mechanism is settled in the API contract step.
 labels:
   - Technology
   - Operations
@@ -19,7 +19,7 @@ labels:
 
 ## Context
 
-The first system maintained date-versioned paths (`/api/20260730/orgs/...`), a multi-spec publishing pipeline, and a hand-written client alongside a generated one. Those choices assumed external consumers and a hosted backend. The reboot has one consumer — the embedded SPA — and one deployment — the user's machine.
+The first system maintained date-versioned paths (`/api/20260730/orgs/...`), a multi-spec publishing pipeline, and a hand-written client alongside a generated one. Those choices assumed external consumers and a hosted backend. This design has one consumer — the embedded SPA — and one deployment — the user's machine.
 
 Versioning exists to protect clients from breaking changes. With one client shipped in the same binary as the server, a versioned URL protects nobody: the client and the server are released together. What is needed instead is a contract that is checked in CI, so the SPA and the API cannot drift apart.
 

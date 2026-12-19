@@ -72,7 +72,7 @@ func RestoreOpForContent(chain *Chain, record *Record, content string) RestoreOp
 		TemplateName: chain.TemplateName,
 		Path:         chain.Path,
 		Content:      content,
-		Delete:       record.Operation == OpCreate && content == "",
+		Delete:       chain.isCreateOrigin(record) && content == "",
 	}
 }
 
@@ -247,7 +247,8 @@ func (t *RepositoryTargets) ReadAttachment(path string) (string, string, bool, e
 	return base64.StdEncoding.EncodeToString(data), attachment.Hash, true, nil
 }
 
-// RestoreAttachment writes exact base64 bytes at a path.
+// RestoreAttachment writes exact base64 bytes at a path under the attachment
+// store's content-hash guard and shared lock.
 func (t *RepositoryTargets) RestoreAttachment(path, content, ifMatch string, exists bool) (string, error) {
 	ref, store, err := t.attachmentStore(path)
 	if err != nil {
@@ -257,42 +258,31 @@ func (t *RepositoryTargets) RestoreAttachment(path, content, ifMatch string, exi
 	if err != nil {
 		return "", fmt.Errorf("decode attachment restore: %w", err)
 	}
-	if exists {
-		_, etag, found, readErr := t.ReadAttachment(path)
-		if readErr != nil {
-			return "", readErr
-		}
-		if !found || etag != ifMatch {
-			return "", ErrConflict
-		}
+	attachment, err := store.RestoreChecked(ref.Owner, ref.Name, data, ifMatch, exists)
+	if errors.Is(err, adr.ErrAttachmentConflict) {
+		return "", ErrConflict
 	}
-	attachment, err := store.Restore(ref.Owner, ref.Name, data)
 	if err != nil {
 		return "", err
 	}
 	return attachment.Hash, nil
 }
 
-// DeleteAttachment removes one attachment with an optional hash guard.
+// DeleteAttachment removes one attachment under the attachment store's
+// content-hash guard and shared lock.
 func (t *RepositoryTargets) DeleteAttachment(path, ifMatch string) error {
 	ref, store, err := t.attachmentStore(path)
 	if err != nil {
 		return err
 	}
-	_, etag, found, err := t.ReadAttachment(path)
-	if err != nil {
-		return err
-	}
-	if !found {
+	err = store.DeleteChecked(ref.Owner, ref.Name, ifMatch)
+	if errors.Is(err, adr.ErrAttachmentNotFound) {
 		return nil
 	}
-	if ifMatch != "" && etag != ifMatch {
+	if errors.Is(err, adr.ErrAttachmentConflict) {
 		return ErrConflict
 	}
-	if err := store.Delete(ref.Owner, ref.Name); err != nil && !errors.Is(err, adr.ErrAttachmentNotFound) {
-		return err
-	}
-	return nil
+	return err
 }
 
 // applyRestoreOps applies ops to a copy of base without mutating the loaded

@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -132,6 +133,12 @@ func MustNew(scriptDir string) *Provider {
 // context-budget and usage paths work offline.
 func (p *Provider) ContextLength(context.Context, string) (int, bool) {
 	return 128_000, true
+}
+
+// PricePerToken marks the offline fake model as explicitly zero-priced so a
+// configured cost cap can be enforced without a catalog lookup.
+func (p *Provider) PricePerToken(string) (float64, float64, bool) {
+	return 0, 0, true
 }
 
 // match selects the script for a user message.
@@ -264,6 +271,9 @@ func (p *Provider) StreamChat(ctx context.Context, request provider.ChatRequest)
 func (p *Provider) CompleteChat(ctx context.Context, model string, messages []provider.Message, jsonResponseFormat bool) (string, provider.Usage, error) {
 	if err := ctx.Err(); err != nil {
 		return "", provider.Usage{}, err
+	}
+	if !provider.AllowCompletionCall(ctx) {
+		return "", provider.Usage{}, errors.New("completion call budget exceeded")
 	}
 	if text, ok := summarizeADRs(messages); ok {
 		return text, p.defaultUser, nil

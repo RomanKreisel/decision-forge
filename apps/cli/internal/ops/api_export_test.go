@@ -4,8 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -18,6 +16,7 @@ import (
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 	"github.com/romankreisel/decision-forge/pkg/api"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
@@ -54,42 +53,45 @@ func seedLinkedExportCorpus(t *testing.T, dir string) {
 		"## Context\n\nSee [the target]("+targetFilename+").\n")
 }
 
+type cachedSummaryCompleter struct{}
+
+func (cachedSummaryCompleter) CompleteChat(_ context.Context, _ string, messages []provider.Message, _ bool) (string, provider.Usage, error) {
+	type input struct {
+		ID string `json:"id"`
+	}
+	type generated struct {
+		ID      string `json:"id"`
+		Summary string `json:"summary"`
+	}
+	inputs := make([]input, 0)
+	for _, message := range messages {
+		if message.Role == provider.RoleUser {
+			_ = json.Unmarshal([]byte(message.Content), &inputs)
+		}
+	}
+	response := struct {
+		Summaries []generated `json:"summaries"`
+	}{Summaries: make([]generated, 0, len(inputs))}
+	for _, entry := range inputs {
+		response.Summaries = append(response.Summaries, generated{ID: entry.ID, Summary: "A cached summary."})
+	}
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		return "", provider.Usage{}, err
+	}
+	return string(encoded), provider.Usage{}, nil
+}
+
 func writeCachedSummarySidecar(t *testing.T, dir, adrID, model string) {
 	t.Helper()
-	repo := adr.NewFSAdrRepository(dir)
-	entries, err := repo.AllWithPaths()
+	service := adrsummary.NewService(dir, model, cachedSummaryCompleter{})
+	summaries, err := service.GenerateIDs(context.Background(), []string{adrID}, true)
 	if err != nil {
-		t.Fatalf("list ADRs: %v", err)
+		t.Fatalf("generate cached summary sidecar: %v", err)
 	}
-	for _, entry := range entries {
-		if entry.Frontmatter.ID != adrID {
-			continue
-		}
-		data, err := os.ReadFile(entry.Path)
-		if err != nil {
-			t.Fatalf("read ADR: %v", err)
-		}
-		digest := sha256.Sum256(data)
-		sidecarDir := filepath.Join(dir, adrsummary.DirName)
-		if err := os.MkdirAll(sidecarDir, 0o755); err != nil {
-			t.Fatalf("create sidecar dir: %v", err)
-		}
-		payload, err := json.Marshal(map[string]any{
-			"schemaVersion": 1,
-			"model":         model,
-			"sha256":        hex.EncodeToString(digest[:]),
-			"summary":       "A cached summary.",
-			"labels":        []string{"cached"},
-		})
-		if err != nil {
-			t.Fatalf("marshal sidecar: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(sidecarDir, "fixture.summary.json"), payload, 0o644); err != nil {
-			t.Fatalf("write sidecar: %v", err)
-		}
-		return
+	if summaries[adrID].Summary == "" {
+		t.Fatalf("generated summary for %s is empty", adrID)
 	}
-	t.Fatalf("ADR %s not found for summary fixture", adrID)
 }
 
 func TestExportCatalog_ReturnsItemsEdgesAndSummaryAvailability(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"maps"
@@ -111,10 +112,16 @@ type siteBuild struct {
 // included ADR. printMode switches link rewriting to a merged document and
 // inlines image attachments as data URIs.
 func (g *generator) buildPages(ctx context.Context, printMode bool) (*siteBuild, error) {
-	included := make(map[string]*adr.ADR, len(g.plan.Included))
+	all := make(map[string]*adr.ADR, len(g.input.ADRs))
 	for _, a := range g.input.ADRs {
 		if a != nil {
-			included[a.Frontmatter.ID] = a
+			all[a.Frontmatter.ID] = a
+		}
+	}
+	included := make(map[string]*adr.ADR, len(g.plan.Included))
+	for _, item := range g.plan.Included {
+		if a := all[item.ID]; a != nil {
+			included[item.ID] = a
 		}
 	}
 	b := &siteBuild{
@@ -178,9 +185,12 @@ func (g *generator) buildPages(ctx context.Context, printMode bool) (*siteBuild,
 		if err != nil {
 			return nil, err
 		}
-		summary := g.input.Summaries[a.Frontmatter.ID]
-		if g.opts.Summaries != SummaryOff && summary.Text != "" {
-			g.usedSummary = true
+		summary := Summary{}
+		if g.opts.Summaries != SummaryOff {
+			summary = g.input.Summaries[a.Frontmatter.ID]
+			if summary.Text != "" {
+				g.usedSummary = true
+			}
 		}
 		page := &adrPage{
 			ID:             a.Frontmatter.ID,
@@ -200,8 +210,10 @@ func (g *generator) buildPages(ctx context.Context, printMode bool) (*siteBuild,
 			Slug:           b.pageSlugs[item.ID],
 			HTMLName:       b.pageNames[item.ID],
 			MarkdownName:   strings.TrimSuffix(b.pageNames[item.ID], ".html") + ".md",
-			Meta:           metaDescription(summary.Text, rendered.PlainText),
-			PlainText:      rendered.PlainText,
+			// The meta description must not carry unlabelled AI-generated
+			// text; use the authored plain text instead.
+			Meta:      metaDescription("", rendered.PlainText),
+			PlainText: rendered.PlainText,
 		}
 		if a.Frontmatter.SupersededBy != "" {
 			if _, target, _, ok := resolveSuperseded(a.Frontmatter.SupersededBy, included); ok {
@@ -374,7 +386,7 @@ func (g *generator) writeMarkdown(a *adr.ADR) error {
 	}
 	data, err := os.ReadFile(source)
 	if err != nil {
-		g.warnings = append(g.warnings, Warning{Code: "missingSource", ADRID: a.Frontmatter.ID, Message: fmt.Sprintf("read source %s: %v", filepath.Base(source), err)})
+		g.warnings = append(g.warnings, Warning{Code: "missingSource", ADRID: a.Frontmatter.ID, Message: fmt.Sprintf("read source %s: %s", filepath.Base(source), sourceErrorDetail(err))})
 		return nil
 	}
 	return g.write("adr/"+name, relativizeMarkdown(data, g.input.Paths))
@@ -411,18 +423,17 @@ func relativizeMarkdown(data []byte, paths map[string]string) []byte {
 func (g *generator) collectAttachments(included map[string]*adr.ADR) (map[string]bool, []Warning) {
 	refs := make(map[string]bool)
 	warnings := make([]Warning, 0)
-	dir := filepath.Join(g.input.AdrDir, adr.AttachmentsDirName)
-	for _, a := range included {
+	for _, item := range g.plan.Included {
+		a := included[item.ID]
+		if a == nil {
+			continue
+		}
 		scanAttachments(a.Body, func(ref adr.AttachmentRef) {
 			key := ref.Path()
 			ok := false
-			if path, safe := safeAttachmentPath(dir, ref.Owner, ref.Name); safe {
-				if resolved, inside := resolvedAttachmentPath(dir, path); inside {
-					if info, err := os.Lstat(resolved); err == nil && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
-						refs[key] = true
-						ok = true
-					}
-				}
+			if _, resolved := resolvedAttachmentPath(g.input.AdrDir, ref.Owner, ref.Name); resolved {
+				refs[key] = true
+				ok = true
 			}
 			if !ok {
 				warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: a.Frontmatter.ID, Message: fmt.Sprintf("attachment %q is missing", key)})
@@ -438,22 +449,13 @@ func (g *generator) writeAttachments(refs map[string]bool) error {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	dir := filepath.Join(g.input.AdrDir, adr.AttachmentsDirName)
 	for _, name := range names {
 		ref, ok := adr.ParseAttachmentRef(name)
 		if !ok {
 			continue
 		}
-		path, ok := safeAttachmentPath(dir, ref.Owner, ref.Name)
+		resolved, ok := resolvedAttachmentPath(g.input.AdrDir, ref.Owner, ref.Name)
 		if !ok {
-			continue
-		}
-		resolved, ok := resolvedAttachmentPath(dir, path)
-		if !ok {
-			continue
-		}
-		info, err := os.Lstat(resolved)
-		if err != nil || info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
 		data, err := os.ReadFile(resolved)
@@ -473,15 +475,17 @@ func (g *generator) writeSearch(pages []*adrPage) error {
 		return nil
 	}
 	type entry struct {
-		ID       string   `json:"i"`
-		Title    string   `json:"t"`
-		Status   string   `json:"s"`
-		Date     string   `json:"d"`
-		URL      string   `json:"u"`
-		Summary  string   `json:"x,omitempty"`
-		Labels   []string `json:"l,omitempty"`
-		Headings []string `json:"h,omitempty"`
-		Body     string   `json:"b,omitempty"`
+		ID           string   `json:"i"`
+		Title        string   `json:"t"`
+		Status       string   `json:"s"`
+		Date         string   `json:"d"`
+		URL          string   `json:"u"`
+		Summary      string   `json:"x,omitempty"`
+		SummaryIsAI  bool     `json:"xa,omitempty"`
+		SummaryLabel string   `json:"xl,omitempty"`
+		Labels       []string `json:"l,omitempty"`
+		Headings     []string `json:"h,omitempty"`
+		Body         string   `json:"b,omitempty"`
 	}
 	entries := make([]entry, 0, len(pages))
 	for _, p := range pages {
@@ -489,7 +493,7 @@ func (g *generator) writeSearch(pages []*adrPage) error {
 		for _, h := range p.Headings {
 			headings = append(headings, h.Text)
 		}
-		entries = append(entries, entry{ID: p.ID, Title: p.Title, Status: p.StatusLabel, Date: p.Date, URL: "adr/" + p.HTMLName + "?adr=" + p.Slug, Summary: p.Summary, Labels: labelNames(p.Labels), Headings: headings, Body: p.Meta})
+		entries = append(entries, entry{ID: p.ID, Title: p.Title, Status: p.StatusLabel, Date: p.Date, URL: "adr/" + p.HTMLName + "?adr=" + p.Slug, Summary: p.Summary, SummaryIsAI: p.HasSummary, SummaryLabel: summaryLabel(p.HasSummary, g.opts.Language), Labels: labelNames(p.Labels), Headings: headings, Body: p.Meta})
 	}
 	data, err := json.Marshal(entries)
 	if err != nil {
@@ -547,6 +551,14 @@ func labels(lang string) map[string]string {
 		"status.deprecated": "deprecated", "status.rejected": "rejected",
 		"stance.agree": "Agree", "stance.disagree": "Disagree", "stance.neutral": "Neutral",
 	}
+}
+
+func sourceErrorDetail(err error) string {
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err.Error()
+	}
+	return err.Error()
 }
 
 func metaDescription(summary, plain string) string {

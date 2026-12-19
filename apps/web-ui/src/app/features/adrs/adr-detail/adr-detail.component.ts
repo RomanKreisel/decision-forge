@@ -7,6 +7,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { AdrService } from '../../../core/adr.service';
 import { AdrPreviewService } from '../../../core/adr-preview.service';
+import { apiErrorDetail } from '../../../core/api/transport';
 import { ChatStateService } from '../../chat/chat-state.service';
 import { ExportService } from '../../../core/export.service';
 import { printWhenReady } from '../../../core/print-view';
@@ -256,16 +257,7 @@ export class AdrDetailComponent {
   }
 }
 
-/** Extracts the server's safe error detail from an Angular HTTP failure. */
+/** Extracts the server's safe error detail from a failed preview request. */
 function previewErrorMessage(err: unknown): string {
-  const candidate = err as {
-    error?: { detail?: unknown; message?: unknown };
-    message?: unknown;
-  };
-  const detail = candidate?.error?.detail;
-  if (typeof detail === 'string' && detail.trim() !== '') {
-    return detail;
-  }
-  const message = candidate?.error?.message ?? candidate?.message;
-  return typeof message === 'string' ? message : 'unknown error';
+  return apiErrorDetail(err) || 'unknown error';
 }

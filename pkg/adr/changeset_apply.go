@@ -72,9 +72,15 @@ func (r *FSAdrRepository) ApplyChangeSet(plan *ChangeSetPlan) error {
 			if !exists {
 				return fmt.Errorf("ADR with UUID %q no longer exists: %w", file.UUID, ErrNotFound)
 			}
-			currentData, readErr := os.ReadFile(entry.Path)
-			if readErr != nil {
-				return fmt.Errorf("read %s before apply: %w", filepath.Base(entry.Path), readErr)
+			currentData := entry.data
+			if currentData == nil {
+				read, _, readErr := readFileStable(entry.Path)
+				if readErr != nil {
+					return fmt.Errorf("read %s before apply: %w", filepath.Base(entry.Path), readErr)
+				}
+				currentData = read
+				entry.data = read
+				entry.etag = ComputeETag(read)
 			}
 			if ComputeETag(currentData) != ETag(file.BaselineETag) {
 				return &ConflictError{UUID: file.UUID}
@@ -87,38 +93,55 @@ func (r *FSAdrRepository) ApplyChangeSet(plan *ChangeSetPlan) error {
 
 	applied := make([]string, 0, len(plan.Files))
 	pending := make([]string, 0, len(plan.Files))
-	for _, file := range plan.Files {
+	fileIndex := make(map[string]int, len(plan.Files))
+	for i, file := range plan.Files {
 		pending = append(pending, file.Path)
+		fileIndex[file.Path] = i
 	}
 
 	partial := func(i int, err error) error {
+		if i < 0 || i > len(plan.Files) {
+			i = len(plan.Files)
+		}
 		return &PartialApplyError{Applied: append([]string(nil), applied...), Pending: pending[i:], Err: err}
 	}
 
-	for i, file := range creates {
+	// Creates and updates may be interleaved in the plan; report pending files
+	// in plan order even though creates are written first.
+	nextPending := func(path string) int {
+		if i, ok := fileIndex[path]; ok {
+			return i
+		}
+		return len(plan.Files)
+	}
+
+	for _, file := range creates {
 		path := filepath.Join(r.dir, file.Path)
 		if err := fsutil.WriteFileExclusive(path, []byte(file.NewContent), 0o644); err != nil {
 			if err == os.ErrExist {
-				return partial(i, fmt.Errorf("%s already exists: %w", file.Path, ErrAlreadyExists))
+				return partial(nextPending(file.Path), fmt.Errorf("%s already exists: %w", file.Path, ErrAlreadyExists))
 			}
-			return partial(i, fmt.Errorf("write %s: %w", file.Path, err))
+			return partial(nextPending(file.Path), fmt.Errorf("write %s: %w", file.Path, err))
 		}
 		if _, err := parseFile(path); err != nil {
 			_ = os.Remove(path)
-			return partial(i, fmt.Errorf("verify %s: %w", file.Path, err))
+			return partial(nextPending(file.Path), fmt.Errorf("verify %s: %w", file.Path, err))
 		}
 		applied = append(applied, file.Path)
 		r.notifyContentWrite(ContentWrite{UUID: file.UUID, Path: path, NewContent: file.NewContent})
 	}
 
-	for i, target := range updates {
+	for _, target := range updates {
 		if err := r.replaceChecked(target.path, ETag(target.file.BaselineETag), []byte(target.file.NewContent)); err != nil {
-			return partial(len(creates)+i, err)
+			return partial(nextPending(target.file.Path), err)
 		}
 		applied = append(applied, target.file.Path)
 		r.notifyContentWrite(ContentWrite{UUID: target.file.UUID, Path: target.path, NewContent: target.file.NewContent})
 	}
 
+	// The cache is derived; writes have changed the bytes, so force the next
+	// read to rebuild rather than waiting for a watcher notification.
+	r.Invalidate()
 	return nil
 }
 

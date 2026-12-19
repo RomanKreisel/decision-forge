@@ -3,33 +3,42 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestOpenAPIContractIncludesLifecycleEndpoints(t *testing.T) {
-	// dist/openapi.json is generated at the repo root.
-	path := filepath.Join("..", "..", "dist", "openapi.json")
-	data, err := os.ReadFile(path)
+// openAPISpec returns the generated document from the actual router
+// definition, independent of whether `dist/openapi.json` was generated on disk.
+// Contract tests therefore run in every `go test` invocation instead of
+// silently skipping on a fresh checkout.
+func openAPISpec(t *testing.T) []byte {
+	t.Helper()
+	_, spec, err := NewRouterWithLifecycle(stubHandler{}, NewSessionManager(), false)
 	if err != nil {
-		t.Skipf("openapi.json not present: %v", err)
+		t.Fatalf("build OpenAPI spec: %v", err)
 	}
+	return spec
+}
+
+func TestOpenAPIContractIncludesLifecycleEndpoints(t *testing.T) {
 	var doc struct {
 		Paths map[string]any `json:"paths"`
 	}
-	if err := json.Unmarshal(data, &doc); err != nil {
+	if err := json.Unmarshal(openAPISpec(t), &doc); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"/api/auth/bootstrap", "/api/auth/session", "/api/events"} {
+	if doc.Paths == nil {
+		t.Fatal("generated spec has no paths")
+	}
+	for _, p := range []string{
+		"/api/auth/bootstrap", "/api/auth/session", "/api/events",
+		"/api/ai/chat", "/api/adrs", "/api/config", "/api/export/site",
+	} {
 		if _, ok := doc.Paths[p]; !ok {
 			t.Fatalf("missing path in openapi.json: %s", p)
 		}
 	}
-	// cookieAuth security scheme present
-	raw := string(data)
-	if !strings.Contains(raw, "cookieAuth") {
+	if !strings.Contains(string(openAPISpec(t)), "cookieAuth") {
 		t.Fatal("missing cookieAuth security scheme")
 	}
 }
@@ -49,13 +58,8 @@ type openAPIOperation struct {
 
 func loadOpenAPISpec(t *testing.T) openAPIDoc {
 	t.Helper()
-	path := filepath.Join("..", "..", "dist", "openapi.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Skipf("openapi.json not present: %v", err)
-	}
 	var doc openAPIDoc
-	if err := json.Unmarshal(data, &doc); err != nil {
+	if err := json.Unmarshal(openAPISpec(t), &doc); err != nil {
 		t.Fatal(err)
 	}
 	return doc
@@ -93,17 +97,30 @@ func TestOpenAPIContractIncludesPrintExport(t *testing.T) {
 			t.Errorf("GET print export does not document status %s", code)
 		}
 	}
-	path := filepath.Join("..", "..", "dist", "openapi.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Skipf("openapi.json not present: %v", err)
-	}
-	raw := string(data)
+	raw := string(openAPISpec(t))
 	if !strings.Contains(raw, "print-export-job") {
 		t.Error("missing print-export-job operation id")
 	}
 	if !strings.Contains(raw, "one merged print-ready HTML document") {
 		t.Error("ExportRequest.format is not documented")
+	}
+}
+
+// TestOpenAPIContractDocumentsChatStreamingSurface pins the raw SSE route in
+// the published contract, including its JSON fallback and event schema.
+func TestOpenAPIContractDocumentsChatStreamingSurface(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+	op := operationAt(t, doc, http.MethodPost, "/api/ai/chat")
+	for _, code := range []string{"200", "400", "409", "503"} {
+		if _, ok := op.Responses[code]; !ok {
+			t.Errorf("POST /api/ai/chat does not document status %s", code)
+		}
+	}
+	raw := string(openAPISpec(t))
+	for _, needle := range []string{"chat", "ChatBody", "ChatEventBody", "text/event-stream"} {
+		if !strings.Contains(raw, needle) {
+			t.Errorf("POST /api/ai/chat spec missing %q", needle)
+		}
 	}
 }
 

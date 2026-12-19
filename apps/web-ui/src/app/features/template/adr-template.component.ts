@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, input, signal, type OnInit } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, signal, type OnInit } from '@angular/core';
 import { form, FormField } from '@angular/forms/signals';
 import { Router } from '@angular/router';
 import { Title } from '@angular/platform-browser';
@@ -11,6 +11,7 @@ import { AdrService } from '../../core/adr.service';
 import { AdrTemplateService, type AdrTemplateResource } from '../../core/adr-template.service';
 import { adrReference } from '../../core/adr-reference';
 import { AdrValidationRejectedError, PreconditionFailedError } from '../../core/errors';
+import { installBeforeUnloadPrompt } from '../../core/before-unload';
 import type { CanDeactivateComponent, UnsavedChangesDialogResult } from '../../core/has-unsaved-changes.guard';
 import { PageHeadlineService } from '../../core/page-headline.service';
 import { UnsavedChangesDialogComponent } from '../../core/unsaved-changes-dialog.component';
@@ -155,6 +156,11 @@ export class AdrTemplateComponent implements OnInit, CanDeactivateComponent {
       this.pageHeadline.setHeadline(this.tHeadline());
       this.pageTitle.setTitle(this.tPageTitle());
     });
+
+    const removeBeforeUnload = installBeforeUnloadPrompt(
+      () => this.snapshotReady && this.serialize() !== this.initialSnapshot,
+    );
+    inject(DestroyRef).onDestroy(removeBeforeUnload);
   }
 
   ngOnInit(): void {

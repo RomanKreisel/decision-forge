@@ -11,10 +11,6 @@ import (
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
-	aiopencode "github.com/romankreisel/decision-forge/pkg/ai/opencode"
-	"github.com/romankreisel/decision-forge/pkg/ai/openrouter"
-	provideropencode "github.com/romankreisel/decision-forge/pkg/ai/provider/opencode"
-	provideropenrouter "github.com/romankreisel/decision-forge/pkg/ai/provider/openrouter"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	exporter "github.com/romankreisel/decision-forge/pkg/export"
 )
@@ -74,25 +70,8 @@ func RunExport(ctx context.Context, env Env, opts ExportOptions) error {
 	if err != nil {
 		return fmt.Errorf("load ADRs: %w", err)
 	}
-	adrs := make([]*adr.ADR, len(entries))
-	paths := make(map[string]string, len(entries))
-	filenames := make(map[string]string, len(entries))
-	for i := range entries {
-		adrs[i] = &entries[i].ADR
-		paths[entries[i].Frontmatter.ID] = entries[i].Path
-		filenames[strings.ToLower(filepath.Base(entries[i].Path))] = entries[i].Frontmatter.ID
-	}
-	graph := adr.BuildReferenceGraph(adrs, filenames)
-	corpus, err := adr.NewCorpus(project.Repo)
-	if err != nil {
-		return err
-	}
-	_ = corpus
-
-	input := exporter.Input{
-		ProjectRoot: project.Root, AdrDir: project.AdrDir, ADRs: adrs, Paths: paths,
-		Graph: graph,
-	}
+	snapshot := newExportSnapshot(project.Root, project.AdrDir, project.Config, entries)
+	input := snapshot.input(nil, "")
 	exportOpts := exporter.Options{
 		Title: opts.Title, Language: opts.Lang, BaseURL: opts.BaseURL, Search: opts.Search,
 		Summaries: mode, NoSummaryCache: opts.NoSummaryCache, Statuses: statuses,
@@ -106,11 +85,6 @@ func RunExport(ctx context.Context, env Env, opts ExportOptions) error {
 	for _, item := range plan.Included {
 		selectedIDs[item.ID] = true
 	}
-	summaries, model, note, err := exportSummaries(ctx, env, project, selectedIDs, mode, opts.NoSummaryCache)
-	if err != nil {
-		return err
-	}
-	input.Summaries, input.SummaryModel, input.SummaryNote = summaries, model, note
 	if opts.DryRun {
 		if opts.JSON {
 			return writeJSON(env, plan)
@@ -124,6 +98,11 @@ func RunExport(ctx context.Context, env Env, opts ExportOptions) error {
 		}
 		return nil
 	}
+	summaries, model, note, err := exportSummaries(ctx, env, project, selectedIDs, mode, opts.NoSummaryCache)
+	if err != nil {
+		return err
+	}
+	input.Summaries, input.SummaryModel, input.SummaryNote = summaries, model, note
 
 	if opts.Force {
 		if err := removeManagedExport(opts.Out); err != nil {
@@ -242,9 +221,13 @@ func removeManagedExport(out string) error {
 
 func exportSummaries(ctx context.Context, env Env, project *Project, ids map[string]bool, mode exporter.SummaryMode, noCache bool) (map[string]exporter.Summary, string, string, error) {
 	_ = env
-	cfg, err := config.Load(project.Root)
-	if err != nil {
-		return nil, "", "", err
+	cfg := project.Config
+	if cfg == nil {
+		var err error
+		cfg, err = config.Load(project.Root)
+		if err != nil {
+			return nil, "", "", err
+		}
 	}
 	model := cfg.EffectiveAISummaryModel()
 	idList := make([]string, 0, len(ids))
@@ -255,34 +238,19 @@ func exportSummaries(ctx context.Context, env Env, project *Project, ids map[str
 
 	var prov adrsummary.Completer
 	if cfg.AIEnabled && model != "" {
-		providerName := cfg.AIProvider
-		switch providerName {
-		case config.ProviderFake:
-			prov = fakeProvider()
-		case config.ProviderOpenRouter, config.ProviderOpenCode:
-			if store, storeErr := secretStoreFromEnv(os.Getenv); storeErr == nil {
-				if key, keyErr := providerKeyFromStore(cfg, providerName, store); keyErr == nil {
-					if providerName == config.ProviderOpenRouter {
-						prov = provideropenrouter.New(openrouter.NewClient(key))
-					} else {
-						client := aiopencode.New(aiopencode.Plan(cfg.AIOpenCodePlan), aiopencode.WithAPIKey(key))
-						prov = provideropencode.New(client)
-					}
-				}
-			}
+		store, _ := secretStoreFromEnv(os.Getenv)
+		rt, rtErr := resolveAIWithConfig(ctx, project.Root, cfg, store, nil, nil,
+			aiRuntimeOptions{RequireEnabled: true, RequireKey: true})
+		if rtErr == nil && rt.Provider != nil {
+			prov = rt.Provider
 		}
 	}
-	service := adrsummary.NewService(project.AdrDir, model, prov)
-	resolution, err := service.ResolveForExport(ctx, idList, adrsummary.ExportMode(mode), !noCache)
+	out, note, err := resolveExportSummaries(ctx, project.AdrDir, model, prov, idList, mode, !noCache)
 	if err != nil {
 		return nil, model, "", err
 	}
-	out := make(map[string]exporter.Summary, len(resolution.Summaries))
-	for id, summary := range resolution.Summaries {
-		out[id] = exporter.Summary{Text: summary.Summary}
+	if mode == exporter.SummaryOff {
+		note = ""
 	}
-	if resolution.Used || mode == exporter.SummaryOff {
-		return out, model, "", nil
-	}
-	return out, model, resolution.Reason, nil
+	return out, model, note, nil
 }

@@ -14,10 +14,17 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/websearch"
 )
+
+// listSummaryProviderCallBudget bounds the non-streaming provider calls one
+// list_adrs(aiEnrich=true) enrichment may trigger. Summary generation retries
+// incomplete batches internally; without a cap a single list call could fan out
+// into dozens of provider requests across the whole corpus.
+const listSummaryProviderCallBudget = 4
 
 // Deps holds the injected dependencies of the tool registry. Every dependency
 // is a function or interface so the ops wiring layer decides how they resolve
@@ -342,12 +349,14 @@ func appendUnique(values []string, value string) []string {
 }
 
 // resolveAdrSummaries returns whatever enrichment the summarizer can provide.
-// Partial results are used even when generation also reports an error.
+// Partial results are used even when generation also reports an error. The
+// context carries a provider-call budget so list_adrs enrichment cannot fan out
+// into unbounded whole-corpus generation or retry storms.
 func resolveAdrSummaries(ctx context.Context, deps Deps) map[string]AdrSummary {
 	if deps.Summarizer == nil {
 		return nil
 	}
-	summaries, _ := deps.Summarizer.Summarize(ctx)
+	summaries, _ := deps.Summarizer.Summarize(provider.WithCompletionCallLimit(ctx, listSummaryProviderCallBudget))
 	return summaries
 }
 
@@ -511,28 +520,19 @@ func searchAdrsKeywordTool(deps Deps) *Tool {
 			if err != nil {
 				return agent.ToolResult{}, err
 			}
-			sort.Slice(adrs, func(i, j int) bool {
-				if adrs[i].Frontmatter.Date != adrs[j].Frontmatter.Date {
-					return adrs[i].Frontmatter.Date > adrs[j].Frontmatter.Date
-				}
-				return adrs[i].Title < adrs[j].Title
-			})
-			needle := strings.ToLower(query)
+			// Use the same shared keyword search as the CLI so both surfaces
+			// match the same fields with the same ordering.
+			matches := adr.KeywordSearch(adrs, query)
 			lines := make([]string, 0, 20)
 			results := make([]agent.ResultItem, 0, 20)
-			total := 0
-			for _, a := range adrs {
-				location, snippet, ok := keywordMatch(a, needle)
-				if !ok {
-					continue
-				}
-				total++
+			total := len(matches)
+			for _, match := range matches {
 				if len(lines) >= 20 {
-					continue
+					break
 				}
-				reference := refFor(repo, a)
-				lines = append(lines, fmt.Sprintf("%s | %s | %s | %s | %s", reference, a.Title, a.Frontmatter.Status, location, snippet))
-				results = append(results, agent.ResultItem{Reference: reference, Title: a.Title, Snippet: snippet})
+				reference := refFor(repo, match.Entry)
+				lines = append(lines, fmt.Sprintf("%s | %s | %s | %s | %s", reference, match.Entry.Title, match.Entry.Frontmatter.Status, match.Location, match.Snippet))
+				results = append(results, agent.ResultItem{Reference: reference, Title: match.Entry.Title, Snippet: match.Snippet})
 			}
 			if total == 0 {
 				return agent.ToolResult{Content: fmt.Sprintf("No literal matches for %q.", query), Summary: "keyword: no matches"}, nil
@@ -549,63 +549,6 @@ func searchAdrsKeywordTool(deps Deps) *Tool {
 			}, nil
 		},
 	}
-}
-
-// keywordMatch returns the first matching location and a short snippet.
-func keywordMatch(a *adr.ADR, needle string) (string, string, bool) {
-	candidates := []struct {
-		location string
-		text     string
-	}{
-		{"title", a.Title},
-		{"status", a.Frontmatter.Status},
-		{"notes", a.Frontmatter.Notes},
-	}
-	for _, candidate := range candidates {
-		if location, snippet, ok := matchLine(candidate.location, candidate.text, needle); ok {
-			return location, snippet, true
-		}
-	}
-	for _, role := range []struct {
-		label   string
-		members []adr.RoleMember
-	}{
-		{label: "decision-maker", members: a.Frontmatter.DecisionMakers},
-		{label: "consulted", members: a.Frontmatter.Consulted},
-		{label: "informed", members: a.Frontmatter.Informed},
-	} {
-		for i, p := range role.members {
-			if location, snippet, ok := matchLine(fmt.Sprintf("%s %d", role.label, i+1), p.Name+" <"+p.Email+"> "+p.Stance, needle); ok {
-				return location, snippet, true
-			}
-		}
-	}
-	for i, line := range strings.Split(a.Body, "\n") {
-		if strings.Contains(strings.ToLower(line), needle) {
-			return fmt.Sprintf("body:%d", i+1), keywordSnippet(line), true
-		}
-	}
-	return "", "", false
-}
-
-func matchLine(location, text, needle string) (string, string, bool) {
-	for i, line := range strings.Split(text, "\n") {
-		if strings.Contains(strings.ToLower(line), needle) {
-			if i > 0 {
-				location = fmt.Sprintf("%s:%d", location, i+1)
-			}
-			return location, keywordSnippet(line), true
-		}
-	}
-	return "", "", false
-}
-
-func keywordSnippet(line string) string {
-	line = strings.TrimSpace(line)
-	if len(line) > 200 {
-		return line[:200] + "…"
-	}
-	return line
 }
 
 func readTemplateTool(deps Deps) *Tool {

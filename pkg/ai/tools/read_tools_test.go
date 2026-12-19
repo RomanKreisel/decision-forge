@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
@@ -166,6 +167,37 @@ func TestListAdrsIncludesSummariesAndLabels(t *testing.T) {
 	// Newest ADR first, independent of enrichment.
 	if strings.Index(result.Content, "Second Decision") > strings.Index(result.Content, "First Decision") {
 		t.Errorf("rows are not sorted by date:\n%s", result.Content)
+	}
+}
+
+type budgetCheckingSummarizer struct {
+	allowed int
+	denied  int
+}
+
+func (s *budgetCheckingSummarizer) Summarize(ctx context.Context) (map[string]AdrSummary, error) {
+	for i := 0; i < 20; i++ {
+		if provider.AllowCompletionCall(ctx) {
+			s.allowed++
+		} else {
+			s.denied++
+		}
+	}
+	return map[string]AdrSummary{}, nil
+}
+
+func TestListAdrsEnrichmentBoundsProviderCalls(t *testing.T) {
+	dir := t.TempDir()
+	writeListADR(t, dir, "00000000-0000-4000-8000-000000000001", "Decision", "2026-01-01", "Body.")
+	summarizer := &budgetCheckingSummarizer{}
+	if _, err := listTool(t, dir, summarizer).Run(context.Background(), `{"aiEnrich":true}`); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if summarizer.allowed != listSummaryProviderCallBudget {
+		t.Fatalf("allowed completion calls = %d, want the list enrichment budget %d", summarizer.allowed, listSummaryProviderCallBudget)
+	}
+	if summarizer.denied == 0 {
+		t.Fatal("enrichment context had no completion budget")
 	}
 }
 

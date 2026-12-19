@@ -48,6 +48,19 @@ const config: ProjectConfig = {
   aiRunTimeoutSeconds: 600,
   aiWebSearchProvider: 'wikipedia',
   serverPrompts: [],
+  aiProviderDescriptors: [
+    {
+      id: 'openrouter',
+      labelKey: 'settings.providerOpenrouter',
+      selectable: true,
+      defaults: {
+        chatModel: 'openai/gpt-6-luna',
+        summaryModel: 'openai/gpt-6-luna',
+        searchModel: 'openai/gpt-6-luna',
+        embeddingModel: 'openai/text-embedding-3-small',
+      },
+    },
+  ],
   supportedAiProviders: ['openrouter'],
   webSearchProviders: ['wikipedia', 'tavily'],
 };
@@ -145,7 +158,7 @@ describe('ConfigService', () => {
   });
 
   it('normalizes null list fields from the API', async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse({ ...config, templates: null, supportedAiProviders: null, webSearchProviders: null }));
+    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse({ ...config, templates: null, supportedAiProviders: null, webSearchProviders: null, aiProviderDescriptors: null }));
 
     service.config.reload();
     await vi.waitFor(() => {
@@ -154,6 +167,7 @@ describe('ConfigService', () => {
 
     expect(service.config.value()?.config.supportedAiProviders).toEqual([]);
     expect(service.config.value()?.config.webSearchProviders).toEqual([]);
+    expect(service.config.value()?.config.aiProviderDescriptors).toEqual([]);
   });
 
   it('sends If-Match when updating and returns the new ETag', async () => {

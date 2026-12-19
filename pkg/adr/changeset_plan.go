@@ -3,7 +3,6 @@ package adr
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"uuid"
@@ -67,8 +66,8 @@ func (r *FSAdrRepository) PlanChangeSet(changes []Change) (*ChangeSetPlan, error
 				return nil, invalidChangeSet("change %d: create requires an id", i)
 			}
 			parsed, parseErr := uuid.Parse(id)
-			if parseErr != nil || UUIDVersion(parsed) != 4 {
-				return nil, invalidChangeSet("change %d: id %q is not a UUID v4", i, id)
+			if parseErr != nil || UUIDVersion(parsed) != 4 || !isCanonicalUUIDv4(id) {
+				return nil, invalidChangeSet("change %d: id %q is not a canonical lowercase UUID v4", i, id)
 			}
 			key := strings.ToLower(id)
 			if plannedUUID[key] {
@@ -158,10 +157,15 @@ func (r *FSAdrRepository) PlanChangeSet(changes []Change) (*ChangeSetPlan, error
 		a := p.change.ADR
 		oldBytes := []byte(nil)
 		if p.current != nil {
-			var readErr error
-			oldBytes, readErr = os.ReadFile(p.current.Path)
-			if readErr != nil {
-				return nil, fmt.Errorf("read %s: %w", filepath.Base(p.current.Path), readErr)
+			oldBytes = p.current.data
+			if oldBytes == nil {
+				read, _, readErr := readFileStable(p.current.Path)
+				if readErr != nil {
+					return nil, fmt.Errorf("read %s: %w", filepath.Base(p.current.Path), readErr)
+				}
+				oldBytes = read
+				p.current.data = read
+				p.current.etag = ComputeETag(read)
 			}
 			// Preserve comments, key order, scalar styles, BOM, and line
 			// endings exactly as a manual edit does.

@@ -136,7 +136,7 @@ func RunAIStatus(env Env, opts AIStatusOptions) error {
 		report.ConnectionTests = runAIStatusConnectionTests(project, store, opts)
 	}
 	report.Ready = report.AIEnabled && providerName != "" &&
-		(providerName == config.ProviderFake || keyConfigured) &&
+		(config.ProviderKeyless(providerName) || keyConfigured) &&
 		report.ChatModel != "" && report.EmbeddingModel != ""
 
 	if format == "json" {
@@ -156,13 +156,12 @@ func RunAIStatus(env Env, opts AIStatusOptions) error {
 	providerLabel := "not configured"
 	if providerName != "" {
 		providerLabel = providerName
-		if providerName == config.ProviderOpenCode {
-			switch report.Plan {
-			case config.OpenCodePlanPayg:
-				providerLabel += " (pay-as-you-go)"
-			default:
-				providerLabel += " (Go)"
+		if config.ProviderDefaultPlan(providerName) != "" {
+			plan := report.Plan
+			if plan == "" {
+				plan = config.ProviderDefaultPlan(providerName)
 			}
+			providerLabel += " (" + config.ProviderPlanLabel(providerName, plan) + ")"
 		}
 	}
 	fmt.Fprintf(env.Stdout, "AI enabled: %s\n", yesNo(report.AIEnabled))

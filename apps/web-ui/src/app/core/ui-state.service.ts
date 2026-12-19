@@ -1,6 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { firstValueFrom, timeout } from 'rxjs';
+import { getUiState, patchUiState } from './api/generated';
 import { LogService } from './log.service';
 
 export type UiTheme = 'system' | 'light' | 'dark';
@@ -45,6 +44,18 @@ const EDITOR_TABS: readonly UiEditorTab[] = ['write', 'preview'];
 const CHAT_MODES: readonly UiChatMode[] = ['read', 'edit'];
 const REVIEW_MODES: readonly UiReviewMode[] = ['blocks', 'file'];
 
+interface RawUiState {
+  theme?: unknown;
+  language?: unknown;
+  editorMode?: unknown;
+  editorTab?: unknown;
+  chatMode?: unknown;
+  reviewMode?: unknown;
+  adrPreviewCollapsed?: unknown;
+  searchAnswerCollapsed?: unknown;
+  adrTocCollapsed?: unknown;
+}
+
 /**
  * Client for `GET/PATCH /api/ui-state`. Preferences live in the project's
  * git-ignored YAML file, not `localStorage`: `dfcli web` uses an ephemeral
@@ -52,43 +63,48 @@ const REVIEW_MODES: readonly UiReviewMode[] = ['blocks', 'file'];
  */
 @Injectable({ providedIn: 'root' })
 export class UiStateService {
-  private readonly http = inject(HttpClient, { optional: true });
   private readonly log = inject(LogService).getInstance('UiStateService');
 
   /** Loads the complete state, or null when the backend is unreachable. */
   async load(): Promise<UiState | null> {
-    if (this.http === null) {
-      return null;
-    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UI_STATE_TIMEOUT_MS);
     try {
-      const raw = await firstValueFrom(
-        this.http.get<Partial<UiState>>('/api/ui-state').pipe(timeout(UI_STATE_TIMEOUT_MS)),
-      );
-      return normalizeState(raw);
+      const result = await getUiState({ signal: controller.signal });
+      if (result.error || result.data === undefined) {
+        this.log.warn('loading UI state failed', result.error);
+        return null;
+      }
+      return normalizeState(result.data);
     } catch (err) {
       this.log.warn('loading UI state failed', err);
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
   /** Partial merge: only the keys sent are changed by the server. */
   async patch(patch: Partial<UiState>): Promise<boolean> {
-    if (this.http === null) {
-      return false;
-    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UI_STATE_TIMEOUT_MS);
     try {
-      await firstValueFrom(
-        this.http.patch<Partial<UiState>>('/api/ui-state', patch).pipe(timeout(UI_STATE_TIMEOUT_MS)),
-      );
+      const result = await patchUiState({ body: patch, signal: controller.signal });
+      if (result.error || result.data === undefined) {
+        this.log.warn('saving UI state failed', result.error);
+        return false;
+      }
       return true;
     } catch (err) {
       this.log.warn('saving UI state failed', err);
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 }
 
-function normalizeState(raw: Partial<UiState> | null | undefined): UiState {
+function normalizeState(raw: RawUiState | null | undefined): UiState {
   return {
     theme: pick(raw?.theme, THEMES, DEFAULT_UI_STATE.theme),
     language: pick(raw?.language, LANGUAGES, DEFAULT_UI_STATE.language),
@@ -96,12 +112,16 @@ function normalizeState(raw: Partial<UiState> | null | undefined): UiState {
     editorTab: pick(raw?.editorTab, EDITOR_TABS, DEFAULT_UI_STATE.editorTab),
     chatMode: pick(raw?.chatMode, CHAT_MODES, DEFAULT_UI_STATE.chatMode),
     reviewMode: pick(raw?.reviewMode, REVIEW_MODES, DEFAULT_UI_STATE.reviewMode),
-    adrPreviewCollapsed: typeof raw?.adrPreviewCollapsed === 'boolean' ? raw.adrPreviewCollapsed : DEFAULT_UI_STATE.adrPreviewCollapsed,
-    searchAnswerCollapsed: typeof raw?.searchAnswerCollapsed === 'boolean' ? raw.searchAnswerCollapsed : DEFAULT_UI_STATE.searchAnswerCollapsed,
-    adrTocCollapsed: typeof raw?.adrTocCollapsed === 'boolean' ? raw.adrTocCollapsed : DEFAULT_UI_STATE.adrTocCollapsed,
+    adrPreviewCollapsed: booleanOr(raw?.adrPreviewCollapsed, DEFAULT_UI_STATE.adrPreviewCollapsed),
+    searchAnswerCollapsed: booleanOr(raw?.searchAnswerCollapsed, DEFAULT_UI_STATE.searchAnswerCollapsed),
+    adrTocCollapsed: booleanOr(raw?.adrTocCollapsed, DEFAULT_UI_STATE.adrTocCollapsed),
   };
 }
 
-function pick<T extends string>(value: string | undefined, allowed: readonly T[], fallback: T): T {
-  return value !== undefined && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+function booleanOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
 }

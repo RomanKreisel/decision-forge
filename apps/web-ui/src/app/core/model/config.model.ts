@@ -1,6 +1,7 @@
-import type { AiKeyStatusBody, AiModelBody, AiPromptBody, AiTestResultBody, ConfigBody, ConfigTemplateRefBody } from '../api/generated';
+import type { AiKeyStatusBody, AiModelBody, AiPromptBody, AiProviderDescriptorBody, AiTestResultBody, ConfigBody, ConfigTemplateRefBody } from '../api/generated';
 
 export type ProjectConfigTemplate = ConfigTemplateRefBody;
+export type AiProviderDescriptor = AiProviderDescriptorBody;
 
 /** The project configuration as loaded from the API, with list fields normalized. */
 export type ProjectConfig = Omit<
@@ -13,12 +14,14 @@ export type ProjectConfig = Omit<
   | 'aiOpencodePlan'
   | 'aiKeyScope'
   | 'aiProviderDefaults'
+  | 'aiProviderDescriptors'
   | 'projectId'
 > & {
   aiProvider: string;
   aiOpencodePlan?: string;
   aiKeyScope?: 'global' | 'project';
   aiProviderDefaults?: Record<string, AiProviderDefaults>;
+  aiProviderDescriptors: AiProviderDescriptor[];
   projectId?: string;
   labels: string[];
   templates: ProjectConfigTemplate[];

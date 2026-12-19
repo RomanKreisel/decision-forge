@@ -17,6 +17,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
@@ -99,10 +100,14 @@ type Registry interface {
 }
 
 // UsageCollector accumulates token usage and estimated cost for one run.
+// Tool-triggered provider calls (for example bounded ADR summary generation)
+// may report usage concurrently, so all access is synchronized.
 type UsageCollector struct {
-	Usage provider.Usage
-	cost  float64
-	cap   float64
+	mu       sync.Mutex
+	Usage    provider.Usage
+	cost     float64
+	cap      float64
+	unpriced bool
 }
 
 // NewUsageCollector starts accounting with the given per-run cost cap.
@@ -111,24 +116,84 @@ func NewUsageCollector(capUSD float64) *UsageCollector {
 }
 
 // Add merges provider usage and returns the accumulated estimated cost.
-// Unknown-cost runs (cap disabled) never trip the cap.
+// Unknown-cost runs (cap disabled) never trip the cap; with a cap enabled an
+// unpriced addition fails closed instead of silently accruing zero cost.
 func (u *UsageCollector) Add(usage provider.Usage, priceIn, priceOut float64, priced bool) float64 {
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	u.Usage.PromptTokens += usage.PromptTokens
 	u.Usage.CompletionTokens += usage.CompletionTokens
 	u.Usage.TotalTokens += usage.TotalTokens
 	if priced {
 		u.cost += float64(usage.PromptTokens)*priceIn + float64(usage.CompletionTokens)*priceOut
+	} else if u.cap > 0 {
+		u.unpriced = true
 	}
 	return u.cost
 }
 
-// Exceeded reports whether the accumulated cost passed the cap.
+// Exceeded reports whether the accumulated cost passed the cap, or whether a
+// capped run added usage whose price was unknown.
 func (u *UsageCollector) Exceeded() bool {
-	return u.cap > 0 && u.cost > u.cap
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.cap > 0 && (u.unpriced || u.cost > u.cap)
+}
+
+// Unpriced reports whether usage was added without known pricing under a cap.
+func (u *UsageCollector) Unpriced() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.unpriced
 }
 
 // Cost reports the accumulated estimated cost.
-func (u *UsageCollector) Cost() float64 { return u.cost }
+func (u *UsageCollector) Cost() float64 {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.cost
+}
+
+// Snapshot returns a consistent copy of the accumulated usage and cost.
+func (u *UsageCollector) Snapshot() (provider.Usage, float64) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.Usage, u.cost
+}
+
+// UsageRecorder charges usage produced by a nested provider call (for example
+// a tool-triggered summary request) to the active run.
+type UsageRecorder func(model string, usage provider.Usage)
+
+type usageRecorderKey struct{}
+
+// WithUsageRecorder attaches a run-scoped usage sink to ctx. It is used by the
+// loop so nested tool provider calls are counted toward the run collector and
+// cost cap.
+func WithUsageRecorder(ctx context.Context, recorder UsageRecorder) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if recorder == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, usageRecorderKey{}, recorder)
+}
+
+// RecordUsage reports nested provider usage to the active run recorder, when
+// one is attached. Contexts outside a run ignore the call.
+func RecordUsage(ctx context.Context, model string, usage provider.Usage) {
+	if ctx == nil {
+		return
+	}
+	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 && usage.TotalTokens == 0 {
+		return
+	}
+	recorder, _ := ctx.Value(usageRecorderKey{}).(UsageRecorder)
+	if recorder != nil {
+		recorder(model, usage)
+	}
+}
 
 // Observer receives the run events defined by the SSE ADR. Implementations
 // map them to transport payloads.
@@ -147,8 +212,11 @@ type RunOptions struct {
 	Model    string
 	Messages []provider.Message
 	Limits   Limits
+	// SessionID is an optional request-scoped conversation session passed to
+	// providers that route or cache by conversation.
+	SessionID string
 	// PinnedContext, when set, is refreshed before every model round and kept
-	// in one system message outside normal context compaction. PinnedIndex is
+	// in one pinned data message outside normal context compaction. PinnedIndex is
 	// the reserved message index; when negative the loop inserts one after the
 	// initial system prompt.
 	PinnedContext func(ctx context.Context) (string, error)
@@ -170,9 +238,15 @@ type Loop struct {
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
-// New creates a loop. pricer may be nil (cost cap then relies on tokens only
-// being enforced when prices are known — with nil pricer the cap is disabled).
+// New creates a loop. pricer may be nil; when the provider itself implements
+// provider.Pricer it is used as the pricer. A configured cost cap fails closed
+// when no price can be resolved.
 func New(p provider.Provider, registry Registry, pricer provider.Pricer) *Loop {
+	if pricer == nil {
+		if priced, ok := p.(provider.Pricer); ok {
+			pricer = priced
+		}
+	}
 	return &Loop{provider: p, registry: registry, pricer: pricer, sleep: defaultSleep}
 }
 
@@ -383,7 +457,10 @@ func writeNeedsRead(name, arguments string) (string, bool) {
 		if json.Unmarshal([]byte(arguments), &args) != nil {
 			return "", false
 		}
-		if args.Body == nil || strings.TrimSpace(*args.Body) == "" {
+		// Any present body — including an empty or whitespace-only one — is a
+		// document edit and must not bypass the fresh-read guard. The tool also
+		// rejects whitespace-only bodies so they cannot wipe the body.
+		if args.Body == nil {
 			return "", false
 		}
 		return args.Reference, true
@@ -398,6 +475,23 @@ func (l *Loop) Run(ctx context.Context, opts RunOptions, obs Observer) error {
 	obs.RunStarted(opts.Model)
 	limits := opts.Limits
 	accounting := NewUsageCollector(limits.CostCapUSD)
+	runCtx := WithUsageRecorder(ctx, func(model string, usage provider.Usage) {
+		priceIn, priceOut, priced := l.resolvePrice(ctx, model)
+		accounting.Add(usage, priceIn, priceOut, priced)
+	})
+	if err := ctx.Err(); err != nil {
+		return l.fail(obs, errCodeForContext(ctx), "run cancelled or timed out")
+	}
+	priceIn, priceOut, priced := l.resolvePrice(ctx, opts.Model)
+	if limits.CostCapUSD > 0 && !priced {
+		if err := ctx.Err(); err != nil {
+			return l.fail(obs, errCodeForContext(ctx), "run cancelled or timed out")
+		}
+		return l.fail(obs, ErrCodeBudgetExceeded, fmt.Sprintf(
+			"cannot enforce the cost cap of %.2f USD: pricing for model %q is unavailable; choose a priced model or disable the cap with ai_cost_cap_usd: 0",
+			limits.CostCapUSD, opts.Model,
+		))
+	}
 
 	messages := append([]provider.Message(nil), opts.Messages...)
 	toolMeta := make(map[string]ToolResultMeta)
@@ -430,24 +524,29 @@ func (l *Loop) Run(ctx context.Context, opts RunOptions, obs Observer) error {
 			}
 		}
 		if pinnedIndex >= 0 {
-			content, pinnedErr := opts.PinnedContext(ctx)
+			content, pinnedErr := opts.PinnedContext(runCtx)
 			if pinnedErr != nil {
 				return l.fail(obs, ErrCodeProviderError, fmt.Sprintf("build corpus index: %v", pinnedErr))
 			}
 			messages[pinnedIndex].Content = content
 		}
 		reportContext()
-		text, calls, finish, usage, err := l.streamRound(ctx, opts.Model, messages, obs)
+		outcome, err := l.streamRound(ctx, opts.Model, opts.SessionID, messages, obs)
 		if err != nil {
+			// Failed attempts still consumed tokens; account for them before
+			// surfacing the provider/retry failure.
+			accounting.Add(outcome.usage, priceIn, priceOut, priced)
 			return l.fail(obs, errCodeFor(err), err.Error())
 		}
-		used := usage.PromptTokens
-		estimated := used <= 0
-		if estimated {
+		text, calls, finish, usage := outcome.text, outcome.calls, outcome.finish, outcome.usage
+		used := outcome.contextPromptTokens
+		estimated := outcome.contextEstimated
+		if used <= 0 {
 			used = estimatePromptTokens(messages, toolDefsChars)
+			estimated = true
 		}
 		obs.ContextUsage(used, opts.ContextWindowTokens, estimated)
-		l.addUsage(accounting, opts.Model, usage)
+		accounting.Add(usage, priceIn, priceOut, priced)
 		if accounting.Exceeded() {
 			return l.fail(obs, ErrCodeBudgetExceeded, fmt.Sprintf("run exceeded the cost cap of %.2f USD", limits.CostCapUSD))
 		}
@@ -459,7 +558,8 @@ func (l *Loop) Run(ctx context.Context, opts RunOptions, obs Observer) error {
 		messages = append(messages, assistant)
 
 		if finish != provider.FinishToolCall || len(calls) == 0 {
-			obs.RunFinished(accounting.Usage, accounting.Cost())
+			usageTotal, cost := accounting.Snapshot()
+			obs.RunFinished(usageTotal, cost)
 			return nil
 		}
 
@@ -509,9 +609,12 @@ func (l *Loop) Run(ctx context.Context, opts RunOptions, obs Observer) error {
 				}
 			}
 			obs.ToolStarted(call.Name, summarizeArguments(call.Arguments))
-			result, runErr := tool.Run(ctx, call.Arguments)
+			result, runErr := tool.Run(runCtx, call.Arguments)
 			if runErr != nil {
 				obs.ToolFinished(call.Name, false, runErr.Error(), "", nil, nil)
+				if accounting.Exceeded() {
+					return l.fail(obs, ErrCodeBudgetExceeded, budgetExceededMessage(limits.CostCapUSD, accounting.Unpriced()))
+				}
 				messages = append(messages, provider.Message{
 					Role: provider.RoleTool, ToolCallID: call.ID,
 					Content: fmt.Sprintf("Tool %s failed: %v", call.Name, runErr),
@@ -526,6 +629,9 @@ func (l *Loop) Run(ctx context.Context, opts RunOptions, obs Observer) error {
 				continue
 			}
 			obs.ToolFinished(call.Name, true, result.Summary, result.Detail, result.Results, result.Target)
+			if accounting.Exceeded() {
+				return l.fail(obs, ErrCodeBudgetExceeded, budgetExceededMessage(limits.CostCapUSD, accounting.Unpriced()))
+			}
 			messages = append(messages, provider.Message{
 				Role: provider.RoleTool, ToolCallID: call.ID, Content: result.Content,
 			})
@@ -579,53 +685,98 @@ func (l *Loop) Run(ctx context.Context, opts RunOptions, obs Observer) error {
 	}
 }
 
+// roundOutcome is the result of one provider round: the final assistant text,
+// tool calls, finish reason, aggregated usage (including failed attempts), and
+// the prompt estimate used for context reporting.
+type roundOutcome struct {
+	text                string
+	calls               []provider.ToolCall
+	finish              string
+	usage               provider.Usage
+	contextPromptTokens int
+	contextEstimated    bool
+}
+
+// attemptResult is one stream attempt. emitted reports whether any text delta
+// already reached the observer; such an attempt must not be retried because the
+// UI and transcript cannot un-append it.
+type attemptResult struct {
+	text    string
+	calls   []provider.ToolCall
+	finish  string
+	usage   provider.Usage
+	emitted bool
+}
+
 // streamRound performs one provider round with retries and streams its events
-// to the observer, returning the assembled text, tool calls, finish reason,
-// and usage.
-func (l *Loop) streamRound(ctx context.Context, model string, messages []provider.Message, obs Observer) (string, []provider.ToolCall, string, provider.Usage, error) {
+// to the observer. Usage from failed attempts is accumulated, and a retry is
+// only allowed while the failed attempt emitted no observer deltas.
+func (l *Loop) streamRound(ctx context.Context, model, sessionID string, messages []provider.Message, obs Observer) (roundOutcome, error) {
 	var lastErr error
+	var totalUsage provider.Usage
+	promptEstimate := estimatePromptTokens(messages, toolDefinitionChars(l.registry.Definitions()))
 	for attempt := 0; attempt <= MaxRetries; attempt++ {
 		if attempt > 0 {
 			if err := l.sleep(ctx, backoff(attempt)); err != nil {
-				return "", nil, "", provider.Usage{}, err
+				return roundOutcome{usage: totalUsage}, err
 			}
 		}
-		text, calls, finish, usage, err := l.oneStreamAttempt(ctx, model, messages, obs)
+		result, err := l.oneStreamAttempt(ctx, model, sessionID, messages, obs)
+		attemptUsage := result.usage
+		if attemptUsage.PromptTokens <= 0 {
+			attemptUsage.PromptTokens = promptEstimate
+		}
+		if attemptUsage.CompletionTokens <= 0 {
+			attemptUsage.CompletionTokens = len(result.text) / 4
+		}
+		if attemptUsage.TotalTokens <= 0 {
+			attemptUsage.TotalTokens = attemptUsage.PromptTokens + attemptUsage.CompletionTokens
+		}
+		totalUsage = addUsageTotals(totalUsage, attemptUsage)
 		if err == nil {
-			if usage.Empty() {
-				// Character-based estimation fallback (~4 chars/token) so the
-				// accounting progresses even when the provider omits usage.
-				usage.CompletionTokens = len(text) / 4
-				usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-			}
-			return text, calls, finish, usage, nil
+			return roundOutcome{
+				text: result.text, calls: result.calls, finish: result.finish, usage: totalUsage,
+				contextPromptTokens: result.usage.PromptTokens,
+				contextEstimated:    result.usage.PromptTokens <= 0,
+			}, nil
 		}
 		var streamErr *provider.StreamError
-		if errors.As(err, &streamErr) && streamErr.Retryable {
+		if errors.As(err, &streamErr) && streamErr.Retryable && !result.emitted {
 			lastErr = err
 			continue
 		}
-		return "", nil, "", provider.Usage{}, err
+		return roundOutcome{usage: totalUsage}, err
 	}
-	return "", nil, "", provider.Usage{}, fmt.Errorf("provider kept failing after %d retries: %w", MaxRetries, lastErr)
+	return roundOutcome{usage: totalUsage}, fmt.Errorf("provider kept failing after %d retries: %w", MaxRetries, lastErr)
+}
+
+func addUsageTotals(a, b provider.Usage) provider.Usage {
+	return provider.Usage{
+		PromptTokens:     a.PromptTokens + b.PromptTokens,
+		CompletionTokens: a.CompletionTokens + b.CompletionTokens,
+		TotalTokens:      a.TotalTokens + b.TotalTokens,
+	}
 }
 
 // oneStreamAttempt streams one completion, forwarding deltas to the observer
-// and assembling fragmented tool calls by index.
-func (l *Loop) oneStreamAttempt(ctx context.Context, model string, messages []provider.Message, obs Observer) (string, []provider.ToolCall, string, provider.Usage, error) {
+// and assembling fragmented tool calls by index. The attempt usage is returned
+// even on failure so the caller can account for failed-attempt tokens.
+func (l *Loop) oneStreamAttempt(ctx context.Context, model, sessionID string, messages []provider.Message, obs Observer) (attemptResult, error) {
 	stream, err := l.provider.StreamChat(ctx, provider.ChatRequest{
-		Model:    model,
-		Messages: messages,
-		Tools:    l.registry.Definitions(),
+		Model:     model,
+		Messages:  messages,
+		Tools:     l.registry.Definitions(),
+		SessionID: sessionID,
 	})
 	if err != nil {
-		return "", nil, "", provider.Usage{}, err
+		return attemptResult{}, err
 	}
 	defer func() { _ = stream.Close() }()
 
 	var text strings.Builder
 	var usage provider.Usage
 	finish := ""
+	emitted := false
 	type assembling struct {
 		id        string
 		name      string
@@ -633,18 +784,27 @@ func (l *Loop) oneStreamAttempt(ctx context.Context, model string, messages []pr
 	}
 	byIndex := map[int]*assembling{}
 	var order []int
+	failure := func(err error) (attemptResult, error) {
+		return attemptResult{text: text.String(), usage: usage, emitted: emitted}, err
+	}
 	for {
 		event, err := stream.Next()
 		if errors.Is(err, provider.ErrStreamEnd) {
 			break
 		}
 		if err != nil {
-			return "", nil, "", usage, err
+			return failure(err)
 		}
 		switch event.Kind {
 		case provider.EventTextDelta:
+			if event.TextDelta == "" {
+				continue
+			}
 			text.WriteString(event.TextDelta)
-			obs.MessageDelta(event.TextDelta)
+			if obs != nil {
+				obs.MessageDelta(event.TextDelta)
+			}
+			emitted = true
 		case provider.EventToolCall:
 			entry := byIndex[event.ToolCall.Index]
 			if entry == nil {
@@ -660,41 +820,68 @@ func (l *Loop) oneStreamAttempt(ctx context.Context, model string, messages []pr
 			}
 			entry.arguments.WriteString(event.ToolCall.ArgumentsDelta)
 		case provider.EventFinish:
-			finish = event.FinishReason
+			if event.FinishReason != "" {
+				finish = event.FinishReason
+			}
 		case provider.EventUsage:
 			usage = event.Usage
 		}
 	}
 	if finish == "" {
-		finish = provider.FinishStop
+		// A stream that ends without a finish reason (and without a completing
+		// [DONE] recognized by the adapter) is truncated; never persist it as a
+		// clean successful answer.
+		return failure(&provider.StreamError{Retryable: true, Message: "provider stream ended before a finish reason"})
 	}
 	var calls []provider.ToolCall
 	for _, index := range order {
 		entry := byIndex[index]
 		if entry.name == "" {
-			return "", nil, "", usage, &provider.StreamError{Message: fmt.Sprintf("provider emitted tool call %d without a name", index)}
+			return failure(&provider.StreamError{Message: fmt.Sprintf("provider emitted tool call %d without a name", index)})
 		}
 		arguments := entry.arguments.String()
 		if strings.TrimSpace(arguments) == "" {
 			arguments = "{}"
 		}
 		if !json.Valid([]byte(arguments)) {
-			return "", nil, "", usage, &provider.StreamError{Message: fmt.Sprintf("tool call %q has invalid arguments", entry.name)}
+			return failure(&provider.StreamError{Message: fmt.Sprintf("tool call %q has invalid arguments", entry.name)})
 		}
 		calls = append(calls, provider.ToolCall{ID: entry.id, Name: entry.name, Arguments: arguments})
 	}
-	return text.String(), calls, finish, usage, nil
+	return attemptResult{text: text.String(), calls: calls, finish: finish, usage: usage, emitted: emitted}, nil
 }
 
-// addUsage merges the round's usage into the accounting. With known prices the
-// accumulated cost can trip the cap; without prices the cap stays disabled.
-func (l *Loop) addUsage(accounting *UsageCollector, model string, usage provider.Usage) {
-	priceIn, priceOut := 0.0, 0.0
-	priced := false
-	if l.pricer != nil {
-		priceIn, priceOut, priced = l.pricer.PricePerToken(model)
+// resolvePrice looks up model pricing with the run context when the pricer
+// supports context-aware lookups.
+func (l *Loop) resolvePrice(ctx context.Context, model string) (float64, float64, bool) {
+	if l.pricer == nil {
+		return 0, 0, false
 	}
+	if contextPricer, ok := l.pricer.(provider.ContextPricer); ok {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		return contextPricer.PricePerTokenContext(ctx, model)
+	}
+	return l.pricer.PricePerToken(model)
+}
+
+// addUsage merges the round's usage into the accounting using the configured
+// pricer. Run resolves pricing before the first request and fails closed when a
+// cap is configured; this helper remains for callers that account directly.
+func (l *Loop) addUsage(accounting *UsageCollector, model string, usage provider.Usage) {
+	priceIn, priceOut, priced := l.resolvePrice(context.Background(), model)
 	accounting.Add(usage, priceIn, priceOut, priced)
+}
+
+func budgetExceededMessage(capUSD float64, unpriced bool) string {
+	if unpriced {
+		return fmt.Sprintf(
+			"cannot enforce the cost cap of %.2f USD: pricing for a tool-triggered model is unavailable; choose a priced model or disable the cap with ai_cost_cap_usd: 0",
+			capUSD,
+		)
+	}
+	return fmt.Sprintf("run exceeded the cost cap of %.2f USD", capUSD)
 }
 
 // ReadsBeforeReminder is how many ADR reads may happen without a write before

@@ -270,6 +270,7 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
   private readonly snackBar = inject(MatSnackBar);
   private readonly attachments = inject(AttachmentService);
   private readonly resolver = inject(AttachmentResolverService);
+  private readonly attachmentScope = this.resolver.createScope();
   private readonly destroyRef = inject(DestroyRef);
   private readonly hostRef = inject(ElementRef) as ElementRef<HTMLElement>;
   private readonly viewerHost = viewChild<ElementRef<HTMLDivElement>>('viewerHost');
@@ -365,7 +366,7 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
         clearTimeout(this.previewTimer);
       }
       this.destroyEditors();
-      this.resolver.releaseAll();
+      this.attachmentScope.release();
     });
   }
 
@@ -397,7 +398,7 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
     host.removeEventListener('pointerdown', this.markInteraction, { capture: true });
     host.removeEventListener('keydown', this.markInteraction, { capture: true });
     this.destroyEditors();
-    this.resolver.releaseAll();
+    this.attachmentScope.release();
   }
 
   /** Opens the ADR link picker and inserts the chosen link in the active surface. */
@@ -820,7 +821,7 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
       return;
     }
     host.innerHTML = renderMarkdown(markdown, { stripFrontMatter: this.frontMatter() });
-    void this.resolver.hydrate(host);
+    void this.attachmentScope.hydrate(host);
     void renderMermaidIn(host, this.mermaidOptions());
   }
 
@@ -831,7 +832,7 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
     }
     host.innerHTML = renderMarkdown(this.markdown(), { stripFrontMatter: this.frontMatter() });
     this.toc.set(this.collectToc(host));
-    void this.resolver.hydrate(host);
+    void this.attachmentScope.hydrate(host);
     void renderMermaidIn(host, this.mermaidOptions());
   }
 
@@ -927,7 +928,7 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
     if (!url.startsWith('attachments/') && !url.startsWith('adr://attachment/')) {
       return url;
     }
-    return this.resolver.ensure(url);
+    return this.attachmentScope.ensure(url);
   }
 
   /** Downloads a non-image attachment link instead of navigating to it. */

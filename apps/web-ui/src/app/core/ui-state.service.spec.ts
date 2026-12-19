@@ -1,36 +1,49 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { UiStateService } from './ui-state.service';
 import { LogService } from './log.service';
+import { useHttpClientBaseUrl } from './api/testing';
+
+function mockFetchResponse(
+  body: unknown,
+  { ok = true, status = 200 }: { ok?: boolean; status?: number } = {},
+): Response {
+  const text = JSON.stringify(body);
+  return {
+    ok,
+    status,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    text: async () => text,
+    json: async () => body,
+  } as unknown as Response;
+}
+
+function lastRequest(): Request {
+  return vi.mocked(globalThis.fetch).mock.calls.at(-1)?.[0] as Request;
+}
 
 describe('UiStateService', () => {
   let service: UiStateService;
-  let httpTesting: HttpTestingController;
+
+  useHttpClientBaseUrl();
 
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
         { provide: LogService, useValue: { getInstance: () => ({ warn: () => undefined }) } },
       ],
     });
     service = TestBed.inject(UiStateService);
-    httpTesting = TestBed.inject(HttpTestingController);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(mockFetchResponse({}));
   });
 
   afterEach(() => {
-    httpTesting.verify();
+    vi.restoreAllMocks();
     TestBed.resetTestingModule();
   });
 
   it('loads the complete state from the server store', async () => {
-    const loading = service.load();
-    const request = httpTesting.expectOne('/api/ui-state');
-    expect(request.request.method).toBe('GET');
-    request.flush({
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(mockFetchResponse({
       theme: 'dark',
       language: 'de',
       editorMode: 'markdown',
@@ -40,9 +53,9 @@ describe('UiStateService', () => {
       adrPreviewCollapsed: true,
       searchAnswerCollapsed: true,
       adrTocCollapsed: false,
-    });
+    }));
 
-    await expect(loading).resolves.toEqual({
+    await expect(service.load()).resolves.toEqual({
       theme: 'dark',
       language: 'de',
       editorMode: 'markdown',
@@ -53,20 +66,22 @@ describe('UiStateService', () => {
       searchAnswerCollapsed: true,
       adrTocCollapsed: false,
     });
+    const request = lastRequest();
+    expect(request.method).toBe('GET');
+    expect(request.url.endsWith('/api/ui-state')).toBe(true);
   });
 
   it('falls back to the documented defaults for invalid values', async () => {
-    const loading = service.load();
-    httpTesting.expectOne('/api/ui-state').flush({
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(mockFetchResponse({
       theme: 'neon',
       language: 'fr',
       editorMode: 'plain',
       editorTab: 'side',
       chatMode: 'ask',
       reviewMode: 'list',
-    });
+    }));
 
-    await expect(loading).resolves.toEqual({
+    await expect(service.load()).resolves.toEqual({
       theme: 'system',
       language: 'auto',
       editorMode: 'wysiwyg',
@@ -80,24 +95,21 @@ describe('UiStateService', () => {
   });
 
   it('returns null instead of failing the app when the request fails', async () => {
-    const loading = service.load();
-    httpTesting.expectOne('/api/ui-state').flush('boom', { status: 500, statusText: 'Server Error' });
-    await expect(loading).resolves.toBeNull();
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(mockFetchResponse({ detail: 'boom' }, { ok: false, status: 500 }));
+    await expect(service.load()).resolves.toBeNull();
   });
 
   it('patches only the provided keys', async () => {
-    const saving = service.patch({ theme: 'light' });
-    const request = httpTesting.expectOne('/api/ui-state');
-    expect(request.request.method).toBe('PATCH');
-    expect(request.request.body).toEqual({ theme: 'light' });
-    request.flush({ theme: 'light' });
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(mockFetchResponse({ theme: 'light' }));
 
-    await expect(saving).resolves.toBe(true);
+    await expect(service.patch({ theme: 'light' })).resolves.toBe(true);
+    const request = lastRequest();
+    expect(request.method).toBe('PATCH');
+    expect(JSON.parse(await request.text())).toEqual({ theme: 'light' });
   });
 
   it('reports a failed patch without throwing', async () => {
-    const saving = service.patch({ chatMode: 'read' });
-    httpTesting.expectOne('/api/ui-state').flush('boom', { status: 500, statusText: 'Server Error' });
-    await expect(saving).resolves.toBe(false);
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(mockFetchResponse({ detail: 'boom' }, { ok: false, status: 500 }));
+    await expect(service.patch({ chatMode: 'read' })).resolves.toBe(false);
   });
 });

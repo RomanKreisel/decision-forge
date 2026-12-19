@@ -16,6 +16,9 @@ import (
 type Options struct {
 	// Dirs are the directories to scan (ADR and template directories).
 	Dirs []string
+	// ExtraFiles are individual files to watch (for example the project
+	// configuration files) even when they are outside the scanned directories.
+	ExtraFiles []string
 	// Interval is the polling interval. Defaults to 1s.
 	Interval time.Duration
 	// Debounce is the quiet window before an event is emitted. Defaults to 250ms.
@@ -37,6 +40,8 @@ var ignoreNames = map[string]bool{
 type Watcher struct {
 	opts    Options
 	mu      sync.Mutex
+	dirs    []string
+	files   []string
 	seen    map[string]fileState
 	stop    chan struct{}
 	done    chan struct{}
@@ -57,7 +62,11 @@ func New(opts Options) *Watcher {
 	if opts.Debounce <= 0 {
 		opts.Debounce = 250 * time.Millisecond
 	}
-	return &Watcher{opts: opts, seen: map[string]fileState{}, stop: make(chan struct{}), done: make(chan struct{})}
+	dirs := append([]string(nil), opts.Dirs...)
+	files := append([]string(nil), opts.ExtraFiles...)
+	opts.Dirs = dirs
+	opts.ExtraFiles = files
+	return &Watcher{opts: opts, dirs: dirs, files: files, seen: map[string]fileState{}, stop: make(chan struct{}), done: make(chan struct{})}
 }
 
 // Start begins polling. It is idempotent.
@@ -68,7 +77,12 @@ func (w *Watcher) Start() {
 		return
 	}
 	w.started = true
-	w.seen = w.scan()
+	dirs := append([]string(nil), w.dirs...)
+	files := append([]string(nil), w.files...)
+	w.mu.Unlock()
+	seen := scanDirs(dirs, files)
+	w.mu.Lock()
+	w.seen = seen
 	w.mu.Unlock()
 
 	go func() {
@@ -84,6 +98,28 @@ func (w *Watcher) Start() {
 			}
 		}
 	}()
+}
+
+// SetDirs replaces the watched directories, for example after a config change
+// moves adr_dir or adds a template directory. The new set is scanned
+// immediately so changes in the old and new directories are both reported.
+func (w *Watcher) SetDirs(dirs []string) {
+	next := append([]string(nil), dirs...)
+	w.mu.Lock()
+	w.opts.Dirs = next
+	w.dirs = next
+	started := w.started
+	w.mu.Unlock()
+	if !started {
+		return
+	}
+	w.mu.Lock()
+	files := append([]string(nil), w.files...)
+	w.mu.Unlock()
+	seen := scanDirs(next, files)
+	w.mu.Lock()
+	w.seen = seen
+	w.mu.Unlock()
 }
 
 // Stop ends polling and waits for the loop to exit.
@@ -110,7 +146,11 @@ func (w *Watcher) Stop() {
 // poll compares the current scan with the last one and schedules one debounced
 // callback per burst.
 func (w *Watcher) poll() {
-	current := w.scan()
+	w.mu.Lock()
+	dirs := append([]string(nil), w.dirs...)
+	files := append([]string(nil), w.files...)
+	w.mu.Unlock()
+	current := scanDirs(dirs, files)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	changed := len(current) != len(w.seen)
@@ -136,9 +176,16 @@ func (w *Watcher) poll() {
 	})
 }
 
-func (w *Watcher) scan() map[string]fileState {
+func scanDirs(dirs, extraFiles []string) map[string]fileState {
 	states := map[string]fileState{}
-	for _, dir := range w.opts.Dirs {
+	for _, file := range extraFiles {
+		info, err := os.Stat(file)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		states[file] = fileState{size: info.Size(), modTime: info.ModTime()}
+	}
+	for _, dir := range dirs {
 		_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 			if err != nil || info == nil || info.IsDir() {
 				return nil
@@ -147,7 +194,7 @@ func (w *Watcher) scan() map[string]fileState {
 				return nil
 			}
 			ext := strings.ToLower(filepath.Ext(path))
-			if ext != ".md" && !strings.HasPrefix(filepath.Base(path), ".df-") {
+			if ext != ".md" && !strings.HasPrefix(filepath.Base(path), ".df-") && !inAttachmentsDir(path) {
 				return nil
 			}
 			states[path] = fileState{size: info.Size(), modTime: info.ModTime()}
@@ -155,6 +202,17 @@ func (w *Watcher) scan() map[string]fileState {
 		})
 	}
 	return states
+}
+
+// inAttachmentsDir reports whether a file lives under an attachments
+// directory, where non-Markdown files are corpus content too.
+func inAttachmentsDir(path string) bool {
+	for _, segment := range strings.Split(filepath.ToSlash(path), "/") {
+		if strings.EqualFold(segment, "attachments") {
+			return true
+		}
+	}
+	return false
 }
 
 // ignored reports whether a path is inside a known derived directory.

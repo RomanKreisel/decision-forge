@@ -1,100 +1,61 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import {
+  getAiChange,
+  keepAiChange,
+  keepAiChangeBlock,
+  keepAiChangeGroup,
+  keepAllAiChanges,
+  listAiChanges,
+  restoreAiChange,
+  revertAiChange,
+  revertAiChangeBlock,
+  revertAiChangeGroup,
+  revertAllAiChanges,
+} from './api/generated';
+import type {
+  ChangeActionResultBody,
+  ChangeBlockBody,
+  ChangeDetailBody as ApiChangeDetailBody,
+  ChangeGroupBody as ApiChangeGroupBody,
+  ChangeRecordBody as ApiChangeRecordBody,
+  RestoreChangeBody,
+} from './api/generated';
 import { DataRefreshService } from './data-refresh.service';
 import { LogService } from './log.service';
 import { HTTP_CONFLICT, HTTP_NOT_FOUND } from './http-status';
 
-/** One keep/revert decision unit inside a change record. */
-export interface ChangeBlockBody {
-  id: string;
-  path?: string;
-  oldStartLine: number;
-  oldLineCount: number;
-  newStartLine: number;
-  newLineCount: number;
-  oldText: string;
-  newText: string;
-  /** Up to two unchanged lines above the block. */
-  beforeText?: string;
-  /** Up to two unchanged lines below the block. */
-  afterText?: string;
-  state?: ChangeRecordState;
-}
+export type { ChangeActionResultBody, ChangeBlockBody, RestoreChangeBody };
 
-/** Derived state of a recorded change (server-computed, never stored verbatim). */
-export type ChangeRecordState = 'pending' | 'kept' | 'reverted' | 'stale' | 'blocked' | 'pruned' | 'settled';
-
-/** One tool call's write to one file. */
-export interface ChangeRecordBody {
-  id: string;
-  groupId: string;
-  runId: string;
-  turnId: string;
-  timestamp: string;
-  sequence?: number;
-  target: 'adr' | 'template';
-  operation: 'create' | 'update' | 'delete';
-  path: string;
-  /** Current ADR title, or the template name. */
-  title?: string;
-  adrUuid?: string;
-  templateName?: string;
-  state: ChangeRecordState;
-  added: number;
-  removed: number;
-  /** Number of reviewable blocks; the list does not carry the blocks themselves. */
-  blockCount?: number;
-  blocks?: ChangeBlockBody[];
-  diff?: string;
-  reverseDiff?: string;
+/** Generated list record plus the detail-only content the review page merges in. */
+export type ChangeRecordBody = ApiChangeRecordBody & {
   oldContent?: string;
   newContent?: string;
-  /** Records that block this record's revert (state `blocked`). */
-  blockedBy?: string[];
-  /** Why restoring this record alone would leave the corpus invalid. */
-  blockedReason?: string;
-  /** Non-fatal consequence of reverting this record (e.g. a dangling link). */
-  restoreWarning?: string;
-  /** Human-readable reason key or text for a withdrawn undo. */
-  staleReason?: string;
-}
+  diff?: string;
+  reverseDiff?: string;
+};
 
-/** Every record produced by one tool call. */
-export interface ChangeGroupBody {
-  id: string;
-  summary: string;
-  runId: string;
-  turnId: string;
-  timestamp: string;
+/** Generated detail body; title/blockCount are retained when merged with a list record. */
+export type ChangeDetailBody = ApiChangeDetailBody & {
+  title?: string;
+  blockCount?: number;
+};
+
+/** Generated group with its nullable records normalized to an array for the UI. */
+export type ChangeGroupBody = Omit<ApiChangeGroupBody, 'records'> & {
   records: ChangeRecordBody[];
-  autoKept?: number;
-}
+};
 
 export interface ChangeListBody {
   revision: number;
   groups: ChangeGroupBody[];
 }
 
-/** Full detail of one record: list records carry no diff or content. */
-export interface ChangeDetailBody extends ChangeRecordBody {
-  blocks: ChangeBlockBody[];
-  diff: string;
-  reverseDiff: string;
-  oldContent: string;
-  newContent: string;
-}
+/** Derived state of a recorded change, including legacy display-only states. */
+export type ChangeRecordState = ChangeRecordBody['state'] | 'pruned' | 'settled';
 
-export interface RestoreChangeBody {
-  confirm: boolean;
-  discardKept: boolean;
-}
-
-export interface ChangeActionResultBody {
-  recordIds: string[];
-  kept?: string[];
-  reverted?: string[];
-  failed?: string[];
+interface GeneratedResult {
+  error?: unknown;
+  response?: Response;
 }
 
 /**
@@ -105,7 +66,6 @@ export interface ChangeActionResultBody {
  */
 @Injectable({ providedIn: 'root' })
 export class ChangesService {
-  private readonly http = inject(HttpClient);
   private readonly dataRefresh = inject(DataRefreshService);
   private readonly log = inject(LogService).getInstance('ChangesService');
 
@@ -116,14 +76,15 @@ export class ChangesService {
   private readonly busySignal = signal<string | null>(null);
 
   readonly list = this.listSignal.asReadonly();
-  readonly groups = computed<ChangeGroupBody[]>(() => this.list().groups.filter((group) => (group.records ?? []).length > 0));
+  readonly groups = computed<ChangeGroupBody[]>(() =>
+    this.list().groups.filter((group) => group.records.length > 0));
   readonly loading = this.loadingSignal.asReadonly();
   readonly error = this.errorSignal.asReadonly();
   readonly busy = this.busySignal.asReadonly();
   readonly revision = computed(() => this.list().revision);
 
   /** Flattens every group into record order (write order per group). */
-  readonly records = computed<ChangeRecordBody[]>(() => this.groups().flatMap((group) => group.records ?? []));
+  readonly records = computed<ChangeRecordBody[]>(() => this.groups().flatMap((group) => group.records));
 
   /**
    * Undecided records. `blocked` records are still undecided: the batch
@@ -157,11 +118,14 @@ export class ChangesService {
       return;
     }
     try {
-      const body = await firstValueFrom(
-        this.http.get<ChangeDetailBody>(`/api/ai/changes/${encodeURIComponent(id)}`),
-      );
-      if (body?.id === id) {
-        this.detailSignal.update((current) => new Map(current).set(id, body));
+      const result = await getAiChange({ path: { changeId: id } });
+      const status = result.response?.status;
+      if (result.error || result.data === undefined) {
+        this.log.warn('loading change detail failed', result.error ?? status);
+        return;
+      }
+      if (result.data.id === id) {
+        this.detailSignal.update((current) => new Map(current).set(id, result.data));
       }
     } catch (err) {
       this.log.warn('loading change detail failed', err);
@@ -185,10 +149,15 @@ export class ChangesService {
   async load(): Promise<void> {
     this.loadingSignal.set(true);
     try {
-      const body = await firstValueFrom(this.http.get<ChangeListBody>('/api/ai/changes'));
+      const result = await listAiChanges();
+      if (result.error || result.data === undefined) {
+        throw new Error('errors.chat.changesFailed', {
+          cause: { status: result.response?.status },
+        });
+      }
       this.listSignal.set({
-        revision: body?.revision ?? 0,
-        groups: (body?.groups ?? []).map(normalizeGroup).filter((group) => group.records.length > 0),
+        revision: result.data.revision,
+        groups: (result.data.groups ?? []).map(normalizeGroup).filter((group) => group.records.length > 0),
       });
       this.detailSignal.set(new Map());
       this.errorSignal.set(null);
@@ -201,46 +170,36 @@ export class ChangesService {
   }
 
   async keep(recordId: string): Promise<boolean> {
-    return this.mutate(recordId, this.http.post(`/api/ai/changes/${encodeURIComponent(recordId)}/keep`, {}));
+    return this.mutate(recordId, () => keepAiChange({ path: { changeId: recordId } }));
   }
 
   async revert(recordId: string): Promise<boolean> {
-    return this.mutate(recordId, this.http.post(`/api/ai/changes/${encodeURIComponent(recordId)}/revert`, {}));
+    return this.mutate(recordId, () => revertAiChange({ path: { changeId: recordId } }));
   }
 
   async keepBlock(recordId: string, blockId: string): Promise<boolean> {
-    return this.mutate(
-      recordId,
-      this.http.post(`/api/ai/changes/${encodeURIComponent(recordId)}/blocks/${encodeURIComponent(blockId)}/keep`, {}),
-    );
+    return this.mutate(recordId, () =>
+      keepAiChangeBlock({ path: { changeId: recordId, blockId } }));
   }
 
   async revertBlock(recordId: string, blockId: string): Promise<boolean> {
-    return this.mutate(
-      recordId,
-      this.http.post(`/api/ai/changes/${encodeURIComponent(recordId)}/blocks/${encodeURIComponent(blockId)}/revert`, {}),
-    );
+    return this.mutate(recordId, () =>
+      revertAiChangeBlock({ path: { changeId: recordId, blockId } }));
   }
 
   async keepGroup(groupId: string): Promise<boolean> {
-    return this.mutate(
-      groupId,
-      this.http.post(`/api/ai/changes/groups/${encodeURIComponent(groupId)}/keep`, {}),
-    );
+    return this.mutate(groupId, () => keepAiChangeGroup({ path: { groupId } }));
   }
 
   async revertGroup(groupId: string): Promise<boolean> {
-    return this.mutate(
-      groupId,
-      this.http.post(`/api/ai/changes/groups/${encodeURIComponent(groupId)}/revert`, {}),
-    );
+    return this.mutate(groupId, () => revertAiChangeGroup({ path: { groupId } }));
   }
 
   /** Keeps every stored change and drops all undo records. */
   async keepAll(): Promise<boolean> {
     return this.mutate(
       '__all__',
-      this.http.post('/api/ai/changes/keep-all', {}),
+      () => keepAllAiChanges(),
       this.allAdrUuids(),
     );
   }
@@ -250,12 +209,16 @@ export class ChangesService {
     const affected = this.allAdrUuids();
     this.busySignal.set('__all__');
     try {
-      const body = await firstValueFrom(
-        this.http.post<ChangeActionResultBody>('/api/ai/changes/revert-all', {}),
-      );
-      this.errorSignal.set((body.failed?.length ?? 0) > 0 ? 'changes.partialRevert' : null);
+      const result = await revertAllAiChanges();
+      const status = result.response?.status;
+      if (result.error || result.data === undefined) {
+        this.errorSignal.set(this.mutationErrorKey(status));
+        this.log.warn('revert all failed', result.error ?? status);
+        return false;
+      }
+      this.errorSignal.set((result.data.failed?.length ?? 0) > 0 ? 'changes.partialRevert' : null);
     } catch (err) {
-      this.errorSignal.set(this.mutationErrorKey(err));
+      this.errorSignal.set(this.mutationErrorKey(undefined));
       this.log.warn('revert all failed', err);
       return false;
     } finally {
@@ -269,10 +232,10 @@ export class ChangesService {
 
   /** Restores the target file to its state before this record. */
   async restore(recordId: string, body: RestoreChangeBody): Promise<boolean> {
-    return this.mutate(
-      recordId,
-      this.http.post(`/api/ai/changes/${encodeURIComponent(recordId)}/restore`, body),
-    );
+    return this.mutate(recordId, () => restoreAiChange({
+      path: { changeId: recordId },
+      body,
+    }));
   }
 
   /** Records of the same target written after `record`. */
@@ -281,10 +244,7 @@ export class ChangesService {
       if (candidate.path !== record.path) {
         return false;
       }
-      if (candidate.sequence !== undefined && record.sequence !== undefined) {
-        return candidate.sequence > record.sequence;
-      }
-      return candidate.timestamp > record.timestamp;
+      return candidate.sequence > record.sequence;
     });
   }
 
@@ -298,15 +258,20 @@ export class ChangesService {
 
   private async mutate(
     key: string,
-    request: ReturnType<HttpClient['post']>,
+    request: () => Promise<GeneratedResult>,
     affected = this.uuidsForKey(key),
   ): Promise<boolean> {
     this.busySignal.set(key);
     try {
-      await firstValueFrom(request);
+      const result = await request();
+      if (result.error) {
+        this.errorSignal.set(this.mutationErrorKey(result.response?.status));
+        this.log.warn('change mutation failed', result.error);
+        return false;
+      }
       this.errorSignal.set(null);
     } catch (err) {
-      this.errorSignal.set(this.mutationErrorKey(err));
+      this.errorSignal.set(this.mutationErrorKey(undefined));
       this.log.warn('change mutation failed', err);
       return false;
     } finally {
@@ -343,30 +308,22 @@ export class ChangesService {
     }
   }
 
-  private mutationErrorKey(err: unknown): string {
-    if (err instanceof HttpErrorResponse) {
-      if (err.status === HTTP_NOT_FOUND) {
-        return 'errors.chat.changeGone';
-      }
-      if (err.status === HTTP_CONFLICT) {
-        return 'errors.chat.changeConflict';
-      }
+  private mutationErrorKey(status: number | undefined): string {
+    if (status === HTTP_NOT_FOUND) {
+      return 'errors.chat.changeGone';
+    }
+    if (status === HTTP_CONFLICT) {
+      return 'errors.chat.changeConflict';
     }
     return 'errors.chat.revertFailed';
   }
 }
 
-function normalizeGroup(group: ChangeGroupBody): ChangeGroupBody {
+function normalizeGroup(group: ApiChangeGroupBody): ChangeGroupBody {
   return {
-    id: group.id ?? '',
-    summary: group.summary ?? '',
-    runId: group.runId ?? '',
-    turnId: group.turnId ?? '',
-    timestamp: group.timestamp ?? '',
-    autoKept: group.autoKept ?? 0,
+    ...group,
     records: (group.records ?? []).map((record) => ({
       ...record,
-      state: record.state ?? 'pending',
       blocks: record.blocks ?? [],
     })),
   };

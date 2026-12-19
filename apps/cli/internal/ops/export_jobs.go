@@ -195,6 +195,7 @@ type exportJobManager struct {
 	now     func() time.Time
 	stop    chan struct{}
 	once    sync.Once
+	wg      sync.WaitGroup
 }
 
 func newExportJobManager(ttl time.Duration, max int) *exportJobManager {
@@ -225,10 +226,38 @@ func apiExportJobManager() *exportJobManager {
 	return apiExportJobs
 }
 
-// Stop ends the background sweeper. Tests use it; the process-wide manager
-// lives for the process lifetime.
+// Stop ends the background sweeper.
 func (m *exportJobManager) Stop() {
 	m.once.Do(func() { close(m.stop) })
+}
+
+// Shutdown cancels every running export job, removes its temporary artifact
+// and stops the sweeper. It is called before the local server drains on
+// shutdown so rendered corpus content does not outlive the process in the OS
+// temp directory.
+func (m *exportJobManager) Shutdown() {
+	m.Stop()
+	m.mu.Lock()
+	jobs := make([]*exportJob, 0, len(m.jobs))
+	for id, job := range m.jobs {
+		jobs = append(jobs, job)
+		delete(m.jobs, id)
+	}
+	m.expired = map[string]exportJobTombstone{}
+	m.mu.Unlock()
+	for _, job := range jobs {
+		job.mu.Lock()
+		cancel := job.cancel
+		zipPath, printPath := job.downloadPath, job.printPath
+		job.downloadPath = ""
+		job.printPath = ""
+		job.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		removeArtifacts(zipPath, printPath)
+	}
+	m.wg.Wait()
 }
 
 func (m *exportJobManager) sweepLoop() {
@@ -312,7 +341,9 @@ func (m *exportJobManager) start(sessionID string, run func(ctx context.Context,
 	m.jobs[job.id] = job
 	m.mu.Unlock()
 
+	m.wg.Add(1)
 	go func() {
+		defer m.wg.Done()
 		job.mu.Lock()
 		if job.state != exportJobQueued {
 			job.mu.Unlock()

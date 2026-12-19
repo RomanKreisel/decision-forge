@@ -229,7 +229,46 @@ func (c *Client) ContextLength(ctx context.Context, model string) (int, bool) {
 
 // PricePerToken returns the catalog price converted from per-1M to per-token.
 func (c *Client) PricePerToken(model string) (float64, float64, bool) {
-	models, err := c.Models(context.Background(), provider.CatalogChat, "")
+	return c.PricePerTokenContext(context.Background(), model)
+}
+
+// PricePerTokenContext resolves a model's catalog price using ctx for the
+// catalog request. A failed catalog read or absent model returns ok=false and
+// is not cached; only successful catalog reads are cached.
+func (c *Client) PricePerTokenContext(ctx context.Context, model string) (float64, float64, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	now := time.Now()
+	c.mu.Lock()
+	entry, cached := c.cache[provider.CatalogChat]
+	fresh := cached && now.Before(entry.expires)
+	var models []Model
+	if fresh {
+		models = append([]Model(nil), entry.models...)
+	}
+	c.mu.Unlock()
+	if !fresh {
+		var err error
+		models, err = c.fetchModelCatalog(ctx, provider.CatalogChat, now)
+		if err != nil {
+			return 0, 0, false
+		}
+		for _, candidate := range models {
+			if candidate.ID == model {
+				return candidate.PromptPricePerToken, candidate.CompletionPricePerToken, true
+			}
+		}
+		return 0, 0, false
+	}
+	for _, candidate := range models {
+		if candidate.ID == model {
+			return candidate.PromptPricePerToken, candidate.CompletionPricePerToken, true
+		}
+	}
+	// A miss in a cached catalog may be a model added since the cache was
+	// populated; refresh once so a missing model is never permanently unpriced.
+	models, err := c.fetchModelCatalog(ctx, provider.CatalogChat, time.Now())
 	if err != nil {
 		return 0, 0, false
 	}
@@ -287,7 +326,12 @@ func (c *Client) modelCatalog(ctx context.Context, role provider.CatalogRole) ([
 		return models, nil
 	}
 	c.mu.Unlock()
+	return c.fetchModelCatalog(ctx, role, now)
+}
 
+// fetchModelCatalog bypasses the cache, stores a successful response, and
+// returns the role-compatible models.
+func (c *Client) fetchModelCatalog(ctx context.Context, role provider.CatalogRole, now time.Time) ([]Model, error) {
 	response, err := c.catalogAPI.Get[catalogResponse](ctx, "/v1/models", false)
 	if err != nil {
 		return nil, err

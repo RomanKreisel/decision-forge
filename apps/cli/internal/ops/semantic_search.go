@@ -9,6 +9,8 @@ import (
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
+	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 	"github.com/romankreisel/decision-forge/pkg/aisearch"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/parallel"
@@ -100,7 +102,88 @@ func runSemanticSearch(ctx context.Context, projectRoot string, cfg *config.Conf
 		}
 		embeddingErr = err
 	}
+	if embeddingErr != nil {
+		if fatal, kind := classifyEmbeddingFailure(embeddingErr); fatal {
+			return nil, newSemanticSearchError(kind, "semantic search is unavailable: "+sanitizeTestDetail(embeddingErr.Error(), rt.Key))
+		}
+	}
 	return runSummaryFallback(ctx, projectRoot, cfg, rt, query, normalizedStatuses, searchModel, opts, embeddingErr)
+}
+
+// classifyEmbeddingFailure distinguishes configuration, authentication, and
+// no-embedding-support failures from genuine embedding outages. Only genuine
+// failures should trigger the whole-corpus summary fallback; the others would
+// spend summary tokens on a problem the fallback cannot fix.
+func classifyEmbeddingFailure(err error) (bool, string) {
+	if err == nil {
+		return false, ""
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true, semanticErrorKindFallbackFailed
+	}
+	var httpErr *openaicompat.HTTPError
+	if errors.As(err, &httpErr) {
+		switch httpErr.StatusCode {
+		case 401, 403:
+			return true, semanticErrorKindAIUnavailable
+		case 400, 404, 422:
+			text := strings.ToLower(httpErr.Message + " " + httpErr.Body)
+			if embeddingConfigMessage(text) {
+				return true, semanticErrorKindUnavailable
+			}
+		}
+	}
+	var streamErr *provider.StreamError
+	if errors.As(err, &streamErr) {
+		switch streamErr.StatusCode {
+		case 401, 403:
+			return true, semanticErrorKindAIUnavailable
+		case 400, 404, 422:
+			if embeddingConfigMessage(strings.ToLower(streamErr.Message)) {
+				return true, semanticErrorKindUnavailable
+			}
+		}
+	}
+	text := strings.ToLower(err.Error())
+	if embeddingAuthMessage(text) {
+		return true, semanticErrorKindAIUnavailable
+	}
+	if embeddingConfigMessage(text) {
+		return true, semanticErrorKindUnavailable
+	}
+	return false, ""
+}
+
+func embeddingAuthMessage(text string) bool {
+	for _, needle := range []string{
+		"key_rejected", "unauthorized", "forbidden", "invalid api key", "incorrect api key",
+		"authentication failed", "not authorized", "permission denied",
+		"http 401", "http 403", "no auth credentials",
+	} {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func embeddingConfigMessage(text string) bool {
+	for _, needle := range []string{
+		"no embedding support", "does not support embedding", "doesn't support embedding",
+		"embeddings are not supported", "embedding support", "not an embedding model",
+		"embeddings are not available", "not supported for embeddings",
+		"no embedding model is configured", "no embedding provider is configured",
+		"embedding provider is not configured", "choose an embedding model",
+		"embedding provider client is unavailable",
+		"provider api key is not configured", "api key is not configured",
+		"missing api key", "invalid model", "model not found", "unknown model",
+		"unsupported model", "model is not available",
+	} {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 // organizeSemanticCandidates is the embedding-backed path: cosine candidates

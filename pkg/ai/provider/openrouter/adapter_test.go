@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/ai/openrouter"
@@ -118,4 +120,173 @@ func TestNormalizingStreamConvertsMidStreamWireError(t *testing.T) {
 	if !errors.As(err, &streamErr) {
 		t.Fatalf("Next error type = %T, want *provider.StreamError", err)
 	}
+}
+
+func TestNormalizingStreamQueuesParallelToolsUsageAndFinish(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"look\",\"tool_calls\":[{\"index\":0,\"id\":\"call-0\",\"function\":{\"name\":\"read_adr\",\"arguments\":\"{\\\"reference\\\":\\\"a\\\"}\"}},{\"index\":1,\"id\":\"call-1\",\"function\":{\"name\":\"lint_adr\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":3,\"total_tokens\":14}}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+	adapter := New(openrouter.NewClient("key", openrouter.WithBaseURL(server.URL), openrouter.WithHTTPClient(server.Client())))
+	stream, err := adapter.StreamChat(context.Background(), provider.ChatRequest{Model: "vendor/chat", Messages: []provider.Message{{Role: provider.RoleUser, Content: "go"}}})
+	if err != nil {
+		t.Fatalf("StreamChat: %v", err)
+	}
+	defer stream.Close()
+	var events []provider.StreamEvent
+	for {
+		event, err := stream.Next()
+		if errors.Is(err, provider.ErrStreamEnd) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("Next: %v", err)
+		}
+		events = append(events, event)
+	}
+	wantKinds := []provider.StreamEventKind{provider.EventTextDelta, provider.EventToolCall, provider.EventToolCall, provider.EventUsage, provider.EventFinish}
+	if len(events) != len(wantKinds) {
+		t.Fatalf("events = %+v, want kinds %v", events, wantKinds)
+	}
+	for i := range wantKinds {
+		if events[i].Kind != wantKinds[i] {
+			t.Fatalf("event %d kind = %q, want %q (%+v)", i, events[i].Kind, wantKinds[i], events)
+		}
+	}
+	if events[0].TextDelta != "look" {
+		t.Errorf("text = %q", events[0].TextDelta)
+	}
+	if events[1].ToolCall.Index != 0 || events[1].ToolCall.Name != "read_adr" || events[2].ToolCall.Index != 1 || events[2].ToolCall.Name != "lint_adr" {
+		t.Errorf("tool calls = %+v / %+v, want both parallel calls", events[1].ToolCall, events[2].ToolCall)
+	}
+	if events[3].Usage.PromptTokens != 11 || events[3].Usage.CompletionTokens != 3 || events[3].Usage.TotalTokens != 14 {
+		t.Errorf("usage = %+v", events[3].Usage)
+	}
+	if events[4].FinishReason != provider.FinishToolCall {
+		t.Errorf("finish = %q", events[4].FinishReason)
+	}
+}
+
+func TestNormalizingStreamRejectsTruncatedEOFButAcceptsFinishWithoutDone(t *testing.T) {
+	t.Run("truncated", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n"))
+		}))
+		defer server.Close()
+		adapter := New(openrouter.NewClient("key", openrouter.WithBaseURL(server.URL), openrouter.WithHTTPClient(server.Client())))
+		stream, err := adapter.StreamChat(context.Background(), provider.ChatRequest{Model: "vendor/chat", Messages: []provider.Message{{Role: provider.RoleUser, Content: "go"}}})
+		if err != nil {
+			t.Fatalf("StreamChat: %v", err)
+		}
+		defer stream.Close()
+		if event, err := stream.Next(); err != nil || event.Kind != provider.EventTextDelta {
+			t.Fatalf("first event = %+v, err = %v", event, err)
+		}
+		_, err = stream.Next()
+		var streamErr *provider.StreamError
+		if !errors.As(err, &streamErr) || !streamErr.Retryable || !strings.Contains(streamErr.Message, "ended") {
+			t.Fatalf("truncated stream error = %v, want a retryable StreamError", err)
+		}
+	})
+	t.Run("finish without DONE", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\n"))
+		}))
+		defer server.Close()
+		adapter := New(openrouter.NewClient("key", openrouter.WithBaseURL(server.URL), openrouter.WithHTTPClient(server.Client())))
+		stream, err := adapter.StreamChat(context.Background(), provider.ChatRequest{Model: "vendor/chat", Messages: []provider.Message{{Role: provider.RoleUser, Content: "go"}}})
+		if err != nil {
+			t.Fatalf("StreamChat: %v", err)
+		}
+		defer stream.Close()
+		var finish string
+		for {
+			event, err := stream.Next()
+			if errors.Is(err, provider.ErrStreamEnd) {
+				break
+			}
+			if err != nil {
+				t.Fatalf("Next: %v", err)
+			}
+			if event.Kind == provider.EventFinish {
+				finish = event.FinishReason
+			}
+		}
+		if finish != provider.FinishStop {
+			t.Fatalf("finish = %q, want stop", finish)
+		}
+	})
+}
+
+func TestCompleteChatHonorsCompletionCallBudget(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"OK"}}]}`))
+	}))
+	defer server.Close()
+	adapter := New(openrouter.NewClient("key", openrouter.WithBaseURL(server.URL), openrouter.WithHTTPClient(server.Client())))
+	ctx := provider.WithCompletionCallLimit(context.Background(), 1)
+	if _, _, err := adapter.CompleteChat(ctx, "vendor/chat", []provider.Message{{Role: provider.RoleUser, Content: "one"}}, false); err != nil {
+		t.Fatalf("first CompleteChat: %v", err)
+	}
+	_, _, err := adapter.CompleteChat(ctx, "vendor/chat", []provider.Message{{Role: provider.RoleUser, Content: "two"}}, false)
+	var streamErr *provider.StreamError
+	if !errors.As(err, &streamErr) || !strings.Contains(streamErr.Message, "budget") {
+		t.Fatalf("second CompleteChat error = %v, want a budget error", err)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("provider requests = %d, want the budget to stop the second call", requests.Load())
+	}
+}
+
+func TestPriceLookupFailureAndMissingModelAreNotCached(t *testing.T) {
+	t.Run("transient failure", func(t *testing.T) {
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if requests.Add(1) == 1 {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"id":"vendor/chat-v1","name":"Chat One","context_length":128000,"architecture":{"input_modalities":["text"],"output_modalities":["text"]},"pricing":{"prompt":"0.000002","completion":"0.000003"}}]}`))
+		}))
+		defer server.Close()
+		adapter := New(openrouter.NewClient("", openrouter.WithBaseURL(server.URL), openrouter.WithHTTPClient(server.Client())))
+		if _, _, ok := adapter.PricePerTokenContext(context.Background(), "vendor/chat-v1"); ok {
+			t.Fatal("first price lookup succeeded after a catalog error")
+		}
+		in, out, ok := adapter.PricePerTokenContext(context.Background(), "vendor/chat-v1")
+		if !ok || in != 0.000002 || out != 0.000003 {
+			t.Fatalf("second price lookup = %v, %v, %v; want catalog prices", in, out, ok)
+		}
+		if requests.Load() < 2 {
+			t.Fatalf("catalog requests = %d, want a retry", requests.Load())
+		}
+	})
+	t.Run("model appears after cached miss", func(t *testing.T) {
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if requests.Add(1) == 1 {
+				_, _ = w.Write([]byte(`{"data":[]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[{"id":"vendor/new","name":"New","architecture":{"input_modalities":["text"],"output_modalities":["text"]},"pricing":{"prompt":"0.000001","completion":"0.000002"}}]}`))
+		}))
+		defer server.Close()
+		adapter := New(openrouter.NewClient("", openrouter.WithBaseURL(server.URL), openrouter.WithHTTPClient(server.Client())))
+		if _, _, ok := adapter.PricePerTokenContext(context.Background(), "vendor/new"); ok {
+			t.Fatal("missing model was reported as priced")
+		}
+		if _, _, ok := adapter.PricePerTokenContext(context.Background(), "vendor/new"); !ok {
+			t.Fatal("newly listed model stayed unpriced after cached miss")
+		}
+	})
 }

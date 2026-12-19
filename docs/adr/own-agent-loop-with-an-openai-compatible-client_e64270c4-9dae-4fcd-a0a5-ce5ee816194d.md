@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. Supersedes the pre-reboot LLM integration record. OpenCode as an external agent runtime is rejected for v1 and remains a possible later MCP integration.
+  Supersedes the legacy LLM integration record. OpenCode as an external agent runtime is rejected for v1 and remains a possible later MCP integration.
 labels:
   - Technology
   - AI

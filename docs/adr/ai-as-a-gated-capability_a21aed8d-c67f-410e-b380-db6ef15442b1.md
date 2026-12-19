@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. Supersedes the pre-reboot "AI as an optional feature" record. AI is still optional at runtime, but its v1 scope is gated by measured outcomes rather than by a per-organization toggle.
+  Supersedes the legacy "AI as an optional feature" record. AI is still optional at runtime, but its v1 scope is gated by measured outcomes rather than by a per-organization toggle.
 labels:
   - AI
   - Data

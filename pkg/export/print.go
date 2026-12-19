@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // Print document limits. The whole document is capped by the API layer; these
@@ -127,7 +128,6 @@ func (g *generator) collectPrintAttachments(included map[string]*adr.ADR) (map[s
 	}
 	sort.Strings(names)
 
-	dir := filepath.Join(g.input.AdrDir, adr.AttachmentsDirName)
 	var total int64
 	inlined := 0
 	for _, name := range names {
@@ -137,18 +137,8 @@ func (g *generator) collectPrintAttachments(included map[string]*adr.ADR) (map[s
 			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
 			continue
 		}
-		path, ok := safeAttachmentPath(dir, ref.Owner, ref.Name)
+		resolved, ok := resolvedAttachmentPath(g.input.AdrDir, ref.Owner, ref.Name)
 		if !ok {
-			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
-			continue
-		}
-		resolved, ok := resolvedAttachmentPath(dir, path)
-		if !ok {
-			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
-			continue
-		}
-		info, err := os.Lstat(resolved)
-		if err != nil || info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
 			continue
 		}
@@ -196,21 +186,31 @@ func safeAttachmentPath(dir, owner, name string) (string, bool) {
 	return filepath.Join(dir, owner, name), true
 }
 
-// resolvedAttachmentPath resolves symlinks and junctions along path and reports
-// whether the real file still lives inside the attachments directory. This
-// rejects both a symlinked attachment file and a symlinked/junctioned owner
-// directory that points outside the corpus.
-func resolvedAttachmentPath(attachmentsDir, path string) (string, bool) {
-	root, err := filepath.EvalSymlinks(attachmentsDir)
-	if err != nil {
+// resolvedAttachmentPath resolves a stored attachment within its owner folder
+// and rejects any linked component. The attachments root, the owner directory,
+// and the final file must all be real entries inside adr_dir; the resolved file
+// must remain inside the resolved owner directory so an owner-folder symlink
+// cannot alias another owner's file.
+func resolvedAttachmentPath(adrDir, owner, name string) (string, bool) {
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
 		return "", false
 	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
+	attachmentsDir := filepath.Join(adrDir, adr.AttachmentsDirName)
+	if _, ok := safeAttachmentPath(attachmentsDir, owner, name); !ok {
 		return "", false
 	}
-	rel, err := filepath.Rel(root, resolved)
-	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	resolvedAttachments, exists, err := fsutil.ResolveDirWithinRoot(adrDir, attachmentsDir)
+	if err != nil || !exists {
+		return "", false
+	}
+	ownerDir := filepath.Join(resolvedAttachments, owner)
+	resolvedOwner, exists, err := fsutil.ResolveDirWithinRoot(resolvedAttachments, ownerDir)
+	if err != nil || !exists {
+		return "", false
+	}
+	target := filepath.Join(resolvedOwner, name)
+	resolved, err := fsutil.ResolveFileWithinRoot(resolvedOwner, target)
+	if err != nil {
 		return "", false
 	}
 	return resolved, true

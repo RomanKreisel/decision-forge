@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 
 	"github.com/romankreisel/decision-forge/apps/cli/internal/terminalmd"
@@ -142,40 +141,16 @@ func runKeywordSearch(env Env, proj *Project, opts SearchOptions, format string)
 	}
 	allStatuses := len(filter) == 0
 	statusCounts := map[string]int{}
-	eligible := 0
-	needle := strings.ToLower(strings.TrimSpace(opts.Query))
-	type match struct {
-		adr   *adr.ADR
-		title bool
-		path  string
-	}
-	matches := make([]match, 0)
+	eligibleADRs := make([]*adr.ADR, 0)
 	for _, a := range c.ADRs() {
 		statusCounts[a.Frontmatter.Status]++
 		if !allStatuses && !filter[a.Frontmatter.Status] {
 			continue
 		}
-		eligible++
-		titleMatch := strings.Contains(strings.ToLower(a.Title), needle)
-		bodyMatch := strings.Contains(strings.ToLower(a.Body), needle)
-		if !titleMatch && !bodyMatch {
-			continue
-		}
-		path, pathErr := proj.Repo.FilePath(a.Frontmatter.ID)
-		if pathErr != nil {
-			path = ""
-		}
-		matches = append(matches, match{adr: a, title: titleMatch, path: path})
+		eligibleADRs = append(eligibleADRs, a)
 	}
-	sort.SliceStable(matches, func(i, j int) bool {
-		if matches[i].title != matches[j].title {
-			return matches[i].title
-		}
-		if matches[i].adr.Frontmatter.Date != matches[j].adr.Frontmatter.Date {
-			return matches[i].adr.Frontmatter.Date > matches[j].adr.Frontmatter.Date
-		}
-		return matches[i].adr.Title < matches[j].adr.Title
-	})
+	eligible := len(eligibleADRs)
+	matches := adr.KeywordSearch(eligibleADRs, opts.Query)
 	if len(matches) > opts.Limit {
 		matches = matches[:opts.Limit]
 	}
@@ -186,11 +161,12 @@ func runKeywordSearch(env Env, proj *Project, opts SearchOptions, format string)
 			Hits: make([]searchHitJSON, 0, len(matches)),
 		}
 		for _, m := range matches {
+			path, _ := proj.Repo.FilePath(m.Entry.Frontmatter.ID)
 			body.Hits = append(body.Hits, searchHitJSON{
-				ID: m.adr.Frontmatter.ID, ShortID: c.ShortID(m.adr.Frontmatter.ID),
-				Reference: adrReferenceFor(proj.Repo, m.adr.Frontmatter.ID),
-				Title:     m.adr.Title, Status: m.adr.Frontmatter.Status,
-				Date: m.adr.Frontmatter.Date, Path: m.path,
+				ID: m.Entry.Frontmatter.ID, ShortID: c.ShortID(m.Entry.Frontmatter.ID),
+				Reference: adrReferenceFor(proj.Repo, m.Entry.Frontmatter.ID),
+				Title:     m.Entry.Title, Status: m.Entry.Frontmatter.Status,
+				Date: m.Entry.Frontmatter.Date, Path: path,
 			})
 		}
 		return printSearchJSON(env, body)
@@ -203,8 +179,8 @@ func runKeywordSearch(env Env, proj *Project, opts SearchOptions, format string)
 	hits := make([]aisearch.Hit, 0, len(matches))
 	for _, m := range matches {
 		hits = append(hits, aisearch.Hit{
-			ID: m.adr.Frontmatter.ID, Reference: adrReferenceFor(proj.Repo, m.adr.Frontmatter.ID),
-			Title: m.adr.Title, Status: m.adr.Frontmatter.Status, Date: m.adr.Frontmatter.Date,
+			ID: m.Entry.Frontmatter.ID, Reference: adrReferenceFor(proj.Repo, m.Entry.Frontmatter.ID),
+			Title: m.Entry.Title, Status: m.Entry.Frontmatter.Status, Date: m.Entry.Frontmatter.Date,
 		})
 	}
 	useColor := !opts.NoColor && env.StdoutIsTTY() && os.Getenv("NO_COLOR") == ""

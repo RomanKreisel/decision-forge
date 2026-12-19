@@ -21,12 +21,14 @@ const generatedDir = path.join(webUiDir, 'src', 'app', 'core', 'api', 'generated
 const markerPath = path.join(generatedDir, '.openapi-ts-hash');
 const lockPath = path.join(webUiDir, '.openapi-gen.lock');
 const toolManifest = path.join(webUiDir, 'node_modules', '@hey-api', 'openapi-ts', 'package.json');
+// Keep the stale threshold below the wait budget so a lock left behind by a
+// crashed generator can be reclaimed by the next invocation instead of making
+// it time out until the lock ages out.
 const lockBudgetMs = 120_000;
-const staleLockMs = 300_000;
+const staleLockMs = 60_000;
 
 function fail(message) {
-  console.error(`[openapi] ${message}`);
-  process.exit(1);
+  throw new Error(message);
 }
 
 function sleepSync(ms) {
@@ -124,9 +126,18 @@ function main() {
     writeFileSync(markerPath, `${hash}\n`, 'utf8');
     console.log('[openapi] generated client updated');
   } finally {
-    closeSync(lock);
-    rmSync(lockPath, { force: true });
+    try {
+      closeSync(lock);
+    } finally {
+      rmSync(lockPath, { force: true });
+    }
   }
 }
 
-main();
+try {
+  main();
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`[openapi] ${message}`);
+  process.exitCode = 1;
+}

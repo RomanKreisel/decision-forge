@@ -5,7 +5,7 @@
 // so unchanged inputs skip the generator entirely.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,8 +19,13 @@ function run(command, args, options = {}) {
     shell: options.shell ?? false,
     env: options.env ?? process.env,
   });
-  if (result.error !== undefined || result.status !== 0) {
-    throw new Error(`${command} ${args.join(' ')} failed (status ${String(result.status)})`);
+  if (result.error !== undefined) {
+    throw new Error(`${command} ${args.join(' ')} could not run: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const reason =
+      result.signal !== null ? `signal ${result.signal}` : `status ${String(result.status)}`;
+    throw new Error(`${command} ${args.join(' ')} failed (${reason})`);
   }
 }
 
@@ -62,40 +67,55 @@ function windowsVersion(version) {
 }
 
 function prepareWinres(version, hash) {
-  const iconDir = prepareIconSources(hash);
   const iconSizes = [16, 24, 32, 48, 64, 128, 256].map(size => `dfcli_${String(size)}.png`);
   const cacheDir = path.join(repoRoot, '.cache', 'winres', hash);
   const winVersion = windowsVersion(version);
-  for (const variant of ['cli', 'launcher']) {
+  const variants = ['cli', 'launcher'].map(variant => {
     const dir = path.join(cacheDir, variant);
     const template = readFileSync(path.join(repoRoot, 'tools', 'winres', variant, 'winres.json'), 'utf8');
+    const rendered = template.replaceAll('{{VERSION}}', winVersion);
+    const target = path.join(dir, 'rsrc.json');
+    const syso = path.join(dir, 'rsrc_windows_amd64.syso');
+    // Only reuse a cache entry when both the rendered input and its output
+    // exist, so an interrupted earlier run cannot poison the cache.
+    const unchanged =
+      existsSync(target) && existsSync(syso) && readFileSync(target, 'utf8') === rendered;
+    return { variant, dir, rendered, target, syso, unchanged };
+  });
+  // The per-size PNGs are only needed when a cache entry has to be generated.
+  const iconDir = variants.some(entry => !entry.unchanged) ? prepareIconSources(hash) : null;
+  for (const { variant, dir, rendered, target, syso, unchanged } of variants) {
     mkdirSync(dir, { recursive: true });
     // Only the launcher carries an icon; the console CLI ships without one.
-    if (variant === 'launcher') {
+    if (variant === 'launcher' && iconDir !== null) {
       for (const png of iconSizes) {
         cpSync(path.join(iconDir, png), path.join(dir, png));
       }
     }
-    const rendered = template.replaceAll('{{VERSION}}', winVersion);
-    // Only rewrite when the content changed, so the cache directory itself
-    // stays byte-stable across runs.
-    const target = path.join(dir, 'rsrc.json');
-    const unchanged = existsSync(target) && readFileSync(target, 'utf8') === rendered;
     if (!unchanged) {
-      rmSync(target, { force: true });
       for (const arch of ['amd64', '386', 'arm64', 'arm']) {
         rmSync(path.join(dir, `rsrc_windows_${arch}.syso`), { force: true });
       }
+      rmSync(target, { force: true });
       // eslint-disable-next-line no-console
       console.log(`[build] generating Windows resources (${variant}) via ${goWinres}…`);
-      writeFileSync(target, rendered);
       // go-winres make resolves icon paths relative to --in and writes the
       // syso files named after --out into the working directory, so run it
-      // from the variant directory.
-      run('go', ['run', goWinres, 'make', '--in', 'rsrc.json', '--out', 'rsrc'], { cwd: dir });
+      // from the variant directory. Render into a pending input and only
+      // publish rsrc.json after generation succeeds, so a failed run cannot
+      // poison the cache for later builds.
+      const pending = path.join(dir, 'rsrc.pending.json');
+      rmSync(pending, { force: true });
+      writeFileSync(pending, rendered);
+      try {
+        run('go', ['run', goWinres, 'make', '--in', 'rsrc.pending.json', '--out', 'rsrc'], { cwd: dir });
+        renameSync(pending, target);
+      } finally {
+        rmSync(pending, { force: true });
+      }
     }
     cpSync(
-      path.join(dir, 'rsrc_windows_amd64.syso'),
+      syso,
       path.join(repoRoot, 'apps', variant === 'cli' ? 'cli' : 'launcher', 'rsrc_windows_amd64.syso'),
     );
   }
@@ -123,8 +143,10 @@ function main() {
   if (isWindows) {
     const version = readVersion();
     const hash = hashInputs([
+      'apps/web-ui/public/decision-forge.png',
       'assets/windows/dfcli.ico',
       'version.json',
+      'tools/make-ico/main.go',
       'tools/winres/cli/winres.json',
       'tools/winres/launcher/winres.json',
     ]);

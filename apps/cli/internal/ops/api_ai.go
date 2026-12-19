@@ -4,161 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/romankreisel/decision-forge/pkg/ai/chat"
-	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
-	aiopencode "github.com/romankreisel/decision-forge/pkg/ai/opencode"
-	aiopenrouter "github.com/romankreisel/decision-forge/pkg/ai/openrouter"
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
-	provideropencode "github.com/romankreisel/decision-forge/pkg/ai/provider/opencode"
-	provideropenrouter "github.com/romankreisel/decision-forge/pkg/ai/provider/openrouter"
 	"github.com/romankreisel/decision-forge/pkg/api"
 	"github.com/romankreisel/decision-forge/pkg/config"
-	"github.com/romankreisel/decision-forge/pkg/rag"
-	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
-
-// errAIProviderMissing reports that AI features need a provider but the project
-// has none selected yet. It maps to 422 for catalog and test endpoints.
-var errAIProviderMissing = errors.New("choose an AI provider")
-
-// errAIProviderUnsupported reports an explicit catalog provider outside the
-// named presets. It maps to 422 for the catalog endpoint.
-var errAIProviderUnsupported = errors.New("unsupported AI provider")
-
-// aiRuntime is the resolved AI wiring for one request: the provider seam, its
-// optional capabilities, the effective config, and the keychain account.
-type aiRuntime struct {
-	Provider provider.Provider
-	Pricer   provider.Pricer
-	Catalog  provider.Catalog
-	Embedder rag.Embedder
-
-	Config       *config.Config
-	Key          string
-	ProviderName string
-	Plan         string
-
-	// CheckCredentials and TestCompletion are the saved-value connection-test
-	// operations. They are set by the provider factory so tests can substitute
-	// deterministic transports without bypassing the endpoint.
-	CheckCredentials func(context.Context) error
-	TestCompletion   func(context.Context, string) (string, error)
-}
-
-// aiRuntimeOptions selects which preconditions a caller needs.
-type aiRuntimeOptions struct {
-	RequireEnabled bool
-	RequireKey     bool
-}
-
-// aiRuntimeFactoryConfig is the input to an injected runtime factory.
-type aiRuntimeFactoryConfig struct {
-	Provider string
-	Plan     string
-	Key      string
-}
-
-// aiRuntimeFactory builds provider wiring. Tests inject a deterministic version.
-type aiRuntimeFactory func(ctx context.Context, cfg aiRuntimeFactoryConfig) (*aiRuntime, error)
-
-// aiKeyAccountForConfig returns the keychain account for the project's current
-// key scope. A project-scoped read never generates a missing project ID.
-func aiKeyAccountForConfig(cfg *config.Config, provider string) (string, error) {
-	scope := strings.TrimSpace(cfg.AIKeyScope)
-	if scope == "" {
-		scope = config.AIKeyScopeGlobal
-	}
-	switch scope {
-	case config.AIKeyScopeGlobal:
-		return secrets.GlobalAIKeyAccount(provider), nil
-	case config.AIKeyScopeProject:
-		projectID := strings.TrimSpace(cfg.ProjectID)
-		if projectID == "" {
-			return "", errors.New("project ID is missing; save the project configuration to initialize it")
-		}
-		return secrets.ProjectAIKeyAccount(projectID, provider), nil
-	default:
-		return "", fmt.Errorf("unsupported AI key scope %q", scope)
-	}
-}
-
-// Conventional provider environment variables for CI and headless runs where
-// no OS keychain is available.
-const (
-	openRouterAPIKeyEnv = "OPENROUTER_API_KEY"
-	openCodeAPIKeyEnv   = "OPENCODE_API_KEY"
-)
-
-// providerAPIKeyEnvName returns the conventional environment variable for a
-// provider, or "" when it has no environment-backed credential.
-func providerAPIKeyEnvName(provider string) string {
-	switch strings.TrimSpace(provider) {
-	case config.ProviderOpenRouter:
-		return openRouterAPIKeyEnv
-	case config.ProviderOpenCode:
-		return openCodeAPIKeyEnv
-	default:
-		return ""
-	}
-}
-
-// providerKeyFromEnv returns a non-empty provider credential from the process
-// environment. It is the fallback for CI/headless runs without a keychain.
-func providerKeyFromEnv(provider string) (string, bool) {
-	name := providerAPIKeyEnvName(provider)
-	if name == "" {
-		return "", false
-	}
-	value := strings.TrimSpace(os.Getenv(name))
-	if value == "" {
-		return "", false
-	}
-	return value, true
-}
-
-func providerKeyConfiguredFromEnv(provider string) bool {
-	_, ok := providerKeyFromEnv(provider)
-	return ok
-}
-
-// providerKeyFromStore reads the provider key for the configured scope from the
-// OS keychain, then falls back to the provider's conventional environment
-// variable. A missing project keychain entry never falls back to the global
-// keychain account.
-func providerKeyFromStore(cfg *config.Config, provider string, store secrets.Store) (string, error) {
-	if provider == config.ProviderFake {
-		return "", nil
-	}
-	var accountErr error
-	if store != nil {
-		account, err := aiKeyAccountForConfig(cfg, provider)
-		if err != nil {
-			accountErr = err
-		} else if key, err := store.Get(account); err == nil && strings.TrimSpace(key) != "" {
-			return key, nil
-		}
-	}
-	if key, ok := providerKeyFromEnv(provider); ok {
-		return key, nil
-	}
-	if store == nil {
-		return "", errors.New("provider key is not configured")
-	}
-	if accountErr != nil {
-		return "", accountErr
-	}
-	if strings.EqualFold(strings.TrimSpace(cfg.AIKeyScope), config.AIKeyScopeProject) {
-		return "", errors.New("project provider key is not configured")
-	}
-	return "", errors.New("provider key is not configured")
-}
 
 // resolveProviderKey reads the provider key for the configured scope.
 func (h *APIHandler) resolveProviderKey(cfg *config.Config, provider string) (string, error) {
@@ -172,36 +27,11 @@ func (h *APIHandler) resolveAI(ctx context.Context, opts aiRuntimeOptions) (*aiR
 	if h.projectRoot == "" {
 		return nil, chat.ErrUnavailable
 	}
-	cfg, err := config.Load(h.projectRoot)
+	cfg, err := h.loadConfig()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", chat.ErrUnavailable, err)
 	}
-	if opts.RequireEnabled && !cfg.AIEnabled {
-		return nil, chat.ErrUnavailable
-	}
-	name := strings.TrimSpace(cfg.AIProvider)
-	if name == "" {
-		return nil, fmt.Errorf("%w: choose an AI provider in Settings", chat.ErrUnavailable)
-	}
-	plan := cfg.AIOpenCodePlan
-	if plan == "" {
-		plan = config.OpenCodePlanGo
-	}
-	key := ""
-	if opts.RequireKey && name != config.ProviderFake {
-		key, err = h.resolveProviderKey(cfg, name)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", chat.ErrUnavailable, err)
-		}
-	}
-	rt, err := h.buildAIRuntime(ctx, aiRuntimeFactoryConfig{Provider: name, Plan: plan, Key: key})
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", chat.ErrUnavailable, err)
-	}
-	rt.Config = cfg
-	// Chat sets its conversation session; summaries, previews, and search set
-	// their own content-scoped session before each provider call.
-	return rt, nil
+	return resolveAIWithConfig(ctx, h.projectRoot, cfg, h.secrets, h.aiFactory, h.aiClient, opts)
 }
 
 // resolveAICatalog resolves the provider catalog without enabling AI or reading
@@ -210,7 +40,7 @@ func (h *APIHandler) resolveAICatalog(ctx context.Context) (*aiRuntime, error) {
 	if h.projectRoot == "" {
 		return nil, errAIProviderMissing
 	}
-	cfg, err := config.Load(h.projectRoot)
+	cfg, err := h.loadConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -228,13 +58,9 @@ func (h *APIHandler) resolveAICatalogFor(ctx context.Context, name, plan string)
 		return nil, fmt.Errorf("%w: %q", errAIProviderUnsupported, name)
 	}
 	if strings.TrimSpace(plan) == "" {
-		plan = config.OpenCodePlanGo
+		plan = config.ProviderDefaultPlan(name)
 	}
-	rt, err := h.buildAIRuntime(ctx, aiRuntimeFactoryConfig{Provider: name, Plan: plan})
-	if err != nil {
-		return nil, err
-	}
-	return rt, nil
+	return h.buildAIRuntime(ctx, aiRuntimeFactoryConfig{Provider: name, Plan: plan})
 }
 
 // resolveAICatalogInput chooses the catalog provider: an explicit query value
@@ -244,8 +70,8 @@ func (h *APIHandler) resolveAICatalogInput(ctx context.Context, input *api.ListA
 		return h.resolveAICatalog(ctx)
 	}
 	plan := strings.TrimSpace(input.Plan)
-	if plan == "" && input.Provider == config.ProviderOpenCode && h.projectRoot != "" {
-		if cfg, err := config.Load(h.projectRoot); err == nil && cfg.AIProvider == input.Provider {
+	if plan == "" && config.ProviderDefaultPlan(input.Provider) != "" && h.projectRoot != "" {
+		if cfg, err := h.loadConfig(); err == nil && cfg.AIProvider == input.Provider {
 			plan = cfg.AIOpenCodePlan
 		}
 	}
@@ -266,8 +92,8 @@ func (h *APIHandler) validateAIModelSelection(ctx context.Context, next, previou
 	if !next.AIEnabled || strings.TrimSpace(next.AIProvider) == "" {
 		return nil
 	}
-	if next.AIProvider == config.ProviderFake {
-		// The scripted provider has no external catalog; tests and demos may use
+	if config.ProviderKeyless(next.AIProvider) {
+		// Keyless providers have no external catalog; tests and demos may use
 		// arbitrary model IDs.
 		return nil
 	}
@@ -333,86 +159,10 @@ func (h *APIHandler) validateAIModelSelection(ctx context.Context, next, previou
 	return fmt.Errorf("%s for provider %q: %s", errAIModelsUnavailable, next.AIProvider, strings.Join(problems, "; "))
 }
 
-// buildAIRuntime uses the injected factory when present; otherwise it builds the
-// production provider adapters.
+// buildAIRuntime uses the injected factory when present; otherwise it uses the
+// shared descriptor-backed provider builder registry.
 func (h *APIHandler) buildAIRuntime(ctx context.Context, cfg aiRuntimeFactoryConfig) (*aiRuntime, error) {
-	if h.aiFactory != nil {
-		return h.aiFactory(ctx, cfg)
-	}
-	return h.defaultAIRuntime(cfg)
-}
-
-func (h *APIHandler) defaultAIRuntime(cfg aiRuntimeFactoryConfig) (*aiRuntime, error) {
-	switch cfg.Provider {
-	case config.ProviderFake:
-		p := fakeProvider()
-		return &aiRuntime{
-			Provider:         p,
-			Catalog:          fakeCatalog{},
-			Embedder:         p,
-			ProviderName:     cfg.Provider,
-			CheckCredentials: func(context.Context) error { return nil },
-			TestCompletion:   func(context.Context, string) (string, error) { return "", nil },
-		}, nil
-	case config.ProviderOpenRouter:
-		client := h.aiClient
-		if client == nil {
-			client = aiopenrouter.NewClient("")
-		}
-		if cfg.Key != "" {
-			client = client.WithAPIKey(cfg.Key)
-		}
-		adapter := provideropenrouter.New(client)
-		return &aiRuntime{
-			Provider: adapter, Pricer: adapter, Catalog: adapter, Embedder: client,
-			Key: cfg.Key, ProviderName: cfg.Provider,
-			CheckCredentials: client.KeyStatus,
-			TestCompletion: func(ctx context.Context, model string) (string, error) {
-				return probeCompletion(ctx, func(opts openaicompat.ChatOptions) (openaicompat.CompletionProbe, error) {
-					return client.ProbeChatCompletion(ctx, model,
-						[]openaicompat.ChatMessage{{Role: "user", Content: "Reply with OK"}}, opts)
-				})
-			},
-		}, nil
-	case config.ProviderOpenCode:
-		client := aiopencode.New(aiopencode.Plan(cfg.Plan), aiopencode.WithAPIKey(cfg.Key))
-		adapter := provideropencode.New(client)
-		return &aiRuntime{
-			Provider: adapter, Pricer: adapter, Catalog: adapter, Embedder: adapter,
-			Key: cfg.Key, ProviderName: cfg.Provider, Plan: cfg.Plan,
-			CheckCredentials: client.CheckCredentials,
-			TestCompletion: func(ctx context.Context, model string) (string, error) {
-				return probeCompletion(ctx, func(opts openaicompat.ChatOptions) (openaicompat.CompletionProbe, error) {
-					return client.ProbeChatCompletion(ctx, model,
-						[]openaicompat.ChatMessage{{Role: "user", Content: "Reply with OK"}}, opts)
-				})
-			},
-		}, nil
-	default:
-		return nil, fmt.Errorf("unsupported AI provider %q", cfg.Provider)
-	}
-}
-
-// connectionTestSession is a stable, clearly fake session for the completion
-// test. It is never persisted as the conversation session.
-const connectionTestSession = "ses_test_connection"
-
-// fakeCatalog returns the provider defaults as available entries so E2E model
-// pickers work without a network call.
-type fakeCatalog struct{}
-
-// Models implements provider.Catalog.
-func (fakeCatalog) Models(_ context.Context, role provider.CatalogRole, query string) ([]provider.CatalogModel, error) {
-	defaults := config.ProviderDefaultModels(config.ProviderFake)
-	id := defaults.ChatModel
-	if role == provider.CatalogEmbedding {
-		id = defaults.EmbeddingModel
-	}
-	needle := strings.ToLower(strings.TrimSpace(query))
-	if needle != "" && !strings.Contains(strings.ToLower(id), needle) {
-		return nil, nil
-	}
-	return []provider.CatalogModel{{ID: id, Name: id, Available: true}}, nil
+	return buildAIRuntimeWithFactory(ctx, h.aiFactory, h.aiClient, cfg)
 }
 
 // ListAIModels returns role-compatible models from the selected provider.
@@ -497,102 +247,6 @@ func (h *APIHandler) TestAIProvider(ctx context.Context, input *api.AITestInput)
 	}
 	result.Code, result.Message, result.Detail = classifyAITestError(mode, testErr, rt.Key)
 	return &api.AITestOutput{Body: result}, nil
-}
-
-// probeCompletion runs the tiny non-streaming completion and turns the probe
-// into a human-readable detail line. A 2xx with an empty content string is still
-// a successful connection: reasoning models may spend a small token budget
-// before emitting text.
-func probeCompletion(ctx context.Context, probe func(openaicompat.ChatOptions) (openaicompat.CompletionProbe, error)) (string, error) {
-	result, err := probe(openaicompat.ChatOptions{MaxTokens: 32, SessionID: connectionTestSession})
-	if err != nil {
-		return "", err
-	}
-	detail := fmt.Sprintf("HTTP 200 · finish_reason=%s · %d prompt / %d completion tokens",
-		orDash(result.FinishReason), result.Usage.PromptTokens, result.Usage.CompletionTokens)
-	if strings.TrimSpace(result.Content) == "" {
-		detail += " · no text content (the model may have used the token budget on reasoning)"
-	}
-	return detail, nil
-}
-
-func orDash(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return "—"
-	}
-	return value
-}
-
-// sanitizeTestDetail keeps diagnostics useful without exposing request
-// credentials. The wire client already redacts the key from provider bodies; this
-// is a final guard for other error text.
-func sanitizeTestDetail(detail, key string) string {
-	detail = strings.TrimSpace(detail)
-	if detail == "" {
-		return ""
-	}
-	if key != "" {
-		detail = strings.ReplaceAll(detail, key, "[redacted]")
-	}
-	if len(detail) > 1200 {
-		detail = detail[:1200] + "…"
-	}
-	return detail
-}
-
-// aiUnavailableMessage returns an actionable message for a missing provider,
-// key, or enabled state without leaking internals.
-func aiUnavailableMessage(err error) string {
-	message := err.Error()
-	switch {
-	case strings.Contains(message, "choose an AI provider"):
-		return "choose an AI provider in Settings"
-	case strings.Contains(message, "key is not configured"):
-		return "store the provider API key in Settings before testing"
-	case errors.Is(err, chat.ErrUnavailable):
-		return "enable AI and choose a provider before testing"
-	default:
-		return "AI provider is unavailable"
-	}
-}
-
-// classifyAITestError maps a provider failure onto the stable test codes. Raw
-// provider bodies are deliberately not surfaced: they may echo request material
-// and are not needed for a connection diagnosis.
-func classifyAITestError(mode string, err error, key string) (string, string, string) {
-	status := 0
-	var providerErr *provider.StreamError
-	if errors.As(err, &providerErr) {
-		status = providerErr.StatusCode
-	}
-	var httpErr *openaicompat.HTTPError
-	if errors.As(err, &httpErr) {
-		status = httpErr.StatusCode
-	}
-	detail := sanitizeTestDetail(err.Error(), key)
-	if detail == "" && status != 0 {
-		detail = fmt.Sprintf("HTTP %d", status)
-	}
-	var netErr net.Error
-	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
-		return "network_failed", "The provider did not answer in time.", detail
-	}
-	switch status {
-	case 401:
-		return "auth_failed", "The provider rejected the API key.", detail
-	case 403:
-		if mode == "credentials" {
-			return "catalog_scope", "The key cannot read the provider catalog; try the completion test.", detail
-		}
-		return "entitlement_failed", "The key is valid but lacks access to the selected model or plan.", detail
-	case 404:
-		return "model_missing", "The selected model is not available on this provider.", detail
-	}
-	var urlErr *net.OpError
-	if errors.As(err, &urlErr) {
-		return "network_failed", "The provider could not be reached.", detail
-	}
-	return "provider_error", "The provider returned an error; check the plan, model, and network.", detail
 }
 
 // formatPerTokenPrice renders a per-token float in the string shape the existing

@@ -14,7 +14,7 @@ labels:
   - Process
 ---
 
-# ADR Structure Definition (pre-reboot)
+# ADR Structure Definition (legacy)
 
 ## Context
 

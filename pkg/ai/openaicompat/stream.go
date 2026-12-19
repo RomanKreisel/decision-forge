@@ -60,16 +60,25 @@ type WireStreamChunk struct {
 	Usage *Usage `json:"usage"`
 }
 
+// ErrStreamIncomplete reports a stream body that ended at EOF without either a
+// finish chunk or the [DONE] sentinel. Callers that already observed a finish
+// reason may treat it as a normal end; otherwise the response is truncated.
+var ErrStreamIncomplete = errors.New("provider stream ended before completion")
+
 // StreamError describes a failed chat-completions stream attempt. Retryable
 // marks transport failures and rate limits a caller may retry with backoff.
 type StreamError struct {
 	Retryable  bool
 	StatusCode int
 	Message    string
+	cause      error
 }
 
 // Error implements error.
 func (e *StreamError) Error() string { return e.Message }
+
+// Unwrap reports the underlying sentinel for errors such as ErrStreamIncomplete.
+func (e *StreamError) Unwrap() error { return e.cause }
 
 // retryableStatus reports whether an HTTP status may succeed on retry.
 func retryableStatus(status int) bool {
@@ -85,11 +94,16 @@ func retryableStatus(status int) bool {
 // ChatStream iterates the parsed chunks of one streaming chat completion.
 // Next returns nil error at end of stream ([DONE] or EOF).
 type ChatStream struct {
-	lines   *bufio.Scanner
-	body    io.Closer
-	closer  func()
-	pending *WireStreamChunk
+	lines     *bufio.Scanner
+	body      io.Closer
+	closer    func()
+	pending   *WireStreamChunk
+	done      bool
+	sawFinish bool
 }
+
+// SawDone reports whether the [DONE] sentinel ended the stream.
+func (s *ChatStream) SawDone() bool { return s.done }
 
 // Next returns the next parsed chunk or nil when the stream is exhausted.
 func (s *ChatStream) Next() (*WireStreamChunk, error) {
@@ -109,16 +123,30 @@ func (s *ChatStream) Next() (*WireStreamChunk, error) {
 		}
 		payload = strings.TrimSpace(payload)
 		if payload == "[DONE]" {
+			s.done = true
 			return nil, nil
 		}
 		var chunk WireStreamChunk
 		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
 			return nil, &StreamError{Message: fmt.Sprintf("decode provider stream chunk: %v", err)}
 		}
+		for _, choice := range chunk.Choices {
+			if choice.FinishReason != nil && *choice.FinishReason != "" {
+				s.sawFinish = true
+				break
+			}
+		}
 		return &chunk, nil
 	}
 	if err := s.lines.Err(); err != nil {
 		return nil, &StreamError{Retryable: true, Message: fmt.Sprintf("read provider stream: %v", err)}
+	}
+	if !s.done && !s.sawFinish {
+		return nil, &StreamError{
+			Retryable: true,
+			Message:   ErrStreamIncomplete.Error(),
+			cause:     ErrStreamIncomplete,
+		}
 	}
 	return nil, nil
 }

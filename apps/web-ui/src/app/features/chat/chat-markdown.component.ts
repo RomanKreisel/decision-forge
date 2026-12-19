@@ -67,6 +67,7 @@ export class ChatMarkdownComponent {
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('viewerHost');
   private readonly destroyRef = inject(DestroyRef);
   private readonly resolver = inject(AttachmentResolverService);
+  private readonly attachmentScope = this.resolver.createScope();
   private lastRendered: string | null = null;
   private pendingFrame: number | null = null;
   private pendingMarkdown = '';
@@ -88,7 +89,7 @@ export class ChatMarkdownComponent {
         globalThis.cancelAnimationFrame(this.pendingFrame);
         this.pendingFrame = null;
       }
-      this.resolver.releaseAll();
+      this.attachmentScope.release();
     });
   }
 
@@ -158,7 +159,7 @@ export class ChatMarkdownComponent {
     }
     const host = this.host().nativeElement;
     host.innerHTML = renderMarkdown(markdown);
-    void this.resolver.hydrate(host);
+    void this.attachmentScope.hydrate(host);
     this.lastRendered = markdown;
   }
 

@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. Supersedes the TOAST UI record. TOAST UI is archived and its WYSIWYG path could not resolve adr:// images without extra work. WYSIWYG is not required; live rendering is.
+  Supersedes the TOAST UI record. TOAST UI is archived and its WYSIWYG path could not resolve adr:// images without extra work. WYSIWYG is not required; live rendering is.
 labels:
   - UX
   - Data
@@ -19,7 +19,7 @@ labels:
 
 ## Context
 
-ADRs are Markdown files. The editing surface must let the user write that Markdown, resolve `adr://` links and attachments while writing, and see the rendered result. The pre-reboot system used a WYSIWYG-capable editor whose custom renderer did not apply in WYSIWYG mode, requiring the editor to be locked to Markdown mode anyway. The library was then archived.
+ADRs are Markdown files. The editing surface must let the user write that Markdown, resolve `adr://` links and attachments while writing, and see the rendered result. The earlier system used a WYSIWYG-capable editor whose custom renderer did not apply in WYSIWYG mode, requiring the editor to be locked to Markdown mode anyway. The library was then archived.
 
 The requirement is therefore narrower than a rich-text editor: reliable source editing plus live rendering of the same Markdown the repository stores.
 

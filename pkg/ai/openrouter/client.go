@@ -214,7 +214,12 @@ func (c *Client) modelCatalog(ctx context.Context, role ModelRole) ([]Model, err
 		return models, nil
 	}
 	c.catalogMu.Unlock()
+	return c.fetchModelCatalog(ctx, role, now)
+}
 
+// fetchModelCatalog bypasses the cache, stores a successful response, and
+// returns the role-compatible models.
+func (c *Client) fetchModelCatalog(ctx context.Context, role ModelRole, now time.Time) ([]Model, error) {
 	// OpenRouter's unfiltered catalog omits embedding models entirely, so the
 	// embedding role must ask for that modality; the chat role uses the full
 	// catalog. Capability filtering stays local either way.
@@ -264,6 +269,54 @@ func (c *Client) modelCatalog(ctx context.Context, role ModelRole) ([]Model, err
 	c.catalogs[role] = catalogEntry{expires: now.Add(modelCacheTTL), models: append([]Model(nil), models...)}
 	c.catalogMu.Unlock()
 	return models, nil
+}
+
+// ModelByID looks up one model in the role catalog. A miss refreshes the
+// cached catalog once so a model that was absent (or a stale catalog entry)
+// can be priced without keeping a failed lookup cached forever.
+func (c *Client) ModelByID(ctx context.Context, role ModelRole, id string) (Model, bool, error) {
+	if role != EmbeddingRole && role != ChatRole {
+		return Model{}, false, fmt.Errorf("unsupported OpenRouter model role %q", role)
+	}
+	now := time.Now()
+	c.catalogMu.Lock()
+	entry, cached := c.catalogs[role]
+	fresh := cached && now.Before(entry.expires)
+	var models []Model
+	if fresh {
+		models = append([]Model(nil), entry.models...)
+	}
+	c.catalogMu.Unlock()
+	if !fresh {
+		// Cold or expired catalog: one upstream fetch is enough.
+		models, err := c.fetchModelCatalog(ctx, role, now)
+		if err != nil {
+			return Model{}, false, err
+		}
+		for _, model := range models {
+			if model.ID == id {
+				return model, true, nil
+			}
+		}
+		return Model{}, false, nil
+	}
+	for _, model := range models {
+		if model.ID == id {
+			return model, true, nil
+		}
+	}
+	// The cached catalog does not list the model; refresh once so a newly
+	// listed model is not left permanently unpriced.
+	models, err := c.fetchModelCatalog(ctx, role, time.Now())
+	if err != nil {
+		return Model{}, false, err
+	}
+	for _, model := range models {
+		if model.ID == id {
+			return model, true, nil
+		}
+	}
+	return Model{}, false, nil
 }
 
 func supportsRole(inputs, outputs []string, role ModelRole) bool {

@@ -1,13 +1,10 @@
 /**
- * Wire and view models for the static ADR site exporter.
+ * View models for the static ADR site exporter.
  *
- * The API contract is defined by the export operations in `pkg/api`:
- * `GET /api/export/catalog`, `POST /api/export/site`,
- * `GET /api/export/jobs/{jobId}`, its `/download` and `/print` variants, and
- * `DELETE` on the job. JSON field names follow the rest of the API (lower camel case). The
- * normalizers in `ExportService` tolerate the optional shapes the catalog may
- * use for summary availability so a catalog field rename cannot silently hide
- * available summaries.
+ * Wire DTOs come from the generated OpenAPI client; `ExportService` maps them
+ * into these UI-friendly shapes (notably status/selection state and
+ * `current`/`missing` summary availability). JSON field names follow the rest
+ * of the API (lower camel case).
  */
 
 /** Lifecycle status of an ADR, matching the API and the site generator. */

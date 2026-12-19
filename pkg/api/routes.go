@@ -98,10 +98,11 @@ func registerRoutes(api huma.API, mux *http.ServeMux, handler Handler) {
 	}, handler.ListAdrAttachments)
 
 	huma.Register(api, huma.Operation{
-		OperationID: "upload-adr-attachment",
-		Method:      http.MethodPost,
-		Path:        "/api/adrs/{adrUuid}/attachments",
-		Summary:     "Upload an ADR attachment",
+		OperationID:  "upload-adr-attachment",
+		Method:       http.MethodPost,
+		Path:         "/api/adrs/{adrUuid}/attachments",
+		Summary:      "Upload an ADR attachment",
+		MaxBodyBytes: 64 << 20,
 	}, handler.UploadAdrAttachment)
 
 	huma.Register(api, huma.Operation{
@@ -112,10 +113,11 @@ func registerRoutes(api huma.API, mux *http.ServeMux, handler Handler) {
 	}, handler.GetAdrAttachment)
 
 	huma.Register(api, huma.Operation{
-		OperationID: "replace-adr-attachment",
-		Method:      http.MethodPut,
-		Path:        "/api/adrs/{adrUuid}/attachments/{filename}",
-		Summary:     "Replace an ADR attachment's bytes",
+		OperationID:  "replace-adr-attachment",
+		Method:       http.MethodPut,
+		Path:         "/api/adrs/{adrUuid}/attachments/{filename}",
+		Summary:      "Replace an ADR attachment's bytes",
+		MaxBodyBytes: 64 << 20,
 	}, handler.ReplaceAdrAttachment)
 
 	huma.Register(api, huma.Operation{
