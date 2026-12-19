@@ -25,6 +25,7 @@ type SearchADRsBody struct {
 	EligibleCount  int             `json:"eligibleCount" doc:"Number of ADRs eligible under the status filter"`
 	StatusCounts   map[string]int  `json:"statusCounts" doc:"Corpus counts per status"`
 	Fallback       bool            `json:"fallback,omitempty" doc:"True when the model stage failed and the hits are cosine order without ratings"`
+	FallbackKind   string          `json:"fallbackKind,omitempty" required:"false" enum:"embeddings,ordering" doc:"Fallback that produced this response: embeddings when ranked from AI summaries, ordering when the model rerank failed"`
 	FallbackReason string          `json:"fallbackReason,omitempty" required:"false" doc:"Sanitized reason for the fallback, when one occurred"`
 }
 

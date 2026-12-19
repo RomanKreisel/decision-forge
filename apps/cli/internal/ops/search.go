@@ -48,6 +48,7 @@ type searchJSON struct {
 	EligibleCount  int             `json:"eligibleCount"`
 	StatusCounts   map[string]int  `json:"statusCounts"`
 	Fallback       bool            `json:"fallback,omitempty"`
+	FallbackKind   string          `json:"fallbackKind,omitempty"`
 	FallbackReason string          `json:"fallbackReason,omitempty"`
 	Answer         string          `json:"answer,omitempty"`
 	Hits           []searchHitJSON `json:"hits"`
@@ -107,7 +108,7 @@ func runSemanticSearchCommand(env Env, proj *Project, opts SearchOptions, format
 		body := searchJSON{
 			Mode: "semantic", Query: opts.Query, Statuses: normalizeSearchStatuses(opts.Statuses), Limit: opts.Limit,
 			EligibleCount: result.EligibleCount, StatusCounts: result.StatusCounts,
-			Fallback: result.Fallback, FallbackReason: result.FallbackReason, Answer: result.Answer,
+			Fallback: result.Fallback, FallbackKind: result.FallbackKind, FallbackReason: result.FallbackReason, Answer: result.Answer,
 			Hits: make([]searchHitJSON, 0, len(hits)),
 		}
 		for _, hit := range hits {
@@ -115,9 +116,7 @@ func runSemanticSearchCommand(env Env, proj *Project, opts SearchOptions, format
 		}
 		return printSearchJSON(env, body)
 	}
-	if result.Fallback {
-		fmt.Fprintf(env.Stderr, "semantic rerank unavailable: %s\n", result.FallbackReason)
-	}
+	printSemanticFallbackNotice(env, result)
 	if strings.TrimSpace(result.Answer) != "" {
 		fmt.Fprint(env.Stdout, terminalmd.Render(result.Answer, terminalmd.Options{Color: useColor}))
 		fmt.Fprintln(env.Stdout)

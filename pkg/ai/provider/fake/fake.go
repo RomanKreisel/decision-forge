@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -50,6 +51,11 @@ type Script struct {
 	// example the semantic-search rerank stage).
 	JSONText string       `json:"jsonText,omitempty"`
 	Error    *ScriptError `json:"error,omitempty"`
+	// EmbedError makes Embeddings fail when the joined embedding input
+	// contains Trigger. EmbedFailures limits how many matching embedding calls
+	// fail; zero fails every matching call. CompleteChat ignores EmbedError.
+	EmbedError    *ScriptError `json:"embedError,omitempty"`
+	EmbedFailures int          `json:"embedFailures,omitempty"`
 	// Usage models provider token accounting so cost accounting is exercised.
 	Usage *provider.Usage `json:"usage,omitempty"`
 	// StepDelayMS sleeps between steps so tests can observe streaming states
@@ -57,6 +63,9 @@ type Script struct {
 	StepDelayMS int `json:"stepDelayMs,omitempty"`
 	// DeltaSize is the streamed chunk length; 0 uses the default.
 	DeltaSize int `json:"deltaSize,omitempty"`
+	// embedFailures counts embedding calls that already consumed the script's
+	// failure budget.
+	embedFailures atomic.Int64
 }
 
 // Provider replays scripts. It implements provider.Provider. The embedding
@@ -411,8 +420,23 @@ const embedderDim = 64
 
 // Embeddings returns deterministic bag-of-words vectors so retrieval-based
 // tools work offline. Words that appear in the query and a document raise the
-// cosine similarity, which is all the E2E suite relies on.
+// cosine similarity, which is all the E2E suite relies on. A script with an
+// EmbedError and a trigger contained in the joined input simulates an
+// embedding outage, optionally for the first EmbedFailures calls only.
 func (p *Provider) Embeddings(_ context.Context, _ string, inputs []string) ([][]float64, error) {
+	joined := strings.ToLower(strings.Join(inputs, " "))
+	for _, script := range p.scripts {
+		if script.EmbedError == nil || script.Trigger == "" {
+			continue
+		}
+		if !strings.Contains(joined, strings.ToLower(script.Trigger)) {
+			continue
+		}
+		if script.EmbedFailures > 0 && script.embedFailures.Add(1) > int64(script.EmbedFailures) {
+			continue
+		}
+		return nil, fmt.Errorf("fake provider error %s: %s", script.EmbedError.Code, script.EmbedError.Message)
+	}
 	vectors := make([][]float64, len(inputs))
 	for i, input := range inputs {
 		vectors[i] = hashEmbedding(input)

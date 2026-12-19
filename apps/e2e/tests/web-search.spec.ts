@@ -246,6 +246,42 @@ test.describe.serial('web search', () => {
     }
   });
 
+  test('embedding outage falls back to AI summaries, shows a notice, and retries embeddings on the next search', async ({ page }) => {
+    const server = await startServer();
+    try {
+      await seedCorpus(server);
+      await setAi(server, true);
+      await gotoServer(page, server, '/');
+      await searchPage.aiMode(page).click();
+      const query = 'e2e-embed-outage Which storage decision should we use?';
+      await searchPage.input(page).fill(query);
+      const firstResponse = page.waitForResponse(response => response.url().includes('/api/ai/search') && response.request().method() === 'GET');
+      await searchPage.input(page).press('Enter');
+      const first = await firstResponse;
+      expect(first.status()).toBe(200);
+      expect((await first.json() as { fallbackKind?: string }).fallbackKind).toBe('embeddings');
+
+      await expect(searchPage.notice(page)).toBeVisible({ timeout: 20_000 });
+      await expect(searchPage.notice(page)).toContainText(t('search.aiEmbeddingFallback'));
+      await expect(searchPage.resultRows(page)).toHaveCount(3);
+      await expect(searchPage.answer(page)).toBeVisible();
+      await expect(searchPage.hit(page, 'Gamma storage decision')).toBeVisible();
+      expect((await searchPage.resultRows(page).allTextContents()).join(' ')).not.toContain('%');
+
+      const secondResponse = page.waitForResponse(response => response.url().includes('/api/ai/search') && response.request().method() === 'GET');
+      await searchPage.input(page).press('Enter');
+      const second = await secondResponse;
+      expect(second.status()).toBe(200);
+      const secondBody = await second.json() as { fallback?: boolean; fallbackKind?: string };
+      expect(secondBody.fallback ?? false).toBe(false);
+      expect(secondBody.fallbackKind ?? '').toBe('');
+      await expect(searchPage.notice(page)).toHaveCount(0);
+      await expect(searchPage.resultRows(page)).toHaveCount(3, { timeout: 20_000 });
+    } finally {
+      await server.stop();
+    }
+  });
+
   test('shows a skeleton instead of the empty state while AI search runs', async ({ page }) => {
     const server = await startServer();
     try {

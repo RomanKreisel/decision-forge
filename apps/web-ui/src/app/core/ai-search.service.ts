@@ -21,6 +21,7 @@ export interface AiSearchResponse {
   eligibleCount: number;
   statusCounts: Record<string, number>;
   fallback?: boolean;
+  fallbackKind?: string;
   fallbackReason?: string;
 }
 
@@ -48,6 +49,7 @@ export class AiSearchService {
       eligibleCount: body?.eligibleCount ?? 0,
       statusCounts: body?.statusCounts ?? {},
       fallback: body?.fallback === true,
+      fallbackKind: typeof body?.fallbackKind === 'string' ? body.fallbackKind : '',
       fallbackReason: typeof body?.fallbackReason === 'string' ? body.fallbackReason : '',
     };
   }

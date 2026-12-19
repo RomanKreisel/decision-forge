@@ -1,0 +1,8 @@
+{
+  "trigger": "e2e-embed-outage",
+  "embedError": { "code": "provider_error", "message": "the fake embedding model failed on purpose" },
+  "embedFailures": 1,
+  "jsonText": "{\"hits\":[{\"id\":\"66666666-6666-4666-8666-666666666666\",\"rating\":\"high\"},{\"id\":\"55555555-5555-4555-8555-555555555555\",\"rating\":\"medium\"},{\"id\":\"44444444-4444-4444-8444-444444444444\",\"rating\":\"low\"}]}",
+  "text": "Use SQLite from Semantic alpha storage.",
+  "usage": { "promptTokens": 420, "completionTokens": 80, "totalTokens": 500 }
+}

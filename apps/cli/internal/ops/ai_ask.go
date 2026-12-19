@@ -68,7 +68,7 @@ func RunAIAsk(env Env, opts AIAskOptions) error {
 		body := searchJSON{
 			Mode: "semantic", Query: opts.Query, Statuses: normalizeSearchStatuses(opts.Statuses), Limit: opts.Limit,
 			EligibleCount: result.EligibleCount, StatusCounts: result.StatusCounts,
-			Fallback: result.Fallback, FallbackReason: result.FallbackReason, Answer: result.Answer,
+			Fallback: result.Fallback, FallbackKind: result.FallbackKind, FallbackReason: result.FallbackReason, Answer: result.Answer,
 			Hits: make([]searchHitJSON, 0, len(hits)),
 		}
 		for _, hit := range hits {
@@ -76,9 +76,7 @@ func RunAIAsk(env Env, opts AIAskOptions) error {
 		}
 		return printSearchJSON(env, body)
 	}
-	if result.Fallback {
-		fmt.Fprintf(env.Stderr, "semantic rerank unavailable: %s\n", result.FallbackReason)
-	}
+	printSemanticFallbackNotice(env, result)
 	if strings.TrimSpace(result.Answer) != "" {
 		fmt.Fprint(env.Stdout, terminalmd.Render(result.Answer, terminalmd.Options{Color: useColor}))
 		fmt.Fprintln(env.Stdout)

@@ -1,0 +1,6 @@
+{
+  "trigger": "e2e-fallback-broken",
+  "embedError": { "code": "provider_error", "message": "the fake embedding model is down on purpose" },
+  "error": { "code": "provider_error", "message": "the fake summary fallback failed on purpose" },
+  "usage": { "promptTokens": 0, "completionTokens": 0, "totalTokens": 0 }
+}
