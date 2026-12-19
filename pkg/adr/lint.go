@@ -573,6 +573,7 @@ func lintInFlight(corpus *Corpus, a *ADR, replace bool, also []*ADR, attachments
 		idx = newCorpusIndexWithAttachments(adrs, corpus.byFilename, attachments)
 	}
 	findings := Validate(a)
+	findings = append(findings, lintContentRules(a)...)
 	if idx.allowedLabels != nil {
 		findings = append(findings, lintKnownLabels(a, *idx.allowedLabels)...)
 	}

@@ -152,19 +152,41 @@ func validateManagedTarget(root string) error {
 	return err
 }
 
+// zipLimitedWriter enforces the archive byte limit on the actual compressed
+// output as zip.Writer writes it, so valid archives are not rejected by an
+// uncompressed-size estimate and oversized archives cannot grow unbounded.
+type zipLimitedWriter struct {
+	w         io.Writer
+	remaining int64
+	limited   bool
+}
+
+func (l *zipLimitedWriter) Write(p []byte) (int, error) {
+	if l.limited && int64(len(p)) > l.remaining {
+		return 0, ErrOutputTooLarge
+	}
+	n, err := l.w.Write(p)
+	if l.limited {
+		l.remaining -= int64(n)
+	}
+	return n, err
+}
+
 // ZipSink builds a ZIP in memory.
 type ZipSink struct {
 	buf    bytes.Buffer
 	writer *zip.Writer
 	prefix string
 	limit  int64
+	out    *zipLimitedWriter
 	err    error
 }
 
 // NewZipSink creates a ZIP sink with the given top-level folder.
 func NewZipSink(prefix string, limit int64) *ZipSink {
 	z := &ZipSink{prefix: strings.Trim(prefix, "/"), limit: limit}
-	z.writer = zip.NewWriter(&z.buf)
+	z.out = &zipLimitedWriter{w: &z.buf, remaining: limit, limited: limit > 0}
+	z.writer = zip.NewWriter(z.out)
 	return z
 }
 
@@ -185,17 +207,25 @@ func (z *ZipSink) WriteReader(name string, r io.Reader) error {
 	header := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)}
 	w, err := z.writer.CreateHeader(header)
 	if err != nil {
+		if errors.Is(err, ErrOutputTooLarge) {
+			err = ErrOutputTooLarge
+		}
 		z.err = err
 		return err
 	}
-	n, err := io.Copy(w, r)
-	if err != nil {
+	if _, err := io.Copy(w, r); err != nil {
+		if errors.Is(err, ErrOutputTooLarge) {
+			err = ErrOutputTooLarge
+		}
 		z.err = err
 		return err
 	}
-	if z.limit > 0 && int64(z.buf.Len())+n > z.limit {
-		z.err = ErrOutputTooLarge
-		return z.err
+	if err := z.writer.Flush(); err != nil {
+		if errors.Is(err, ErrOutputTooLarge) {
+			err = ErrOutputTooLarge
+		}
+		z.err = err
+		return err
 	}
 	return nil
 }
@@ -205,7 +235,14 @@ func (z *ZipSink) Close() error {
 	if z.err != nil {
 		return z.err
 	}
-	return z.writer.Close()
+	if err := z.writer.Close(); err != nil {
+		if errors.Is(err, ErrOutputTooLarge) {
+			err = ErrOutputTooLarge
+		}
+		z.err = err
+		return err
+	}
+	return nil
 }
 
 // Bytes returns the finished ZIP.

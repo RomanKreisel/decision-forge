@@ -139,6 +139,36 @@ func TestGuardDialRejectsNonPublicAnswer(t *testing.T) {
 	}
 }
 
+func TestGuardDialRejectsReservedIPv4Ranges(t *testing.T) {
+	reserved := []string{
+		"100.64.0.1",      // RFC 6598 shared address space (CGNAT)
+		"100.127.255.254", // top of the shared address space
+		"192.0.0.1",       // RFC 6890 IETF protocol assignments
+		"192.0.2.1",       // TEST-NET-1 documentation range
+		"198.18.0.1",      // benchmarking range
+		"198.51.100.1",    // TEST-NET-2 documentation range
+		"203.0.113.1",     // TEST-NET-3 documentation range
+		"240.0.0.1",       // reserved future-use range
+		"255.255.255.255", // limited broadcast
+	}
+	for _, ip := range reserved {
+		t.Run(ip, func(t *testing.T) {
+			resolver := &scriptedResolver{answers: [][]net.IPAddr{{{IP: net.ParseIP(ip)}}}}
+			dialed := false
+			_, err := guardDial(resolver, func(context.Context, string, string) (net.Conn, error) {
+				dialed = true
+				return stubConn{}, nil
+			})(context.Background(), "tcp", "internal.example:80")
+			if err == nil || !strings.Contains(err.Error(), "non-public") {
+				t.Fatalf("guardDial() error = %v, want a non-public rejection for reserved IPv4 %s", err, ip)
+			}
+			if dialed {
+				t.Fatal("guardDial dialed a reserved IPv4 address")
+			}
+		})
+	}
+}
+
 func TestGuardDialRejectsHostWithAnyNonPublicAnswer(t *testing.T) {
 	resolver := &scriptedResolver{answers: [][]net.IPAddr{{
 		{IP: net.ParseIP("93.184.216.34")},

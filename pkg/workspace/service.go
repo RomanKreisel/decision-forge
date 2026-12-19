@@ -327,11 +327,23 @@ func (s *Service) orphans() ([]string, int64, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	_ = diagnostics
 	live := map[string]bool{}
 	for _, entry := range entries {
 		if id := strings.ToLower(strings.TrimSpace(entry.Frontmatter.ID)); id != "" {
 			live[id] = true
+		}
+		// An ADR whose frontmatter id is missing or mismatched still owns the
+		// attachment folder named by its filename UUID.
+		if ref, ok := adr.ParseAdrFilename(filepath.Base(entry.Path)); ok {
+			live[strings.ToLower(ref.UUID)] = true
+		}
+	}
+	// Unparseable or otherwise skipped files still exist and may own
+	// attachments (a transient merge conflict or half-applied external edit).
+	// Protect the UUID in the filename so cleanup never deletes their files.
+	for _, diagnostic := range diagnostics {
+		if ref, ok := adr.ParseAdrFilename(filepath.Base(diagnostic.Path)); ok {
+			live[strings.ToLower(ref.UUID)] = true
 		}
 	}
 

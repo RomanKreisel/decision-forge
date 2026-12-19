@@ -142,12 +142,17 @@ func (g *generator) collectPrintAttachments(included map[string]*adr.ADR) (map[s
 			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
 			continue
 		}
-		info, err := os.Lstat(path)
+		resolved, ok := resolvedAttachmentPath(dir, path)
+		if !ok {
+			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
+			continue
+		}
+		info, err := os.Lstat(resolved)
 		if err != nil || info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
 			continue
 		}
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(resolved)
 		if err != nil {
 			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
 			continue
@@ -189,6 +194,26 @@ func safeAttachmentPath(dir, owner, name string) (string, bool) {
 		return "", false
 	}
 	return filepath.Join(dir, owner, name), true
+}
+
+// resolvedAttachmentPath resolves symlinks and junctions along path and reports
+// whether the real file still lives inside the attachments directory. This
+// rejects both a symlinked attachment file and a symlinked/junctioned owner
+// directory that points outside the corpus.
+func resolvedAttachmentPath(attachmentsDir, path string) (string, bool) {
+	root, err := filepath.EvalSymlinks(attachmentsDir)
+	if err != nil {
+		return "", false
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(root, resolved)
+	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return resolved, true
 }
 
 // imageMimeType detects an inline-able image. Known image extensions take

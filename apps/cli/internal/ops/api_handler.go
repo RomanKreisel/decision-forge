@@ -742,15 +742,15 @@ func (h *APIHandler) RenameAdrAttachment(_ context.Context, input *api.RenameAdr
 	if adrErr != nil && !errors.Is(adrErr, adr.ErrNotFound) {
 		return nil, api.MapRepositoryError(adrErr)
 	}
-	oldRef := adr.AttachmentRef{Owner: input.AdrUUID, Name: input.Filename}
+	owner := strings.ToLower(input.AdrUUID)
+	oldRef := adr.AttachmentRef{Owner: owner, Name: input.Filename}
 	stored, err := store.Rename(input.AdrUUID, input.Filename, input.Body.Name)
 	if err != nil {
 		return nil, mapAttachmentError(err)
 	}
 	if adrErr == nil && adrDoc != nil {
-		newRef := adr.AttachmentRef{Owner: input.AdrUUID, Name: stored.Filename}
-		body := strings.ReplaceAll(adrDoc.Body, oldRef.Path(), newRef.Path())
-		body = strings.ReplaceAll(body, oldRef.Ref(), newRef.Ref())
+		newRef := adr.AttachmentRef{Owner: owner, Name: stored.Filename}
+		body := renameAttachmentReferences(adrDoc.Body, oldRef, newRef)
 		if body != adrDoc.Body {
 			adrDoc.Body = body
 			if _, _, updateErr := repo.Update(input.AdrUUID, adrDoc, etag); updateErr != nil {
@@ -760,6 +760,24 @@ func (h *APIHandler) RenameAdrAttachment(_ context.Context, input *api.RenameAdr
 		}
 	}
 	return &api.RenameAdrAttachmentOutput{Body: attachmentToBody(*stored)}, nil
+}
+
+// renameAttachmentReferences rewrites only Markdown link destinations that
+// reference oldRef, preserving the relative or canonical form and any fragment.
+// Code fences and longer filenames sharing oldRef as a prefix are untouched.
+func renameAttachmentReferences(body string, oldRef, newRef adr.AttachmentRef) string {
+	return bodylinks.Walk(body, func(m bodylinks.LinkMatch) (string, bool) {
+		ref, ok := adr.ParseAttachmentRef(m.Destination)
+		if !ok || !strings.EqualFold(ref.Owner, oldRef.Owner) || ref.Name != oldRef.Name {
+			return m.Destination, false
+		}
+		suffix := bodylinks.FragmentSuffix(m.Destination)
+		trimmed := strings.ToLower(strings.TrimSpace(strings.Trim(m.Destination, "<>")))
+		if strings.HasPrefix(trimmed, "adr://attachment/") {
+			return newRef.Ref() + suffix, true
+		}
+		return newRef.Path() + suffix, true
+	})
 }
 
 // DeleteAdrAttachment removes one attachment. The owner ADR does not have to

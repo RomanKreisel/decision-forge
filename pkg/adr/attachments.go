@@ -95,7 +95,38 @@ func (s *AttachmentStore) ownerDir(adrUUID string) (string, error) {
 	if !isWithinDir(s.dir, dir) {
 		return "", fmt.Errorf("%w: owner escapes attachments directory", ErrAttachmentInvalid)
 	}
+	if err := checkRealOwnerDir(s.dir, dir); err != nil {
+		return "", err
+	}
 	return dir, nil
+}
+
+// checkRealOwnerDir rejects an existing owner directory that is a symlink or
+// junction, or whose real resolved path is outside the attachments root. A
+// missing owner directory is allowed so Upload can create it.
+func checkRealOwnerDir(root, dir string) error {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("%w: inspect owner directory: %v", ErrAttachmentInvalid, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("%w: owner path is not a regular directory", ErrAttachmentInvalid)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("%w: resolve attachments directory: %v", ErrAttachmentInvalid, err)
+	}
+	resolvedDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return fmt.Errorf("%w: resolve owner directory: %v", ErrAttachmentInvalid, err)
+	}
+	if !isWithinDir(resolvedRoot, resolvedDir) {
+		return fmt.Errorf("%w: owner directory escapes attachments directory", ErrAttachmentInvalid)
+	}
+	return nil
 }
 
 // Upload validates and stores one file owned by adrUUID. The returned
@@ -326,7 +357,11 @@ func (s *AttachmentStore) Inventory() (AttachmentInventory, error) {
 			if !uuidPattern.MatchString(owner) {
 				continue
 			}
-			files, readErr := os.ReadDir(filepath.Join(s.dir, entry.Name()))
+			ownerPath := filepath.Join(s.dir, entry.Name())
+			if err := checkRealOwnerDir(s.dir, ownerPath); err != nil {
+				continue
+			}
+			files, readErr := os.ReadDir(ownerPath)
 			if readErr != nil {
 				continue
 			}

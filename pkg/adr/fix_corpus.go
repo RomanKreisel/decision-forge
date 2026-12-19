@@ -224,13 +224,16 @@ func (r *FSAdrRepository) rewriteAllReferences() ([]string, error) {
 				if strings.HasPrefix(strings.ToLower(dest), "adr://attachment/") {
 					return dest, false
 				}
-				ref, ok := ParseAdrReference(dest)
+				pathPart, suffix := dest, ""
+				if idx := strings.IndexAny(dest, "?#"); idx >= 0 {
+					pathPart, suffix = dest[:idx], dest[idx:]
+				}
+				ref, ok := ParseAdrReference(strings.TrimSpace(pathPart))
 				if !ok {
 					return dest, false
 				}
-				if filename, slug, ok := lookup.CurrentFilenameForUUID(ref.UUID); ok && filename != dest {
-					_ = slug
-					return filename, true
+				if filename, _, ok := lookup.CurrentFilenameForUUID(ref.UUID); ok && filename != "" {
+					return filename + suffix, true
 				}
 				return dest, false
 			}

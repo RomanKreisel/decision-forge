@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/romankreisel/decision-forge/pkg/config"
@@ -160,7 +161,45 @@ func resolveTemplatePath(absAdrDir string, ref config.TemplateRef) (string, erro
 	if !config.IsWithinRoot(absAdrDir, absPath) {
 		return "", fmt.Errorf("template %q path %q resolves outside adr_dir %q", ref.Name, ref.Path, absAdrDir)
 	}
+	if err := ensureResolvedWithinRoot(absAdrDir, absPath); err != nil {
+		return "", fmt.Errorf("template %q path %q: %w", ref.Name, ref.Path, err)
+	}
 	return absPath, nil
+}
+
+// ensureResolvedWithinRoot rejects a target reached through a symlink or
+// Windows junction. It walks the components below root with Lstat so a linked
+// parent directory (even one pointing inside root) or a linked final template
+// is refused instead of followed.
+func ensureResolvedWithinRoot(root, target string) error {
+	rel, err := filepath.Rel(root, target)
+	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("path resolves outside adr_dir %q", root)
+	}
+	components := strings.Split(filepath.ToSlash(rel), "/")
+	current := root
+	for i, component := range components {
+		if component == "" || component == "." {
+			continue
+		}
+		current = filepath.Join(current, filepath.FromSlash(component))
+		info, statErr := os.Lstat(current)
+		if os.IsNotExist(statErr) {
+			// Nothing below this point exists yet; the checked parent chain is
+			// real directories inside root.
+			return nil
+		}
+		if statErr != nil {
+			return fmt.Errorf("inspect template path: %w", statErr)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("template path traverses a symlink")
+		}
+		if i < len(components)-1 && !info.IsDir() {
+			return fmt.Errorf("template path parent %q is not a regular directory", component)
+		}
+	}
+	return nil
 }
 
 // Read returns the primary template and its content.
