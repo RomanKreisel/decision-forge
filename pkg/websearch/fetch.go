@@ -130,16 +130,73 @@ func resolvePublicIPs(ctx context.Context, resolve ipResolver, host string) ([]n
 	return ips, nil
 }
 
+// blockedIPv4Nets lists reserved or special-purpose IPv4 ranges that must never
+// be fetched. Go's net.IP predicates cover the common private/loopback ranges;
+// these cover the shared, documentation, benchmarking, and future-use ranges
+// that are otherwise reported as globally routable.
+var blockedIPv4Nets = mustCIDRs(
+	"0.0.0.0/8",       // "this network" / unspecified
+	"100.64.0.0/10",   // RFC 6598 shared address space (CGNAT)
+	"192.0.0.0/24",    // IETF protocol assignments
+	"192.0.2.0/24",    // TEST-NET-1
+	"192.88.99.0/24",  // 6to4 relay anycast (deprecated)
+	"198.18.0.0/15",   // benchmarking
+	"198.51.100.0/24", // TEST-NET-2
+	"203.0.113.0/24",  // TEST-NET-3
+	"240.0.0.0/4",     // reserved future use, including limited broadcast
+)
+
+// blockedIPv6Nets lists IPv6 ranges that are not publicly routable or are
+// translation/tunneling prefixes that can encode an unsafe IPv4 destination.
+var blockedIPv6Nets = mustCIDRs(
+	"64:ff9b::/96",   // well-known NAT64 prefix
+	"64:ff9b:1::/48", // local-use NAT64 prefix
+	"100::/64",       // discard-only
+	"2001::/32",      // Teredo
+	"2001:2::/48",    // benchmarking
+	"2001:db8::/32",  // documentation
+	"2002::/16",      // 6to4
+	"fec0::/10",      // deprecated site-local
+)
+
+func mustCIDRs(values ...string) []*net.IPNet {
+	nets := make([]*net.IPNet, 0, len(values))
+	for _, value := range values {
+		_, network, err := net.ParseCIDR(value)
+		if err != nil {
+			panic(fmt.Sprintf("invalid blocked IP range %q: %v", value, err))
+		}
+		nets = append(nets, network)
+	}
+	return nets
+}
+
 // isBlockedIP reports whether the IP may not be fetched: loopback, private,
 // link-local, multicast, unspecified, and other non-global ranges.
 func isBlockedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
 		return true
 	}
 	// IPv4-mapped IPv6 addresses must be judged by their v4 half.
-	if v4 := ip.To4(); v4 != nil && (v4.IsLoopback() || v4.IsPrivate() || v4.IsLinkLocalUnicast() || v4.IsMulticast() || v4.IsUnspecified()) {
-		return true
+	if v4 := ip.To4(); v4 != nil {
+		if v4.IsLoopback() || v4.IsPrivate() || v4.IsLinkLocalUnicast() || v4.IsMulticast() || v4.IsUnspecified() {
+			return true
+		}
+		for _, network := range blockedIPv4Nets {
+			if network.Contains(v4) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, network := range blockedIPv6Nets {
+		if network.Contains(ip) {
+			return true
+		}
 	}
 	return false
 }

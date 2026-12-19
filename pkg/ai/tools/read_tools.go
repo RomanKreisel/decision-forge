@@ -760,7 +760,27 @@ func safeProjectPath(root, requested string) (string, error) {
 			return "", fmt.Errorf("refusing to read %q: dot-directory components are not readable", requested)
 		}
 	}
-	return joined, nil
+	// The lexical checks above do not stop a symlink or Windows junction inside
+	// the project from pointing outside it. Resolve both roots and the target,
+	// then verify the real target is still inside the real project root.
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("resolve project root: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(joined)
+	if err != nil {
+		return "", fmt.Errorf("resolve path %q: %w", requested, err)
+	}
+	resolvedRel, err := filepath.Rel(resolvedRoot, resolved)
+	if err != nil || resolvedRel == ".." || strings.HasPrefix(resolvedRel, ".."+string(filepath.Separator)) || filepath.IsAbs(resolvedRel) {
+		return "", fmt.Errorf("path %q escapes the project root", requested)
+	}
+	for _, segment := range strings.Split(filepath.ToSlash(resolvedRel), "/") {
+		if segment != "." && strings.HasPrefix(segment, ".") {
+			return "", fmt.Errorf("refusing to read %q: dot-directory components are not readable", requested)
+		}
+	}
+	return resolved, nil
 }
 
 // deniedSecretFile reports whether the path matches the secret deny-list.

@@ -415,10 +415,16 @@ func (g *generator) collectAttachments(included map[string]*adr.ADR) (map[string
 	for _, a := range included {
 		scanAttachments(a.Body, func(ref adr.AttachmentRef) {
 			key := ref.Path()
-			path := filepath.Join(dir, ref.Owner, ref.Name)
-			if info, err := os.Stat(path); err == nil && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
-				refs[key] = true
-			} else {
+			ok := false
+			if path, safe := safeAttachmentPath(dir, ref.Owner, ref.Name); safe {
+				if resolved, inside := resolvedAttachmentPath(dir, path); inside {
+					if info, err := os.Lstat(resolved); err == nil && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+						refs[key] = true
+						ok = true
+					}
+				}
+			}
+			if !ok {
 				warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: a.Frontmatter.ID, Message: fmt.Sprintf("attachment %q is missing", key)})
 			}
 		})
@@ -432,8 +438,25 @@ func (g *generator) writeAttachments(refs map[string]bool) error {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	dir := filepath.Join(g.input.AdrDir, adr.AttachmentsDirName)
 	for _, name := range names {
-		data, err := os.ReadFile(filepath.Join(g.input.AdrDir, name))
+		ref, ok := adr.ParseAttachmentRef(name)
+		if !ok {
+			continue
+		}
+		path, ok := safeAttachmentPath(dir, ref.Owner, ref.Name)
+		if !ok {
+			continue
+		}
+		resolved, ok := resolvedAttachmentPath(dir, path)
+		if !ok {
+			continue
+		}
+		info, err := os.Lstat(resolved)
+		if err != nil || info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		data, err := os.ReadFile(resolved)
 		if err != nil {
 			continue
 		}

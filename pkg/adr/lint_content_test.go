@@ -45,6 +45,35 @@ theirs
 	}
 }
 
+func TestLintContentRules_ConflictMarkerAtStartOfBody(t *testing.T) {
+	content := "---\nid: 11111111-1111-4111-8111-111111111111\nstatus: proposed\ndate: 2026-11-18\n---\n\n# Conflicted At Start\n\n" +
+		"<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n"
+	a, err := ParseBytes([]byte(content))
+	if err != nil {
+		t.Fatalf("ParseBytes: %v", err)
+	}
+	findings := findingsByCode(lintContentRules(a), "mergeConflictMarker")
+	if len(findings) != 1 {
+		t.Fatalf("findings = %+v, want one mergeConflictMarker at the start of the body", findings)
+	}
+}
+
+func TestLintInFlightReportsMergeConflictMarkers(t *testing.T) {
+	dir := setupOrgDir(t)
+	repo := NewFSAdrRepository(dir)
+	corpus, err := NewCorpus(repo)
+	if err != nil {
+		t.Fatalf("NewCorpus: %v", err)
+	}
+
+	a := buildADR("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Conflicted", "proposed", "",
+		"<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n")
+	findings := LintOneInFlight(corpus, a, false)
+	if findFinding(t, findings, "mergeConflictMarker") == nil {
+		t.Fatal("LintOneInFlight accepted an ADR body with merge-conflict markers")
+	}
+}
+
 func TestLintContentRules_IgnoresMarkersInsideCodeFences(t *testing.T) {
 	a, err := ParseBytes([]byte(`---
 id: 11111111-1111-4111-8111-111111111111

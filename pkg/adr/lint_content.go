@@ -27,7 +27,7 @@ func lintContentRules(a *ADR) []Finding {
 func lintConflictMarkers(a *ADR) []Finding {
 	lines := strings.Split(a.Body, "\n")
 	depth := 0
-	var start int
+	start := -1
 	hasMiddle := false
 	var findings []Finding
 	for i, line := range lines {
@@ -47,9 +47,9 @@ func lintConflictMarkers(a *ADR) []Finding {
 		case strings.HasPrefix(trimmed, "<<<<<<<"):
 			start = i
 			hasMiddle = false
-		case strings.HasPrefix(trimmed, "=======") && start > 0:
+		case strings.HasPrefix(trimmed, "=======") && start >= 0:
 			hasMiddle = true
-		case strings.HasPrefix(trimmed, ">>>>>>>") && start > 0:
+		case strings.HasPrefix(trimmed, ">>>>>>>") && start >= 0:
 			if hasMiddle {
 				findings = append(findings, Finding{
 					Severity: SeverityError,
@@ -59,7 +59,7 @@ func lintConflictMarkers(a *ADR) []Finding {
 					Message:  "merge-conflict markers left in the document",
 				})
 			}
-			start = 0
+			start = -1
 			hasMiddle = false
 		}
 	}

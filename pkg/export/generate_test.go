@@ -224,6 +224,29 @@ func TestZipSinkPrefixAndLimit(t *testing.T) {
 	}
 }
 
+func TestZipSinkLimitMeasuresActualArchiveSize(t *testing.T) {
+	payload := make([]byte, 100_000)
+	state := uint32(0x12345678)
+	for i := range payload {
+		state = state*1664525 + 1013904223
+		payload[i] = byte(state >> 24)
+	}
+	const limit = 103_000
+	sink := NewZipSink("", limit)
+	if err := sink.WriteFile("payload.bin", payload); err != nil {
+		t.Fatalf("WriteFile within the archive limit was rejected: %v", err)
+	}
+	if err := sink.Close(); err != nil {
+		t.Fatalf("Close within the archive limit failed: %v", err)
+	}
+	if size := len(sink.Bytes()); size > limit {
+		t.Fatalf("archive size = %d, want <= %d", size, limit)
+	}
+	if size := len(sink.Bytes()); size < 90_000 {
+		t.Fatalf("archive size = %d, payload did not land in the archive", size)
+	}
+}
+
 func TestGenerateFixtureCanonicalAttachmentInMarkdown(t *testing.T) {
 	// covered by TestGenerateStructuralOutputAndAttachments; kept as a named
 	// regression so a future refactor preserves the behavior.
