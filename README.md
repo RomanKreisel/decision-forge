@@ -104,6 +104,28 @@ stop it — press `Q` in the terminal, use Ctrl+C, or close it from the launcher
 Closing browser tabs does not end the server. On Windows, the `DecisionForge` tray
 launcher opens projects without a console window.
 
+### Try AI with OpenRouter's free models
+
+To test the AI features without a paid subscription, create an OpenRouter API
+key and configure it in Settings → AI: choose **OpenRouter**, save the key, and
+enable AI for the project. No payment method is required for the free models.
+
+Expand **Advanced** and set the chat, ADR summary, and search models to
+`openrouter/free`. This router selects an available free model that supports the
+request's capabilities. Free models have low limits, can be unavailable, and
+change frequently. See OpenRouter's [Free Models Router
+documentation](https://openrouter.ai/docs/guides/routing/routers/free-router)
+and [free-model rate limits](https://openrouter.ai/docs/api-reference/limits#rate-limits)
+for the current rules and restrictions. Keep only free models configured; adding
+a paid fallback can incur charges.
+
+For embeddings, do not use `openrouter/free`. Embedding caches are keyed to the
+model ID and vectors from different models are incompatible, so pick one fixed
+embedding model and keep it. The stable default is
+`openai/text-embedding-3-small` (requires OpenRouter credits). If you have no
+credits, the catalog may offer free embedding variants, but they are not a
+long-term stable choice and switching models requires rebuilding embeddings.
+
 ## CLI commands
 
 The rest of the CLI covers the common local workflows:
