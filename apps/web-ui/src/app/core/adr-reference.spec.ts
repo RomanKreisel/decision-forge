@@ -29,6 +29,9 @@ describe('parseAdrLinkTarget', () => {
     'notes.md',
     'image.png',
     'adr://not-a-uuid/slug.md',
+    `attachments/${UUID}/notes.md`,
+    `attachments/${UUID}/notes.md?plain=1`,
+    `adr://attachment/${UUID}/notes.md`,
     '',
   ])('rejects %j', (href) => {
     expect(parseAdrLinkTarget(href)).toBeNull();
@@ -58,6 +61,11 @@ describe('isAdrShapedHref', () => {
     expect(isAdrShapedHref('https://example.com/a.md')).toBe(false);
     expect(isAdrShapedHref('#heading')).toBe(false);
     expect(isAdrShapedHref('image.png')).toBe(false);
+  });
+
+  it('rejects attachment links even when the filename ends in .md', () => {
+    expect(isAdrShapedHref(`attachments/${UUID}/notes.md`)).toBe(false);
+    expect(isAdrShapedHref(`adr://attachment/${UUID}/notes.md`)).toBe(false);
   });
 });
 

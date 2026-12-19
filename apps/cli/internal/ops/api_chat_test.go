@@ -1,10 +1,12 @@
 package ops
 
 import (
+	"context"
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 	"github.com/romankreisel/decision-forge/pkg/ai/chat"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 )
 
 // TestTurnToBodyToolErrors guards the projection rule that a failed tool keeps
@@ -116,5 +118,35 @@ func TestTurnToBodyKeepsToolDuration(t *testing.T) {
 	})
 	if len(body.Tools) != 1 || body.Tools[0].DurationMs != 1234 {
 		t.Fatalf("tool duration = %+v, want 1234ms", body.Tools)
+	}
+}
+
+type fixedCompleter struct {
+	usage provider.Usage
+}
+
+func (c fixedCompleter) CompleteChat(context.Context, string, []provider.Message, bool) (string, provider.Usage, error) {
+	return "ok", c.usage, nil
+}
+
+func TestUsageRecordingCompleterReportsUsageToRunRecorder(t *testing.T) {
+	var gotModel string
+	var gotUsage provider.Usage
+	ctx := agent.WithUsageRecorder(context.Background(), func(model string, usage provider.Usage) {
+		gotModel = model
+		gotUsage = usage
+	})
+	completer := usageRecordingCompleter{inner: fixedCompleter{
+		usage: provider.Usage{PromptTokens: 120, CompletionTokens: 30, TotalTokens: 150},
+	}}
+	text, usage, err := completer.CompleteChat(ctx, "summary-model", nil, false)
+	if err != nil || text != "ok" {
+		t.Fatalf("CompleteChat = %q, %v", text, err)
+	}
+	if usage.TotalTokens != 150 {
+		t.Fatalf("returned usage = %+v", usage)
+	}
+	if gotModel != "summary-model" || gotUsage.PromptTokens != 120 || gotUsage.CompletionTokens != 30 {
+		t.Fatalf("recorded model=%q usage=%+v, want the summary call", gotModel, gotUsage)
 	}
 }

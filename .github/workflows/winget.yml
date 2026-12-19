@@ -23,6 +23,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: windows-latest
     timeout-minutes: 20
+    env:
+      WINGETCREATE_VERSION: "1.28.1.0"
+      WINGETCREATE_SHA256: "63d980ba79e97042395bd6eb5992c2db9e01e9e7a8a22958a95c288f27310413"
     steps:
       - name: Resolve stable release tag
         id: release
@@ -49,21 +52,69 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "version=$($tag.Substring(1))" >> $env:GITHUB_OUTPUT
 
+      - name: Download and verify wingetcreate
+        if: steps.release.outputs.skip != 'true'
+        id: wingetcreate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:WINGETCREATE_VERSION -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+            throw "Invalid pinned wingetcreate version: '$env:WINGETCREATE_VERSION'"
+          }
+          if ($env:WINGETCREATE_SHA256 -notmatch '^[0-9a-fA-F]{64}$') {
+            throw "Invalid pinned wingetcreate SHA-256: '$env:WINGETCREATE_SHA256'"
+          }
+          $version = $env:WINGETCREATE_VERSION
+          $dir = Join-Path $env:RUNNER_TEMP "wingetcreate-$version"
+          if (Test-Path -LiteralPath $dir) {
+            Remove-Item -LiteralPath $dir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $exe = Join-Path $dir 'wingetcreate.exe'
+          $url = "https://github.com/microsoft/winget-create/releases/download/v$version/wingetcreate.exe"
+          Write-Host "Downloading wingetcreate $version from $url"
+          Invoke-WebRequest -Uri $url -OutFile $exe
+          $actual = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          if ($actual -ne $env:WINGETCREATE_SHA256) {
+            Remove-Item -LiteralPath $dir -Recurse -Force
+            throw "wingetcreate SHA-256 mismatch: expected $env:WINGETCREATE_SHA256, got $actual"
+          }
+          "exe=$exe" >> $env:GITHUB_OUTPUT
+
       - name: Submit WinGet manifest update
         if: steps.release.outputs.skip != 'true'
         shell: pwsh
         env:
           WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
           VERSION: ${{ steps.release.outputs.version }}
+          WINGETCREATE_EXE: ${{ steps.wingetcreate.outputs.exe }}
         run: |
+          $ErrorActionPreference = 'Stop'
           if ([string]::IsNullOrWhiteSpace($env:WINGET_CREATE_GITHUB_TOKEN)) {
             throw 'The WINGET_TOKEN repository secret is not configured.'
           }
-          $url = "https://github.com/${{ github.repository }}/releases/download/v$env:VERSION/decision-forge-$env:VERSION-windows-x64-setup.exe"
-          Write-Host "Updating RomanKreisel.DecisionForge to $env:VERSION"
-          curl.exe -JLO https://aka.ms/wingetcreate/latest
-          .\wingetcreate.exe update RomanKreisel.DecisionForge `
-            --version $env:VERSION `
-            --urls $url `
-            --submit `
-            --no-open
+          if ([string]::IsNullOrWhiteSpace($env:WINGETCREATE_EXE) -or -not (Test-Path -LiteralPath $env:WINGETCREATE_EXE -PathType Leaf)) {
+            throw "Verified wingetcreate executable is missing: '$env:WINGETCREATE_EXE'"
+          }
+          $actual = (Get-FileHash -LiteralPath $env:WINGETCREATE_EXE -Algorithm SHA256).Hash
+          if ($actual -ne $env:WINGETCREATE_SHA256) {
+            throw "wingetcreate SHA-256 mismatch: expected $env:WINGETCREATE_SHA256, got $actual"
+          }
+          $url = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/v$($env:VERSION)/decision-forge-$($env:VERSION)-windows-x64-setup.exe"
+          Write-Host "Updating RomanKreisel.DecisionForge to $($env:VERSION)"
+          $workDir = Split-Path -Parent $env:WINGETCREATE_EXE
+          Push-Location -LiteralPath $workDir
+          try {
+            & $env:WINGETCREATE_EXE update RomanKreisel.DecisionForge `
+              --version $env:VERSION `
+              --urls $url `
+              --submit `
+              --no-open
+            if ($LASTEXITCODE -ne 0) {
+              throw "wingetcreate failed with exit code $LASTEXITCODE"
+            }
+          }
+          finally {
+            Pop-Location
+            Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+          }

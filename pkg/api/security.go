@@ -31,7 +31,7 @@ func HostAllowlist(allowed []string, next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := set[strings.ToLower(r.Host)]; !ok {
-			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
+			WriteProblem(w, http.StatusMisdirectedRequest, "host_not_allowed", "misdirected request")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -46,19 +46,19 @@ func OriginCheck(allowedOrigins []string, next http.Handler) http.Handler {
 		originSet[strings.TrimRight(o, "/")] = struct{}{}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		method := r.Method
-		if method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch || method == http.MethodDelete {
-			if origin := r.Header.Get("Origin"); origin != "" {
-				if _, ok := originSet[strings.TrimRight(origin, "/")]; !ok {
-					http.Error(w, "forbidden", http.StatusForbidden)
-					return
-				}
-			} else {
-				if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-					http.Error(w, "forbidden", http.StatusForbidden)
-					return
-				}
+		// Check Origin on every method, including GET: some GET endpoints have
+		// paid or mutating side effects (semantic search, preview, config
+		// cleanup). A same-site page on another localhost port can otherwise
+		// issue an authenticated no-cors GET. Requests without browser origin
+		// metadata (CLI/tests) stay allowed.
+		if origin := r.Header.Get("Origin"); origin != "" {
+			if _, ok := originSet[strings.TrimRight(origin, "/")]; !ok {
+				WriteProblem(w, http.StatusForbidden, "origin_forbidden", "forbidden")
+				return
 			}
+		} else if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || site == "same-site" {
+			WriteProblem(w, http.StatusForbidden, "origin_forbidden", "forbidden")
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -119,7 +119,7 @@ func BootstrapRateLimit(next http.Handler) http.Handler {
 			}
 			if !limiter.allow(key) {
 				w.Header().Set("Retry-After", "1")
-				http.Error(w, "too many requests", http.StatusTooManyRequests)
+				WriteProblem(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
 				return
 			}
 		}

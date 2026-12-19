@@ -21,12 +21,13 @@ type scriptedCompleter struct {
 	sessionIDs []string
 }
 
-func (c *scriptedCompleter) SetSessionID(id string) {
-	c.sessionIDs = append(c.sessionIDs, id)
+func (c *scriptedCompleter) SetSessionID(string) {
+	panic("aisearch must use request-scoped session IDs, not mutable SetSessionID")
 }
 
-func (c *scriptedCompleter) CompleteChat(_ context.Context, _ string, messages []provider.Message, _ bool) (string, provider.Usage, error) {
+func (c *scriptedCompleter) CompleteChat(ctx context.Context, _ string, messages []provider.Message, _ bool) (string, provider.Usage, error) {
 	c.calls++
+	c.sessionIDs = append(c.sessionIDs, provider.SessionIDFromContext(ctx))
 	if len(messages) > 0 {
 		c.inputs = append(c.inputs, messages[len(messages)-1].Content)
 	}
@@ -138,8 +139,9 @@ func TestOrganizeAnswersQuestion(t *testing.T) {
 	if strings.Contains(completer.inputs[0], "Alpha body") {
 		t.Errorf("rerank payload must stay compact without bodies: %s", completer.inputs[0])
 	}
-	if len(completer.sessionIDs) != 1 {
-		t.Errorf("sessions = %v, want one session shared by rerank and answer", completer.sessionIDs)
+	wantSession := sessionid.ADRs([]string{"a", "b", "c"})
+	if len(completer.sessionIDs) != 2 || completer.sessionIDs[0] != wantSession || completer.sessionIDs[1] != wantSession {
+		t.Errorf("sessions = %v, want the same candidate-set session %q for rerank and answer", completer.sessionIDs, wantSession)
 	}
 }
 
@@ -257,8 +259,8 @@ func TestFallbackSelectsFromSummariesAndAnswers(t *testing.T) {
 	if !strings.Contains(answerPayload, "Beta full body secret") {
 		t.Errorf("answer payload missing selected full body: %s", answerPayload)
 	}
-	if len(completer.sessionIDs) < 2 {
-		t.Fatalf("sessions = %v, want selection and answer sessions", completer.sessionIDs)
+	if len(completer.sessionIDs) < 2 || completer.sessionIDs[0] == "" || completer.sessionIDs[1] == "" {
+		t.Fatalf("sessions = %v, want request-scoped selection and answer sessions", completer.sessionIDs)
 	}
 }
 

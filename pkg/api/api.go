@@ -11,10 +11,13 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 )
 
-// Handler implements the business logic behind each API endpoint.
-type Handler interface {
+// HealthHandler serves the public health endpoint.
+type HealthHandler interface {
 	GetHealth(ctx context.Context) (*HealthOutput, error)
+}
 
+// ADRHandler serves ADR CRUD, validation and preview endpoints.
+type ADRHandler interface {
 	ListAdrs(ctx context.Context, input *ListAdrsInput) (*ListAdrsOutput, error)
 	CreateAdr(ctx context.Context, input *CreateAdrInput) (*CreateAdrOutput, error)
 	ValidateAdr(ctx context.Context, input *ValidateAdrInput) (*ValidateAdrOutput, error)
@@ -24,21 +27,31 @@ type Handler interface {
 	UpdateAdr(ctx context.Context, input *UpdateAdrInput) (*UpdateAdrOutput, error)
 	DeleteAdr(ctx context.Context, input *DeleteAdrInput) (*DeleteAdrOutput, error)
 	ValidateAdrEdit(ctx context.Context, input *ValidateAdrEditInput) (*ValidateAdrOutput, error)
+}
 
+// AttachmentHandler serves ADR-owned attachments.
+type AttachmentHandler interface {
 	ListAdrAttachments(ctx context.Context, input *ListAdrAttachmentsInput) (*ListAdrAttachmentsOutput, error)
 	UploadAdrAttachment(ctx context.Context, input *UploadAdrAttachmentInput) (*UploadAdrAttachmentOutput, error)
 	GetAdrAttachment(ctx context.Context, input *GetAdrAttachmentInput) (*huma.StreamResponse, error)
 	ReplaceAdrAttachment(ctx context.Context, input *ReplaceAdrAttachmentInput) (*ReplaceAdrAttachmentOutput, error)
 	RenameAdrAttachment(ctx context.Context, input *RenameAdrAttachmentInput) (*RenameAdrAttachmentOutput, error)
 	DeleteAdrAttachment(ctx context.Context, input *DeleteAdrAttachmentInput) (*DeleteAdrAttachmentOutput, error)
+}
 
-	// Chat surface. Chat is a raw HTTP handler (SSE over POST with a JSON
-	// fallback) registered directly on the mux.
+// ChatHandler serves the assistant surface. Chat is a raw HTTP handler
+// (SSE over POST with a JSON fallback) registered directly on the mux and
+// documented in the OpenAPI contract without Huma routing.
+type ChatHandler interface {
 	Chat(w http.ResponseWriter, r *http.Request)
 	ChatDecision(ctx context.Context, input *ChatDecisionInput) (*ChatDecisionOutput, error)
 	ChatAnswer(ctx context.Context, input *ChatAnswerInput) (*ChatAnswerOutput, error)
 	GetChatHistory(ctx context.Context, input *GetChatHistoryInput) (*GetChatHistoryOutput, error)
 	ClearChatHistory(ctx context.Context, input *ClearChatHistoryInput) (*ClearChatHistoryOutput, error)
+}
+
+// ChangeHandler serves the app-owned AI undo journal.
+type ChangeHandler interface {
 	ListChanges(ctx context.Context, input *ListChangesInput) (*ListChangesOutput, error)
 	GetChange(ctx context.Context, input *GetChangeInput) (*GetChangeOutput, error)
 	GetChangeDiff(ctx context.Context, input *ChangeActionInput) (*GetChangeDiffOutput, error)
@@ -51,16 +64,30 @@ type Handler interface {
 	KeepAllChanges(ctx context.Context, input *ListChangesInput) (*ChangeActionOutput, error)
 	RevertAllChanges(ctx context.Context, input *ListChangesInput) (*ChangeActionOutput, error)
 	RestoreChange(ctx context.Context, input *RestoreChangeInput) (*ChangeActionOutput, error)
-	SearchADRs(ctx context.Context, input *SearchADRsInput) (*SearchADRsOutput, error)
+}
 
+// SearchHandler serves semantic ADR search.
+type SearchHandler interface {
+	SearchADRs(ctx context.Context, input *SearchADRsInput) (*SearchADRsOutput, error)
+}
+
+// LintHandler serves corpus lint and fix.
+type LintHandler interface {
 	LintAdrs(ctx context.Context, input *LintAdrsInput) (*LintAdrsOutput, error)
 	FixLint(ctx context.Context, input *FixLintInput) (*FixLintOutput, error)
+}
 
+// TemplateHandler serves ADR templates.
+type TemplateHandler interface {
 	GetAdrTemplate(ctx context.Context, input *GetAdrTemplateInput) (*GetAdrTemplateOutput, error)
 	UpdateAdrTemplate(ctx context.Context, input *UpdateAdrTemplateInput) (*UpdateAdrTemplateOutput, error)
 	ValidateAdrTemplate(ctx context.Context, input *ValidateAdrTemplateInput) (*ValidateAdrTemplateOutput, error)
 	ResetAdrTemplate(ctx context.Context, input *ResetAdrTemplateInput) (*ResetAdrTemplateOutput, error)
+}
 
+// ConfigHandler serves project configuration, AI model catalog and AI key
+// management endpoints.
+type ConfigHandler interface {
 	GetConfig(ctx context.Context, input *GetConfigInput) (*GetConfigOutput, error)
 	UpdateConfig(ctx context.Context, input *UpdateConfigInput) (*UpdateConfigOutput, error)
 	ListAIModels(ctx context.Context, input *ListAIModelsInput) (*ListAIModelsOutput, error)
@@ -68,12 +95,18 @@ type Handler interface {
 	GetAIKeyStatus(ctx context.Context, input *GetAIKeyStatusInput) (*GetAIKeyStatusOutput, error)
 	SetAIKey(ctx context.Context, input *SetAIKeyInput) (*SetAIKeyOutput, error)
 	DeleteAIKey(ctx context.Context, input *DeleteAIKeyInput) (*DeleteAIKeyOutput, error)
+}
 
+// MaintenanceHandler serves derived-local-state inventory and maintenance.
+type MaintenanceHandler interface {
 	GetMaintenanceStatus(ctx context.Context, input *MaintenanceStatusInput) (*MaintenanceStatusOutput, error)
 	Cleanup(ctx context.Context, input *CleanupInput) (*CleanupOutput, error)
 	RecalculateSidecars(ctx context.Context, input *RecalculateSidecarsInput) (*RecalculateSidecarsOutput, error)
 	GetRecalculateSidecarsJob(ctx context.Context, input *RecalculateSidecarsJobInput) (*GetRecalculateSidecarsJobOutput, error)
+}
 
+// ExportHandler serves static-site and print export.
+type ExportHandler interface {
 	GetExportCatalog(ctx context.Context, input *ExportCatalogInput) (*ExportCatalogOutput, error)
 	PlanExport(ctx context.Context, input *PlanExportInput) (*PlanExportOutput, error)
 	ExportSite(ctx context.Context, input *ExportSiteInput) (*ExportSiteOutput, error)
@@ -81,9 +114,30 @@ type Handler interface {
 	DownloadExportJob(ctx context.Context, input *ExportJobInput) (*huma.StreamResponse, error)
 	PrintExportJob(ctx context.Context, input *ExportJobInput) (*huma.StreamResponse, error)
 	CancelExportJob(ctx context.Context, input *ExportJobInput) (*CancelExportJobOutput, error)
+}
 
+// UIStateHandler serves persisted UI preferences.
+type UIStateHandler interface {
 	GetUIState(ctx context.Context, input *GetUIStateInput) (*GetUIStateOutput, error)
 	PatchUIState(ctx context.Context, input *PatchUIStateInput) (*PatchUIStateOutput, error)
+}
+
+// Handler implements the business logic behind each API endpoint. It is the
+// composition of the per-domain interfaces so routes and tests can depend on
+// only their own slice of the surface.
+type Handler interface {
+	HealthHandler
+	ADRHandler
+	AttachmentHandler
+	ChatHandler
+	ChangeHandler
+	SearchHandler
+	LintHandler
+	TemplateHandler
+	ConfigHandler
+	MaintenanceHandler
+	ExportHandler
+	UIStateHandler
 }
 
 // HealthBody is the response body of the health endpoint.
@@ -151,6 +205,7 @@ func NewRouterWithLifecycle(handler Handler, lifecycle *SessionManager, secureCo
 
 	humaAPI := humago.New(mux, newConfig("DecisionForge API", Version))
 	registerRoutes(humaAPI, mux, handler)
+	registerChatOpenAPI(humaAPI)
 	if lifecycle != nil {
 		registerLifecycleRoutes(mux, humaAPI, lifecycle, secureCookies)
 		// Protected operations require the session cookie by default. Exempt

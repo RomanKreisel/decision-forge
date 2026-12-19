@@ -1,14 +1,14 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import {
+  deleteAdrAttachment,
+  listAdrAttachments,
+  renameAdrAttachment,
+} from './api/generated';
+import type { AttachmentBody } from './api/generated';
+import { ApiTransportService } from './api-transport.service';
+import { apiErrorDetail, readApiError } from './api/transport';
 
-export interface AttachmentInfo {
-  filename: string;
-  path: string;
-  size: number;
-  contentType: string;
-  hash: string;
-  inline: boolean;
-  ref: string;
-}
+export type AttachmentInfo = AttachmentBody;
 
 /** One attachment API failure with the HTTP status preserved. */
 export class AttachmentError extends Error {
@@ -20,28 +20,35 @@ export class AttachmentError extends Error {
   }
 }
 
+interface GeneratedResult {
+  error?: unknown;
+  response?: Response;
+}
+
 /** Uploads, lists, replaces, renames, serves, and deletes ADR attachments. */
 @Injectable({ providedIn: 'root' })
 export class AttachmentService {
+  private readonly transport = inject(ApiTransportService);
+
   async upload(adrUuid: string, file: File): Promise<AttachmentInfo> {
     const form = new FormData();
     form.append('file', file);
-    const response = await fetch(this.collectionUrl(adrUuid), { method: 'POST', body: form });
+    const response = await this.transport.fetch(this.collectionUrl(adrUuid), { method: 'POST', body: form });
     return this.readAttachment(response);
   }
 
   async list(adrUuid: string): Promise<AttachmentInfo[]> {
-    const response = await fetch(this.collectionUrl(adrUuid));
-    if (!response.ok) {
-      throw new AttachmentError(`attachment list failed: ${response.status}`, response.status);
+    const result = await listAdrAttachments({ path: { adrUuid } });
+    if (result.error || result.data === undefined) {
+      throw this.errorFromResult('attachment list', result);
     }
-    return (await response.json()) as AttachmentInfo[];
+    return result.data ?? [];
   }
 
   async fetchBytes(adrUuid: string, filename: string): Promise<Blob> {
-    const response = await fetch(this.itemUrl(adrUuid, filename));
+    const response = await this.transport.fetch(this.itemUrl(adrUuid, filename));
     if (!response.ok) {
-      throw new AttachmentError(`attachment fetch failed: ${response.status}`, response.status);
+      throw await this.errorFromResponse('attachment fetch', response);
     }
     return await response.blob();
   }
@@ -53,31 +60,52 @@ export class AttachmentService {
     if (ifMatch !== undefined) {
       headers['If-Match'] = `"${ifMatch}"`;
     }
-    const response = await fetch(this.itemUrl(adrUuid, filename), { method: 'PUT', headers, body: form });
-    return this.readAttachment(response);
-  }
-
-  async rename(adrUuid: string, filename: string, name: string): Promise<AttachmentInfo> {
-    const response = await fetch(this.itemUrl(adrUuid, filename), {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+    const response = await this.transport.fetch(this.itemUrl(adrUuid, filename), {
+      method: 'PUT',
+      headers,
+      body: form,
     });
     return this.readAttachment(response);
   }
 
+  async rename(adrUuid: string, filename: string, name: string): Promise<AttachmentInfo> {
+    const result = await renameAdrAttachment({
+      path: { adrUuid, filename },
+      body: { name },
+    });
+    if (result.error || result.data === undefined) {
+      throw this.errorFromResult('attachment rename', result);
+    }
+    return result.data;
+  }
+
   async delete(adrUuid: string, filename: string): Promise<void> {
-    const response = await fetch(this.itemUrl(adrUuid, filename), { method: 'DELETE' });
-    if (!response.ok) {
-      throw new AttachmentError(`attachment delete failed: ${response.status}`, response.status);
+    const result = await deleteAdrAttachment({ path: { adrUuid, filename } });
+    if (result.error) {
+      throw this.errorFromResult('attachment delete', result);
     }
   }
 
   private async readAttachment(response: Response): Promise<AttachmentInfo> {
     if (!response.ok) {
-      throw new AttachmentError(`attachment request failed: ${response.status}`, response.status);
+      throw await this.errorFromResponse('attachment request', response);
     }
     return (await response.json()) as AttachmentInfo;
+  }
+
+  private errorFromResult(action: string, result: GeneratedResult): AttachmentError {
+    const status = result.response?.status ?? 0;
+    const detail = apiErrorDetail(result.error, status);
+    return new AttachmentError(detail === '' ? `${action} failed: ${status}` : detail, status);
+  }
+
+  private async errorFromResponse(action: string, response: Response): Promise<AttachmentError> {
+    const info = await readApiError(response);
+    const detail = info.detail ?? info.message;
+    return new AttachmentError(
+      detail ?? `${action} failed: ${response.status}`,
+      response.status,
+    );
   }
 
   private collectionUrl(adrUuid: string): string {

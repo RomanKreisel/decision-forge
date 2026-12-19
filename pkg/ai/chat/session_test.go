@@ -59,19 +59,31 @@ type recordingProvider struct {
 	completeIDs []string
 }
 
-func (p *recordingProvider) SetSessionID(id string) {
+func (p *recordingProvider) SetSessionID(string) {
+	panic("chat must use request-scoped session IDs, not mutable SetSessionID")
+}
+
+func (p *recordingProvider) PricePerToken(model string) (float64, float64, bool) {
+	if pricer, ok := p.Provider.(provider.Pricer); ok {
+		return pricer.PricePerToken(model)
+	}
+	return 0, 0, true
+}
+
+func (p *recordingProvider) StreamChat(ctx context.Context, request provider.ChatRequest) (provider.Stream, error) {
+	sessionID := request.SessionID
+	if sessionID == "" {
+		sessionID = provider.SessionIDFromContext(ctx)
+	}
 	p.mu.Lock()
-	p.setIDs = append(p.setIDs, id)
+	p.setIDs = append(p.setIDs, sessionID)
 	p.mu.Unlock()
+	return p.Provider.StreamChat(ctx, request)
 }
 
 func (p *recordingProvider) CompleteChat(ctx context.Context, model string, messages []provider.Message, jsonResponseFormat bool) (string, provider.Usage, error) {
 	p.mu.Lock()
-	current := ""
-	if len(p.setIDs) > 0 {
-		current = p.setIDs[len(p.setIDs)-1]
-	}
-	p.completeIDs = append(p.completeIDs, current)
+	p.completeIDs = append(p.completeIDs, provider.SessionIDFromContext(ctx))
 	p.mu.Unlock()
 	return p.Provider.CompleteChat(ctx, model, messages, jsonResponseFormat)
 }

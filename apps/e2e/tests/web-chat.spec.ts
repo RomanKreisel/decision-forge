@@ -502,18 +502,19 @@ test.describe.serial('web chat', () => {
     await openDrawer(page);
 
     // Scroll the list so Material applies the sticky header state before the
-    // geometry assertions.
-    await page.locator('.list-body').evaluate(el => {
-      el.scrollTop = el.scrollHeight;
-    });
-    await expect(page.locator('th.mat-mdc-table-sticky').first()).toBeAttached();
-
-    const layout = await page.evaluate(() => {
+    // geometry assertions. Seed writes can arrive as a debounced corpus.changed
+    // SSE event after the page opens, briefly reloading the list into a
+    // skeleton; keep probing until the table, sticky header, and drawer are all
+    // present at the same time rather than measuring mid-refresh.
+    const probeLayout = () => page.evaluate(() => {
+      const listBody = document.querySelector('.list-body');
+      if (listBody !== null) {
+        listBody.scrollTop = listBody.scrollHeight;
+      }
       const drawer = document.querySelector('[data-testid="chat-drawer"]');
       const sticky = document.querySelector('th.mat-mdc-table-sticky');
       const composer = document.querySelector('[data-testid="chat-drawer"] .composer');
       const messageList = document.querySelector('[data-testid="chat-drawer"] .message-list');
-      const listBody = document.querySelector('.list-body');
       if (drawer === null || sticky === null || composer === null || messageList === null || listBody === null) {
         return null;
       }
@@ -529,6 +530,11 @@ test.describe.serial('web chat', () => {
         scrim: document.querySelector('.scrim') !== null,
       };
     });
+    let layout: Awaited<ReturnType<typeof probeLayout>> = null;
+    await expect.poll(async () => {
+      layout = await probeLayout();
+      return layout !== null;
+    }, { timeout: 10_000 }).toBe(true);
     expect(layout).not.toBeNull();
     expect(layout?.scrim).toBe(false);
     expect(layout?.headerRight ?? 0).toBeLessThanOrEqual((layout?.drawerLeft ?? 0) + 1);

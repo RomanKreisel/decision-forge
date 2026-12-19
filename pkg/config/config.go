@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"github.com/romankreisel/decision-forge/pkg/ai/prompts"
+	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"gopkg.in/yaml.v3"
 )
@@ -31,11 +32,11 @@ const (
 // AI provider names supported by this build.
 const (
 	// ProviderOpenRouter is OpenRouter's OpenAI-compatible API.
-	ProviderOpenRouter = "openrouter"
+	ProviderOpenRouter = provider.IDOpenRouter
 	// ProviderOpenCode is OpenCode's OpenAI-compatible inference API.
-	ProviderOpenCode = "opencode"
+	ProviderOpenCode = provider.IDOpenCode
 	// ProviderFake is the offline scripted provider used by tests and demos.
-	ProviderFake = "fake"
+	ProviderFake = provider.IDFake
 )
 
 // OpenCode plans select the OpenCode base URL and catalog.
@@ -71,34 +72,90 @@ type AIProviderDefaults struct {
 	EmbeddingModel string
 }
 
-var openRouterModelDefaults = AIProviderDefaults{
-	ChatModel:      "openai/gpt-6-luna",
-	SummaryModel:   "openai/gpt-6-luna",
-	SearchModel:    "openai/gpt-6-luna",
-	EmbeddingModel: "openai/text-embedding-3-small",
-}
-
-var openCodeModelDefaults = AIProviderDefaults{
-	ChatModel:      "gpt-6-luna",
-	SummaryModel:   "gpt-6-luna",
-	SearchModel:    "gpt-6-luna",
-	EmbeddingModel: "text-embedding-3-small",
-}
-
-// ProviderDefaultModels returns the model defaults for one provider. The fake
-// provider uses the OpenRouter IDs so existing fixtures and E2E pickers stay
-// stable. An empty or unknown provider has no defaults.
-func ProviderDefaultModels(provider string) AIProviderDefaults {
-	switch provider {
-	case ProviderOpenRouter:
-		return openRouterModelDefaults
-	case ProviderOpenCode:
-		return openCodeModelDefaults
-	case ProviderFake:
-		return openRouterModelDefaults
-	default:
+// ProviderDefaultModels returns the model defaults from the provider
+// descriptor registry. An empty or unknown provider has no defaults.
+func ProviderDefaultModels(providerID string) AIProviderDefaults {
+	descriptor, ok := provider.DescriptorFor(providerID)
+	if !ok {
 		return AIProviderDefaults{}
 	}
+	return AIProviderDefaults{
+		ChatModel:      descriptor.Defaults.ChatModel,
+		SummaryModel:   descriptor.Defaults.SummaryModel,
+		SearchModel:    descriptor.Defaults.SearchModel,
+		EmbeddingModel: descriptor.Defaults.EmbeddingModel,
+	}
+}
+
+// ProviderEnvKey returns the conventional environment variable for a provider
+// credential, or "" when the provider has no environment fallback.
+func ProviderEnvKey(providerID string) string {
+	descriptor, ok := provider.DescriptorFor(providerID)
+	if !ok {
+		return ""
+	}
+	return descriptor.EnvKey
+}
+
+// ProviderKeyless reports whether a provider needs no API key (fake/test mode).
+func ProviderKeyless(providerID string) bool {
+	descriptor, ok := provider.DescriptorFor(providerID)
+	return ok && descriptor.Keyless
+}
+
+// ProviderDefaultPlan returns the descriptor's default plan (or "").
+func ProviderDefaultPlan(providerID string) string {
+	descriptor, ok := provider.DescriptorFor(providerID)
+	if !ok {
+		return ""
+	}
+	return descriptor.DefaultPlan
+}
+
+// ProviderSupportsPlan reports whether a provider descriptor offers plan.
+func ProviderSupportsPlan(providerID, plan string) bool {
+	descriptor, ok := provider.DescriptorFor(providerID)
+	return ok && descriptor.SupportsPlan(plan)
+}
+
+// ProviderPlanLabel returns a human-readable label for a provider plan.
+func ProviderPlanLabel(providerID, plan string) string {
+	descriptor, ok := provider.DescriptorFor(providerID)
+	if !ok {
+		return plan
+	}
+	if label := descriptor.PlanLabels[plan]; label != "" {
+		return label
+	}
+	return plan
+}
+
+// ProviderPlans returns every plan offered by registered providers in
+// descriptor order. It feeds schema metadata and validation without a
+// hardcoded provider-plan union.
+func ProviderPlans() []string {
+	plans := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, descriptor := range provider.Descriptors() {
+		for _, plan := range descriptor.Plans {
+			if plan == "" || seen[plan] {
+				continue
+			}
+			seen[plan] = true
+			plans = append(plans, plan)
+		}
+	}
+	return plans
+}
+
+// AIProviderDescriptors returns the registered provider descriptors in order.
+func AIProviderDescriptors() []provider.Descriptor {
+	return provider.Descriptors()
+}
+
+// ProviderDescriptorFor returns the descriptor for one provider ID.
+func ProviderDescriptorFor(id string) (provider.Descriptor, bool) {
+	return provider.DescriptorFor(id)
 }
 
 // DefaultAISearchPrompt is the server-owned rerank prompt for semantic search.
@@ -182,7 +239,7 @@ const (
 // single source of truth for config validation and the API capability list.
 // "fake" stays available for tests and demo mode but is not offered in the
 // production Settings provider dropdown.
-var AIProviders = []string{ProviderOpenRouter, ProviderOpenCode, ProviderFake}
+var AIProviders = provider.ProviderIDs()
 
 // IsSupportedAIProvider reports whether provider is in AIProviders.
 func IsSupportedAIProvider(provider string) bool {
@@ -422,10 +479,7 @@ func Exists(projectRoot string) bool {
 
 // IsWithinRoot reports whether absTarget is equal to or nested within absRoot.
 func IsWithinRoot(absRoot, absTarget string) bool {
-	if absTarget == absRoot {
-		return true
-	}
-	return strings.HasPrefix(absTarget, absRoot+string(filepath.Separator))
+	return fsutil.IsWithinDir(absRoot, absTarget)
 }
 
 // AdrDirPath returns the ADR directory relative to projectRoot.
@@ -570,6 +624,9 @@ func (c *Config) Validate(projectRoot string) error {
 	if !IsWithinRoot(absRoot, absAdrDir) {
 		return fmt.Errorf("adr_dir %q resolves outside project root %q", c.AdrDir, absRoot)
 	}
+	if _, _, err := fsutil.ResolveDirWithinRoot(absRoot, absAdrDir); err != nil {
+		return fmt.Errorf("adr_dir %q: %w", c.AdrDir, err)
+	}
 
 	seen := map[string]bool{}
 	for _, t := range c.Templates {
@@ -591,13 +648,17 @@ func (c *Config) Validate(projectRoot string) error {
 		if !IsWithinRoot(absAdrDir, absTpl) {
 			return fmt.Errorf("template %q path %q resolves outside adr_dir %q", t.Name, t.Path, absAdrDir)
 		}
+		if _, err := fsutil.CheckPathWithinRoot(absAdrDir, absTpl); err != nil {
+			return fmt.Errorf("template %q path %q: %w", t.Name, t.Path, err)
+		}
 	}
 
 	if c.AIProvider != "" && !IsSupportedAIProvider(c.AIProvider) {
 		return fmt.Errorf("ai_provider %q is not supported (supported: %s)", c.AIProvider, strings.Join(AIProviders, ", "))
 	}
-	if c.AIOpenCodePlan != "" && c.AIOpenCodePlan != OpenCodePlanGo && c.AIOpenCodePlan != OpenCodePlanPayg {
-		return fmt.Errorf("ai_opencode_plan %q is not supported (supported: %s, %s)", c.AIOpenCodePlan, OpenCodePlanGo, OpenCodePlanPayg)
+	if !provider.KnownPlan(c.AIOpenCodePlan) {
+		openCode, _ := provider.DescriptorFor(ProviderOpenCode)
+		return fmt.Errorf("ai_opencode_plan %q is not supported (supported: %s)", c.AIOpenCodePlan, strings.Join(openCode.Plans, ", "))
 	}
 	if err := validatePromptSize("ai_chat_system_prompt", c.AIChatSystemPrompt, MaxAIChatSystemPromptBytes); err != nil {
 		return err
@@ -920,6 +981,9 @@ func ResolveAdrDir(projectRoot, adrDir string) (absRoot, absAdrDir string, err e
 	if !IsWithinRoot(absRoot, absAdrDir) {
 		return "", "", fmt.Errorf("adr_dir %q resolves outside project root %q", adrDir, absRoot)
 	}
+	if _, _, err := fsutil.ResolveDirWithinRoot(absRoot, absAdrDir); err != nil {
+		return "", "", fmt.Errorf("adr_dir %q: %w", adrDir, err)
+	}
 	return absRoot, absAdrDir, nil
 }
 
@@ -945,6 +1009,9 @@ func WriteDefaultConfig(projectRoot, adrDir string) error {
 		if err := os.MkdirAll(d, 0755); err != nil {
 			return fmt.Errorf("create directory %s: %w", d, err)
 		}
+	}
+	if _, _, err := fsutil.ResolveDirWithinRoot(absRoot, absAdrDir); err != nil {
+		return fmt.Errorf("adr_dir %q: %w", adrDir, err)
 	}
 
 	ignoreFiles := map[string]string{

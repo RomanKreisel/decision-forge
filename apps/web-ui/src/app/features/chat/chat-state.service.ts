@@ -1,17 +1,16 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
 import { MatDialog } from '@angular/material/dialog';
 import { Router } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
-import { clearChatHistory, getChatHistory } from '../../core/api/generated';
+import { chatAnswer, chatDecision, clearChatHistory, getChatHistory } from '../../core/api/generated';
 import type { ChatTurnBody, ChatTurnPartBody } from '../../core/api/generated';
+import { ApiTransportService } from '../../core/api-transport.service';
+import { apiErrorDetail } from '../../core/api/transport';
 import { SseParser, decodeChatFrame, type SseFrame } from '../../shared/sse/sse-parser';
-import { SettingsService } from '../../core/settings.service';
-import { NetworkStatusService, isNetworkLevelError } from '../../core/network-status.service';
+import { isNetworkLevelError } from '../../core/network-status.service';
 import { ConfigService } from '../../core/config.service';
 import { DataRefreshService } from '../../core/data-refresh.service';
 import { PreconditionFailedError } from '../../core/errors';
-import type { AIModelOption } from '../../core/model/config.model';
+import type { AIModelOption, ProjectConfig } from '../../core/model/config.model';
 import { HTTP_CONFLICT, HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_SERVICE_UNAVAILABLE } from '../../core/http-status';
 import { LogService } from '../../core/log.service';
 import { ChangesService } from '../../core/changes.service';
@@ -21,6 +20,14 @@ import type { CanDeactivateComponent } from '../../core/has-unsaved-changes.guar
 
 /** Upper bound for messages queued behind an active run. */
 const MAX_QUEUED_MESSAGES = 10;
+
+/** Keyless providers (test/demo) have no remote catalog to validate against. */
+function providerIsKeyless(config: ProjectConfig | undefined): boolean {
+  if (config === undefined) {
+    return false;
+  }
+  return config.aiProviderDescriptors.find(descriptor => descriptor.id === config.aiProvider)?.keyless === true;
+}
 
 /** One file entry carried by a `change.applied` event. */
 export interface ChatChangeFile {
@@ -147,18 +154,19 @@ const CANCELLED_TURN_POLL_MS = 100;
 const UI_OPEN_DEDUPE_MS = 3000;
 /** Cap the dedupe map so a long run cannot grow it without bound. */
 const UI_OPEN_DEDUPE_MAX = 20;
+/** Clear waits briefly for the backend run to unwind after an abort. */
+const CLEAR_CONFLICT_RETRY_ATTEMPTS = 10;
+const CLEAR_CONFLICT_RETRY_MS = 100;
 
 @Injectable({ providedIn: 'root' })
 export class ChatStateService {
-  private readonly settings = inject(SettingsService);
-  private readonly networkStatus = inject(NetworkStatusService);
+  private readonly transport = inject(ApiTransportService);
   private readonly router = inject(Router);
   private readonly configService = inject(ConfigService);
   private readonly dataRefresh = inject(DataRefreshService);
   private readonly changesStore = inject(ChangesService);
   private readonly editorState = inject(EditorStateService);
   private readonly prefs = inject(UiPreferencesService);
-  private readonly http = inject(HttpClient, { optional: true });
   private readonly dialog = inject(MatDialog, { optional: true });
   private readonly log = inject(LogService).getInstance('ChatStateService');
 
@@ -204,6 +212,13 @@ export class ChatStateService {
   private readonly navTimes = new Map<string, number>();
   private cancelledReloadToken = 0;
   private activeRunId: string | null = null;
+  /** Guards history loads against each other and against local turn changes. */
+  private historyRequestSeq = 0;
+  private localTurnsEpoch = 0;
+  /** True while clear() is aborting/clearing; suppresses cancelled-turn polling. */
+  private clearing = false;
+  private activeRunDone: Promise<void> = Promise.resolve();
+  private resolveActiveRunDone: (() => void) | null = null;
 
   /**
    * Opens an ADR from a chat link: navigates to its read view and restores the
@@ -267,7 +282,7 @@ export class ChatStateService {
    */
   readonly chatModelUnavailable = computed(() => {
     const config = this.configService.currentConfig();
-    if (config?.aiEnabled !== true || config.aiProvider === '' || config.aiProvider === 'fake') {
+    if (config?.aiEnabled !== true || config.aiProvider === '' || providerIsKeyless(config)) {
       return false;
     }
     if (!this.modelCatalogReady() || this.modelCatalogError()) {
@@ -305,7 +320,7 @@ export class ChatStateService {
     if (id === '' || resource === undefined || this.modelSaving()) {
       return false;
     }
-    if (this.modelCatalogReady() && !this.modelCatalogError() && resource.config.aiProvider !== 'fake') {
+    if (this.modelCatalogReady() && !this.modelCatalogError() && !providerIsKeyless(resource.config)) {
       const selected = this.modelOptions().find(model => model.id === id);
       if (selected === undefined || selected.available === false) {
         this.modelNotice.set('errors.chat.modelUnavailable');
@@ -407,23 +422,40 @@ export class ChatStateService {
   }
 
   async loadHistory(): Promise<void> {
+    const seq = ++this.historyRequestSeq;
+    const epoch = this.localTurnsEpoch;
     this.historyLoading.set(true);
     try {
       const result = await getChatHistory();
       if (result.error || result.data === undefined) {
         throw new Error('errors.chat.historyFailed', { cause: { status: result.response?.status } });
       }
-      this.networkStatus.markReachable();
+      if (seq !== this.historyRequestSeq) {
+        return;
+      }
+      if (epoch !== this.localTurnsEpoch) {
+        // A message was sent or streamed while this load was in flight; never
+        // replace the live conversation with the older snapshot.
+        this.loaded.set(true);
+        return;
+      }
       this.turns.set(result.data ?? []);
       await this.changesStore.load();
-      this.loaded.set(true);
+      if (seq === this.historyRequestSeq) {
+        this.loaded.set(true);
+      }
     } catch (err) {
+      if (seq !== this.historyRequestSeq || epoch !== this.localTurnsEpoch) {
+        return;
+      }
       if (!isNetworkLevelError(err)) {
         this.runNotice.set('errors.chat.historyFailed');
       }
       this.log.warn('loading chat history failed', err);
     } finally {
-      this.historyLoading.set(false);
+      if (seq === this.historyRequestSeq) {
+        this.historyLoading.set(false);
+      }
     }
   }
 
@@ -438,6 +470,7 @@ export class ChatStateService {
       return;
     }
     this.cancelledReloadToken++;
+    this.localTurnsEpoch++;
     this.runNotice.set(null);
     this.contextUsage.set(null);
     this.question.set(null);
@@ -447,18 +480,20 @@ export class ChatStateService {
     this.running.set(true);
     this.streaming.set({ content: '', model: undefined, tools: [], parts: [], error: null });
     this.streamAbort = new AbortController();
+    let resolveRunDone: () => void = () => undefined;
+    this.activeRunDone = new Promise<void>(resolve => {
+      resolveRunDone = resolve;
+    });
+    this.resolveActiveRunDone = resolveRunDone;
     let aborted = false;
 
     const context = this.currentRunContext();
     const dirtyAdrId = this.editorState.dirtyAdrId() ?? undefined;
 
     try {
-      const baseUrl = this.settings.apiBaseUrl();
-      const url = (baseUrl ? baseUrl.replace(/\/$/, '') : '') + '/api/ai/chat';
-      const response = await globalThis.fetch(url, {
+      const response = await this.transport.fetch('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({
           message: trimmed,
           stream: true,
@@ -472,15 +507,17 @@ export class ChatStateService {
         this.handleStreamErrorResponse(response);
         return;
       }
-      this.networkStatus.markReachable();
       await this.consume(response.body);
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') {
         aborted = true;
-        this.runNotice.set('errors.chat.cancelled');
-        this.finalizeCancelled();
+        if (this.clearing) {
+          this.resetStreamState();
+        } else {
+          this.runNotice.set('errors.chat.cancelled');
+          this.finalizeCancelled();
+        }
       } else {
-        this.networkStatus.markUnreachable(err);
         this.runNotice.set('errors.chat.network');
         this.finalizeStreaming();
       }
@@ -492,7 +529,10 @@ export class ChatStateService {
       this.questionDrafts.set(new Map<string, AskUserDraft>());
       this.answeringQuestionIds.set(new Set<string>());
       this.activeRunId = null;
-      if (!aborted) {
+      const done = this.resolveActiveRunDone;
+      this.resolveActiveRunDone = null;
+      done?.();
+      if (!aborted && !this.clearing) {
         this.drainQueue();
       }
     }
@@ -542,25 +582,54 @@ export class ChatStateService {
 
   /** Clears the conversation; the server settles every pending change as kept. */
   async clear(): Promise<void> {
-    const result = await clearChatHistory();
-    if (result.error) {
-      this.runNotice.set('errors.chat.clearFailed');
+    if (this.clearing) {
       return;
     }
-    this.cancelledReloadToken++;
-    this.turns.set([]);
-    this.streaming.set(null);
-    this.queuedMessages.set([]);
-    this.navCards.set([]);
-    this.dirtyTarget.set(null);
-    this.question.set(null);
-    this.questionDrafts.set(new Map<string, AskUserDraft>());
-    this.answeringQuestionIds.set(new Set<string>());
-    this.agentWriting.set(false);
-    this.runNotice.set(null);
-    this.contextUsage.set(null);
-    this.dataRefresh.notifyChangesChange();
-    await this.changesStore.load();
+    this.clearing = true;
+    try {
+      if (this.running()) {
+        // Abort the stream first so the backend run can unwind before the
+        // clear endpoint settles the undo store.
+        this.cancelledReloadToken++;
+        this.streamAbort?.abort();
+        await this.activeRunDone;
+      }
+      let result = await clearChatHistory();
+      for (
+        let attempt = 0;
+        attempt < CLEAR_CONFLICT_RETRY_ATTEMPTS
+          && result.error
+          && result.response?.status === HTTP_CONFLICT;
+        attempt += 1
+      ) {
+        await new Promise<void>(resolve => setTimeout(resolve, CLEAR_CONFLICT_RETRY_MS));
+        result = await clearChatHistory();
+      }
+      if (result.error) {
+        this.runNotice.set('errors.chat.clearFailed');
+        return;
+      }
+      this.cancelledReloadToken++;
+      this.historyRequestSeq++;
+      this.localTurnsEpoch++;
+      this.turns.set([]);
+      this.streaming.set(null);
+      this.queuedMessages.set([]);
+      this.navCards.set([]);
+      this.dirtyTarget.set(null);
+      this.question.set(null);
+      this.questionDrafts.set(new Map<string, AskUserDraft>());
+      this.answeringQuestionIds.set(new Set<string>());
+      this.agentWriting.set(false);
+      this.runNotice.set(null);
+      this.contextUsage.set(null);
+      this.historyLoading.set(false);
+      this.loaded.set(true);
+      this.dataRefresh.notifyChangesChange();
+      await this.changesStore.load();
+    } finally {
+      this.clearing = false;
+    }
   }
 
   /** Answers a `change.dirty-target` prompt for the waiting run. */
@@ -614,19 +683,25 @@ export class ChatStateService {
   /** Answers a `question.asked` prompt for the waiting run. */
   async answerQuestion(answer: AskUserAnswer): Promise<void> {
     const question = this.question();
-    const http = this.http;
-    if (question === null || http === null || this.isAnswering(question.questionId)) {
+    if (question === null || this.isAnswering(question.questionId)) {
       return;
     }
     this.answeringQuestionIds.update((ids) => new Set(ids).add(question.questionId));
     try {
-      await firstValueFrom(http.post('/api/ai/chat/answer', {
-        runId: question.runId,
-        questionId: question.questionId,
-        selected: answer.selected,
-        text: answer.text,
-        skipped: answer.skipped,
-      }));
+      const result = await chatAnswer({
+        body: {
+          runId: question.runId,
+          questionId: question.questionId,
+          selected: answer.selected,
+          text: answer.text,
+          skipped: answer.skipped,
+        },
+      });
+      if (result.error) {
+        throw new Error(apiErrorDetail(result.error, result.response?.status) || 'errors.chat.answerFailed', {
+          cause: { status: result.response?.status },
+        });
+      }
       // The run may already have asked its next question while this POST was
       // in flight; only clear the card that was actually answered.
       this.clearQuestionDraft(question.questionId);
@@ -650,12 +725,13 @@ export class ChatStateService {
   }
 
   private async postDecision(runId: string, action: 'save' | 'decline'): Promise<void> {
-    const http = this.http;
-    if (http === null) {
-      return;
-    }
     try {
-      await firstValueFrom(http.post('/api/ai/chat/decision', { runId, action }));
+      const result = await chatDecision({ body: { runId, action } });
+      if (result.error) {
+        throw new Error(apiErrorDetail(result.error, result.response?.status) || 'chat decision failed', {
+          cause: { status: result.response?.status },
+        });
+      }
     } catch (err) {
       this.log.warn('posting dirty-target decision failed', err);
     }
@@ -911,13 +987,17 @@ export class ChatStateService {
     this.finalizeStreaming();
   }
 
-  private finalizeStreaming(): void {
-    const turn = this.streaming();
+  private resetStreamState(): void {
     this.streaming.set(null);
     this.question.set(null);
     this.questionDrafts.set(new Map<string, AskUserDraft>());
     this.answeringQuestionIds.set(new Set<string>());
     this.agentWriting.set(false);
+  }
+
+  private finalizeStreaming(): void {
+    const turn = this.streaming();
+    this.resetStreamState();
     if (turn === null) {
       return;
     }
@@ -928,6 +1008,7 @@ export class ChatStateService {
     ) {
       return;
     }
+    this.localTurnsEpoch++;
     this.turns.update((turns) => [...turns, {
       role: 'assistant',
       content: turn.content,
@@ -940,11 +1021,11 @@ export class ChatStateService {
   }
 
   private finalizeCancelled(): void {
-    this.streaming.set(null);
-    this.question.set(null);
-    this.questionDrafts.set(new Map<string, AskUserDraft>());
-    this.answeringQuestionIds.set(new Set<string>());
-    this.agentWriting.set(false);
+    if (this.clearing) {
+      this.resetStreamState();
+      return;
+    }
+    this.resetStreamState();
     const token = ++this.cancelledReloadToken;
     void this.reloadCancelledTurn(token);
   }

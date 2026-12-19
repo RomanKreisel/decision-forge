@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -224,11 +223,213 @@ func RenderMarkdown(body string, ctx RenderContext) (MarkdownResult, error) {
 
 const mermaidCodeLanguage = "language-mermaid"
 
-// unsafeMermaidSVG is a defense-in-depth check for renderer output. The pure
-// Go renderer escapes labels and rejects unsafe click targets, but author
-// content must never be able to smuggle script or embedded content into the
-// exported page.
-var unsafeMermaidSVG = regexp.MustCompile(`(?i)<(script|foreignobject|iframe|object|embed)\b|\son[a-z]+\s*=|javascript:`)
+// sanitizeMermaidSource validates styling directives before the renderer
+// interpolates their values into SVG attributes. Mermaid style lines carrying
+// quotes, markup characters, or active URLs are dropped; the renderer falls
+// back to its default styling for those lines. The parsed SVG is sanitized
+// again with a strict allowlist as the primary defense.
+func sanitizeMermaidSource(source string) string {
+	lines := strings.Split(source, "\n")
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "style ") &&
+			!strings.HasPrefix(trimmed, "classDef ") &&
+			!strings.HasPrefix(trimmed, "linkStyle ") {
+			continue
+		}
+		if !safeMermaidStyleDirective(trimmed) {
+			lines[i] = ""
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func safeMermaidStyleDirective(line string) bool {
+	if strings.ContainsAny(line, "\"'`<>&\\") {
+		return false
+	}
+	lower := strings.ToLower(line)
+	for _, bad := range []string{"javascript:", "vbscript:", "expression(", "url(", "@import", "behavior:", "-moz-binding"} {
+		if strings.Contains(lower, bad) {
+			return false
+		}
+	}
+	for _, r := range line {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// Allowed elements and attributes for renderer-produced Mermaid SVG. Anything
+// outside the allowlist is removed, including scripts, foreignObject, images,
+// animation elements, event handlers, and external <use> references.
+var allowedMermaidSVGElements = map[string]bool{
+	"svg": true, "g": true, "defs": true, "marker": true, "symbol": true,
+	"path": true, "rect": true, "circle": true, "ellipse": true, "line": true,
+	"polyline": true, "polygon": true, "text": true, "tspan": true,
+	"title": true, "desc": true, "clippath": true, "lineargradient": true,
+	"radialgradient": true, "stop": true, "pattern": true, "use": true, "a": true,
+}
+
+var allowedMermaidSVGAttrs = map[string]bool{
+	"id": true, "class": true, "role": true, "aria-label": true, "aria-hidden": true,
+	"xmlns": true, "viewbox": true, "width": true, "height": true,
+	"x": true, "y": true, "x1": true, "y1": true, "x2": true, "y2": true,
+	"cx": true, "cy": true, "r": true, "rx": true, "ry": true,
+	"d": true, "points": true, "transform": true, "fill": true, "fill-opacity": true,
+	"fill-rule": true, "stroke": true, "stroke-width": true, "stroke-opacity": true,
+	"stroke-dasharray": true, "stroke-dashoffset": true, "stroke-linecap": true,
+	"stroke-linejoin": true, "stroke-miterlimit": true, "opacity": true,
+	"font-family": true, "font-size": true, "font-weight": true, "font-style": true,
+	"text-anchor": true, "dominant-baseline": true, "alignment-baseline": true,
+	"baseline-shift": true, "letter-spacing": true, "dx": true, "dy": true,
+	"marker-end": true, "marker-start": true, "marker-mid": true,
+	"markerwidth": true, "markerheight": true, "markerunits": true,
+	"refx": true, "refy": true, "orient": true, "preserveaspectratio": true,
+	"offset": true, "stop-color": true, "stop-opacity": true,
+	"clip-path": true, "clip-rule": true, "mask": true, "patternunits": true,
+	"gradientunits": true, "gradienttransform": true, "spreadmethod": true,
+	"fx": true, "fy": true, "fr": true, "vector-effect": true,
+	"paint-order": true, "shape-rendering": true, "text-rendering": true,
+	"href": true, "target": true, "rel": true,
+}
+
+func sanitizeMermaidSVG(svg *xhtml.Node) error {
+	if svg == nil || strings.ToLower(svg.Data) != "svg" {
+		return fmt.Errorf("renderer produced no SVG root")
+	}
+	sanitizeMermaidSVGAttrs(svg)
+	var sanitize func(parent *xhtml.Node)
+	sanitize = func(parent *xhtml.Node) {
+		for child := parent.FirstChild; child != nil; {
+			next := child.NextSibling
+			switch child.Type {
+			case xhtml.ElementNode:
+				name := strings.ToLower(child.Data)
+				if !allowedMermaidSVGElements[name] {
+					parent.RemoveChild(child)
+					child = next
+					continue
+				}
+				sanitizeMermaidSVGAttrs(child)
+				if name == "use" && !strings.HasPrefix(strings.TrimSpace(attr(child, "href")), "#") {
+					parent.RemoveChild(child)
+					child = next
+					continue
+				}
+				sanitize(child)
+			case xhtml.CommentNode, xhtml.DoctypeNode:
+				parent.RemoveChild(child)
+			}
+			child = next
+		}
+	}
+	sanitize(svg)
+	return nil
+}
+
+func sanitizeMermaidSVGAttrs(node *xhtml.Node) {
+	name := strings.ToLower(node.Data)
+	kept := node.Attr[:0]
+	for _, a := range node.Attr {
+		key := strings.ToLower(a.Key)
+		if !allowedMermaidSVGAttrs[key] || strings.HasPrefix(key, "on") {
+			continue
+		}
+		if (key == "href" || key == "xlink:href") && name != "a" && name != "use" {
+			continue
+		}
+		if !safeMermaidSVGAttrValue(name, key, a.Val) {
+			continue
+		}
+		kept = append(kept, a)
+	}
+	node.Attr = kept
+}
+
+func safeMermaidSVGAttrValue(element, key, value string) bool {
+	lower := strings.ToLower(value)
+	for _, bad := range []string{"javascript:", "vbscript:", "expression(", "@import", "behavior:", "-moz-binding", "\x00"} {
+		if strings.Contains(lower, bad) {
+			return false
+		}
+	}
+	if key == "href" || key == "xlink:href" {
+		if element == "use" {
+			return strings.HasPrefix(strings.TrimSpace(value), "#")
+		}
+		return safeMermaidURL(value)
+	}
+	if key == "target" {
+		switch strings.TrimSpace(value) {
+		case "", "_blank", "_self":
+			return true
+		default:
+			return false
+		}
+	}
+	if key == "rel" {
+		for _, token := range strings.Fields(strings.ToLower(value)) {
+			if token != "noopener" && token != "noreferrer" {
+				return false
+			}
+		}
+		return true
+	}
+	if strings.Contains(lower, "url(") && !safeSVGURLReferences(value) {
+		return false
+	}
+	return true
+}
+
+func safeSVGURLReferences(value string) bool {
+	for {
+		idx := strings.Index(strings.ToLower(value), "url(")
+		if idx < 0 {
+			return true
+		}
+		rest := strings.TrimSpace(value[idx+4:])
+		if !strings.HasPrefix(rest, "#") {
+			return false
+		}
+		closeIdx := strings.IndexByte(rest, ')')
+		if closeIdx < 0 {
+			return false
+		}
+		ref := rest[1:closeIdx]
+		if ref == "" || strings.ContainsAny(ref, " \t\r\n\"'<>\\") {
+			return false
+		}
+		value = rest[closeIdx+1:]
+	}
+}
+
+func safeMermaidURL(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || strings.ContainsAny(trimmed, "\"'<>`\\") {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(trimmed, "#") {
+		return true
+	}
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "mailto:") {
+		return true
+	}
+	if strings.HasPrefix(trimmed, "//") {
+		return false
+	}
+	colon := strings.IndexByte(trimmed, ':')
+	if colon >= 0 {
+		slash := strings.IndexAny(trimmed, "/#")
+		if slash < 0 || colon < slash {
+			return false
+		}
+	}
+	return true
+}
 
 // replaceMermaidBlocks turns Mermaid fenced code blocks into pre-rendered SVG
 // figures. The fence is kept when rendering fails so the source stays readable.
@@ -278,12 +479,10 @@ func mermaidSource(pre *xhtml.Node) (string, bool) {
 }
 
 func renderMermaidFigure(source, idPrefix string, diagram int) (*xhtml.Node, error) {
+	source = sanitizeMermaidSource(source)
 	svg, err := mermaid.Render(source)
 	if err != nil {
 		return nil, err
-	}
-	if unsafeMermaidSVG.Match(svg) {
-		return nil, fmt.Errorf("renderer produced unsafe SVG")
 	}
 	doc, err := xhtml.Parse(bytes.NewReader(svg))
 	if err != nil {
@@ -292,6 +491,9 @@ func renderMermaidFigure(source, idPrefix string, diagram int) (*xhtml.Node, err
 	svgNode := findElement(doc, "svg")
 	if svgNode == nil {
 		return nil, fmt.Errorf("renderer produced no SVG")
+	}
+	if err := sanitizeMermaidSVG(svgNode); err != nil {
+		return nil, err
 	}
 	if svgNode.Parent != nil {
 		svgNode.Parent.RemoveChild(svgNode)

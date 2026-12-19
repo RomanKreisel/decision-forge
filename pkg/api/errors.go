@@ -9,8 +9,8 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
-// MapRepositoryError converts repository errors to Huma HTTP errors following
-// the project's single error taxonomy:
+// MapRepositoryError converts repository errors to RFC 9457 Huma problem
+// responses following the project's single error taxonomy:
 //
 //	412 content changed (If-Match mismatch)
 //	428 mutating request without If-Match
@@ -25,12 +25,12 @@ func MapRepositoryError(err error) error {
 
 	var partial *adr.PartialRenameError
 	if errors.As(err, &partial) {
-		return huma.Error409Conflict(err.Error())
+		return ProblemError(http.StatusConflict, "repository/partial_rename", err.Error())
 	}
 	var identity *adr.ErrIdentityDamaged
 	if errors.As(err, &identity) {
-		var model *huma.ErrorModel
-		if errors.As(huma.Error409Conflict(err.Error()), &model) {
+		conflict := ProblemError(http.StatusConflict, "repository/identity_damaged", err.Error())
+		if model, ok := conflict.(*huma.ErrorModel); ok {
 			for _, c := range identity.Conflicts {
 				model.Errors = append(model.Errors, &huma.ErrorDetail{
 					Location: "path." + c.Code,
@@ -38,48 +38,46 @@ func MapRepositoryError(err error) error {
 					Value:    c.Path,
 				})
 			}
-			return model
 		}
-		return huma.Error409Conflict(err.Error())
+		return conflict
 	}
 	var conflict *adr.ConflictError
 	if errors.As(err, &conflict) {
-		return huma.Error412PreconditionFailed(err.Error())
+		return ProblemError(http.StatusPreconditionFailed, "repository/conflict", err.Error())
 	}
 	var ambiguous *adr.ErrAmbiguousID
 	if errors.As(err, &ambiguous) {
-		return withConflicts(huma.Error409Conflict(err.Error()), ambiguous.Paths, "duplicate")
+		return withConflicts(ProblemError(http.StatusConflict, "repository/ambiguous_id", err.Error()), ambiguous.Paths, "duplicate")
 	}
 	var duplicate *adr.ErrDuplicateIdentity
 	if errors.As(err, &duplicate) {
-		role := "duplicate"
-		return withConflicts(huma.Error409Conflict(err.Error()), duplicate.Paths, role)
+		return withConflicts(ProblemError(http.StatusConflict, "repository/duplicate_identity", err.Error()), duplicate.Paths, "duplicate")
 	}
 	if errors.Is(err, adr.ErrPreconditionRequired) {
-		return huma.Error428PreconditionRequired(err.Error())
+		return ProblemError(http.StatusPreconditionRequired, "repository/precondition_required", err.Error())
 	}
 	var busy *fsutil.ErrBusy
 	if errors.As(err, &busy) {
 		headers := http.Header{}
 		headers.Set("Retry-After", "1")
-		return huma.ErrorWithHeaders(huma.Error503ServiceUnavailable(err.Error()), headers)
+		return huma.ErrorWithHeaders(ProblemError(http.StatusServiceUnavailable, "repository/busy", err.Error()), headers)
 	}
 	if errors.Is(err, adr.ErrIDImmutable) {
-		return huma.Error400BadRequest(err.Error())
+		return ProblemError(http.StatusBadRequest, "repository/id_immutable", err.Error())
 	}
 	if errors.Is(err, adr.ErrAlreadyExists) {
-		return huma.Error409Conflict(err.Error())
+		return ProblemError(http.StatusConflict, "repository/already_exists", err.Error())
 	}
 	if errors.Is(err, adr.ErrLossyWrite) {
-		return huma.Error400BadRequest(err.Error())
+		return ProblemError(http.StatusBadRequest, "repository/lossy_write", err.Error())
 	}
 	if errors.Is(err, adr.ErrUnresolvedBodyLink) || errors.Is(err, adr.ErrUnresolvedSupersededBy) {
-		return huma.Error400BadRequest(err.Error())
+		return ProblemError(http.StatusBadRequest, "repository/unresolved_reference", err.Error())
 	}
 	if errors.Is(err, adr.ErrNotFound) {
-		return huma.Error404NotFound(err.Error())
+		return ProblemError(http.StatusNotFound, "repository/not_found", err.Error())
 	}
-	return huma.Error500InternalServerError(err.Error())
+	return ProblemError(http.StatusInternalServerError, "repository/internal_error", err.Error())
 }
 
 // withConflicts attaches one error detail per conflicting path so clients can

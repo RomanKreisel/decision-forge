@@ -101,6 +101,31 @@ func TestChatCompletionSendsJSONModeAndRedactsProviderErrors(t *testing.T) {
 	}
 }
 
+func TestChatStreamWithoutDoneReportsIncompleteEOF(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n"))
+	}))
+	defer server.Close()
+	client := New("key", WithBaseURL(server.URL), WithHTTPClient(server.Client()))
+	stream, err := client.StreamChatCompletion(context.Background(), "model", []ChatMessage{{Role: "user", Content: "ping"}}, nil, ChatOptions{})
+	if err != nil {
+		t.Fatalf("StreamChatCompletion: %v", err)
+	}
+	defer stream.Close()
+	if chunk, err := stream.Next(); err != nil || chunk == nil {
+		t.Fatalf("first chunk = %+v, err = %v", chunk, err)
+	}
+	_, err = stream.Next()
+	if !errors.Is(err, ErrStreamIncomplete) {
+		t.Fatalf("EOF error = %v, want ErrStreamIncomplete", err)
+	}
+	var streamErr *StreamError
+	if !errors.As(err, &streamErr) || !streamErr.Retryable {
+		t.Fatalf("EOF error = %#v, want retryable StreamError", err)
+	}
+}
+
 func TestStreamChatCompletionSendsHeadersAndFunctionEnvelope(t *testing.T) {
 	var captured string
 	var session, userAgent string

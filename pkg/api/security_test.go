@@ -93,6 +93,29 @@ func TestOriginCheck(t *testing.T) {
 	if rr3.Code != http.StatusForbidden {
 		t.Fatalf("expected 403, got %d", rr3.Code)
 	}
+	// GET endpoints with paid/write side effects are protected too: a
+	// same-site page on another localhost port must not send an authenticated
+	// no-cors GET.
+	rr4 := httptest.NewRecorder()
+	req4 := httptest.NewRequest("GET", "/api/ai/search", nil)
+	req4.Header.Set("Sec-Fetch-Site", "same-site")
+	h.ServeHTTP(rr4, req4)
+	if rr4.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for same-site GET, got %d", rr4.Code)
+	}
+	// Same-origin GET and non-browser requests without fetch metadata are allowed.
+	rr5 := httptest.NewRecorder()
+	req5 := httptest.NewRequest("GET", "/api/ai/search", nil)
+	req5.Header.Set("Sec-Fetch-Site", "same-origin")
+	h.ServeHTTP(rr5, req5)
+	if rr5.Code != http.StatusOK {
+		t.Fatalf("expected 200 for same-origin GET, got %d", rr5.Code)
+	}
+	rr6 := httptest.NewRecorder()
+	h.ServeHTTP(rr6, httptest.NewRequest("GET", "/api/ai/search", nil))
+	if rr6.Code != http.StatusOK {
+		t.Fatalf("expected 200 for CLI GET without fetch metadata, got %d", rr6.Code)
+	}
 }
 
 func TestBootstrapRateLimit(t *testing.T) {

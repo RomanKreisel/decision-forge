@@ -148,7 +148,12 @@ type Chain struct {
 	ADRUUID      string `json:"adrUuid,omitempty"`
 	TemplateName string `json:"templateName,omitempty"`
 	Path         string `json:"path"`
-	BaseContent  string `json:"baseContent"`
+	// OriginOperation records the operation that started the chain (create vs
+	// update/delete). Folding later writes into the same change set preserves
+	// it, so reverting a create-then-update chain deletes the file instead of
+	// trying to restore an empty body.
+	OriginOperation string `json:"originOperation,omitempty"`
+	BaseContent     string `json:"baseContent"`
 	// AcceptedContent is the file with every decided block applied (origin +
 	// keeps + manual edits). It is the revert baseline.
 	AcceptedContent string `json:"acceptedContent,omitempty"`
@@ -181,6 +186,19 @@ type Group struct {
 	// AutoKept counts the oldest pending changes kept to make room for this
 	// group when the undo retention cap was reached.
 	AutoKept int `json:"autoKept,omitzero"`
+}
+
+// isCreateOrigin reports whether this change set began by creating a file
+// that did not exist before. record is the optional aggregate record used as a
+// fallback for chains persisted before OriginOperation existed.
+func (chain *Chain) isCreateOrigin(record *Record) bool {
+	if chain == nil {
+		return false
+	}
+	if chain.OriginOperation != "" {
+		return chain.OriginOperation == OpCreate
+	}
+	return record != nil && record.Operation == OpCreate
 }
 
 // TargetRef identifies a chain owner.

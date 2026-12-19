@@ -1352,7 +1352,7 @@ test.describe('HTTP API contract', () => {
       await new Promise(resolve => setTimeout(resolve, 500));
       const conflict = await postChatTurn('a second message during the active run');
       expect(conflict.status).toBe(409);
-      expect((conflict.body as { error?: { code?: string } }).error?.code).toBe('run_active');
+      expect((conflict.body as { code?: string }).code).toBe('run_active');
 
       const done = await pending;
       expect(done.status).toBe(200);

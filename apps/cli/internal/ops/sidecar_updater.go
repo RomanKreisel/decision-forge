@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
-	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/parallel"
 	"github.com/romankreisel/decision-forge/pkg/rag"
 )
@@ -242,9 +241,16 @@ func (u *sidecarUpdater) CancelRunning(ctx context.Context) {
 }
 
 func (u *sidecarUpdater) runPass() {
+	// Check the pause flag and register the pass under the same lock Pause
+	// uses to register its cancellation, so a Pause that returns cannot race
+	// with a pass starting afterward.
+	u.mu.Lock()
+	if u.paused {
+		u.mu.Unlock()
+		return
+	}
 	passCtx, cancel := context.WithCancel(u.ctx)
 	done := make(chan struct{})
-	u.mu.Lock()
 	u.passCancel = cancel
 	u.passDone = done
 	u.mu.Unlock()
@@ -268,7 +274,7 @@ func (u *sidecarUpdater) update(ctx context.Context) error {
 	if u.handler == nil || u.handler.projectRoot == "" {
 		return nil
 	}
-	cfg, err := config.Load(u.handler.projectRoot)
+	cfg, err := u.handler.loadConfig()
 	if err != nil {
 		return err
 	}

@@ -91,11 +91,7 @@ func main() {
 		*embeddingModel = config.ProviderDefaultModels(*providerName).EmbeddingModel
 	}
 	if *apiKeyEnv == "" {
-		if *providerName == config.ProviderOpenCode {
-			*apiKeyEnv = "OPENCODE_API_KEY"
-		} else {
-			*apiKeyEnv = "OPENROUTER_API_KEY"
-		}
+		*apiKeyEnv = config.ProviderEnvKey(*providerName)
 	}
 
 	queries, err := readQueries(*queriesPath)

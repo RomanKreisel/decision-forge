@@ -20,7 +20,7 @@ labels:
 
 The product is a single binary that serves a CLI, a loopback HTTP API, and an embedded browser application. It must start quickly, cross-compile for Windows, macOS, and Linux, and be installable without a runtime.
 
-Go already proved suitable in the first system, but that system grew a multi-service layout with shared packages and a separate backend. The reboot does not inherit that structure. The question here is only which language and runtime shape the new code uses.
+Go already proved suitable in the first system, but that system grew a multi-service layout with shared packages and a separate backend. This design does not inherit that structure. The question here is only which language and runtime shape the new code uses.
 
 ## Decision
 
@@ -47,7 +47,7 @@ Use **Go** (current stable) for the CLI and the local service.
 | Rust | Maximum control and performance | Slower iteration for a solo builder; packaging is more work; ecosystem for this domain is smaller |
 | Node/Electron | Reuses the SPA stack; fast UI work | Large runtime; per-OS packaging pain; a second runtime for the same product |
 | Python | Fast to prototype | Runtime and dependency management for end users; weaker single-binary story |
-| Separate Go backend and CLI | Independent deployment | No independent deployment exists; it recreates the complexity the reboot removes |
+| Separate Go backend and CLI | Independent deployment | No independent deployment exists; it recreates the complexity this design removes |
 
 ## Consequences
 

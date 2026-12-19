@@ -1,14 +1,15 @@
 # Agent Instructions
 
 This repository is DecisionForge: a Go CLI/local API plus an Angular SPA for
-Architecture Decision Records. Read `plans/` before changing behavior; active
-plans are implementation contracts, not background reading.
+Architecture Decision Records. Read the ADRs in `docs/adr/` before changing
+behavior; accepted ADRs are implementation contracts, not background reading.
 
 ## Definition of done
 
 1. Run `npm run check` from the repository root after every non-trivial change
    and before reporting the task as complete. It is the only gate (CI runs the
-   same stages in parallel jobs: `web`, `go`, `e2e`) and covers:
+   same stages in parallel jobs: `web`, `go`, `e2e`, plus a Windows validation
+   job) and covers:
    - `build:specgen` (OpenAPI generation)
    - web UI lint, unit tests, and generated-client consistency
    - `go vet`, `gofmt`, `revive`, ADR lint, and all Go tests
@@ -48,9 +49,9 @@ full `check` before reporting completion.
   can silently drop errors, partial state, or user content, fix the helper.
 - Do not hand-edit generated code (`apps/web-ui/src/app/core/api/generated/`,
   `dist/openapi.json`); regenerate it.
-- Keep plans and ADRs in sync with shipped behavior. When the implementation
-  chooses a different route, flag name, or contract than a plan, update the
-  plan (and the governing ADR) in the same change.
+- Keep ADRs in sync with shipped behavior. When the implementation chooses a
+  different route, flag name, or contract than an ADR, update or supersede the
+  governing ADR in the same change.
 - Keep English and German translation key sets identical.
 - Bound the Go tool roots: `go vet`, `go test` and `revive` run against
   `./apps/cli/... ./apps/launcher/... ./pkg/... ./tools/...`, never `./...`.

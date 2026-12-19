@@ -138,6 +138,44 @@ type ChatAnswerOutput struct {
 	Body ChatAnswerResultBody
 }
 
+// ChatEventBody documents one event in the POST /api/ai/chat response. The
+// stream sends these flat objects as SSE data; stream=false returns an array
+// of the same objects. Which optional fields are meaningful depends on Type.
+type ChatEventBody struct {
+	Type        string               `json:"type" doc:"Event name: run.started, message.delta, tool.started, tool.finished, change.applied, context.usage, change.dirty-target, question.asked, ui.open, run.finished, run.error"`
+	RunID       string               `json:"runId,omitempty" required:"false" doc:"Live run identifier when relevant"`
+	TurnID      string               `json:"turnId,omitempty" required:"false" doc:"Turn identifier when relevant"`
+	Model       string               `json:"model,omitempty" required:"false" doc:"Effective chat model"`
+	Delta       string               `json:"delta,omitempty" required:"false" doc:"Text delta for message.delta"`
+	ToolName    string               `json:"toolName,omitempty" required:"false" doc:"Tool name for tool events"`
+	ToolOK      bool                 `json:"toolOk,omitempty" required:"false" doc:"Tool success flag"`
+	ToolSummary string               `json:"toolSummary,omitempty" required:"false" doc:"Human-readable tool summary"`
+	ToolError   string               `json:"toolError,omitempty" required:"false" doc:"Tool failure detail"`
+	ToolDetail  string               `json:"toolDetail,omitempty" required:"false" doc:"Optional expanded tool detail"`
+	DurationMs  int64                `json:"durationMs,omitempty" required:"false" doc:"Tool duration in milliseconds"`
+	Results     []ChatResultItemBody `json:"results,omitempty" required:"false" doc:"Structured tool results"`
+	GroupID     string               `json:"groupId,omitempty" required:"false" doc:"Change group identifier"`
+	Summary     string               `json:"summary,omitempty" required:"false" doc:"Human-readable summary"`
+	Added       int                  `json:"added,omitempty" required:"false" doc:"Added line count"`
+	Removed     int                  `json:"removed,omitempty" required:"false" doc:"Removed line count"`
+	Target      string               `json:"target,omitempty" required:"false" doc:"Navigation target"`
+	Label       string               `json:"label,omitempty" required:"false" doc:"Navigation label"`
+	URL         string               `json:"url,omitempty" required:"false" doc:"Navigation URL"`
+	AdrID       string               `json:"adrId,omitempty" required:"false" doc:"ADR identifier when relevant"`
+	Title       string               `json:"title,omitempty" required:"false" doc:"Title when relevant"`
+	QuestionID  string               `json:"questionId,omitempty" required:"false" doc:"Question identifier for question.asked"`
+	Question    string               `json:"question,omitempty" required:"false" doc:"Question text for question.asked"`
+	Options     []string             `json:"options,omitempty" required:"false" doc:"Answer options for question.asked"`
+	AllowText   bool                 `json:"allowText,omitempty" required:"false" doc:"Whether free text is allowed"`
+	Multiple    bool                 `json:"multiple,omitempty" required:"false" doc:"Whether multiple options may be selected"`
+	UsedTokens  int                  `json:"usedTokens,omitempty" required:"false" doc:"Estimated context tokens used"`
+	LimitTokens int                  `json:"limitTokens,omitempty" required:"false" doc:"Model context token limit"`
+	Estimated   bool                 `json:"estimated,omitempty" required:"false" doc:"Whether token usage was estimated"`
+	Usage       ChatUsageBody        `json:"usage,omitempty" required:"false" doc:"Run token usage for run.finished"`
+	CostUSD     float64              `json:"costUsd,omitempty" required:"false" doc:"Estimated run cost in USD"`
+	Error       *ChatErrorBody       `json:"error,omitempty" required:"false" doc:"Normalized run error for run.error"`
+}
+
 // rawHandler is implemented by raw HTTP endpoints exempt from huma routing;
 // the API layer registers their method directly on the mux with the same
 // middleware chain.

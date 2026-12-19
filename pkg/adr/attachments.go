@@ -70,13 +70,51 @@ type AttachmentInventory struct {
 
 // AttachmentStore stores attachments under <adr_dir>/attachments/<adr-uuid>.
 type AttachmentStore struct {
+	adrDir       string
 	dir          string
 	maxFileBytes int64
 }
 
 // NewAttachmentStore creates a store for the given ADR directory and limit.
 func NewAttachmentStore(adrDir string, maxFileBytes int64) *AttachmentStore {
-	return &AttachmentStore{dir: filepath.Join(adrDir, attachmentDirName), maxFileBytes: maxFileBytes}
+	return &AttachmentStore{adrDir: adrDir, dir: filepath.Join(adrDir, attachmentDirName), maxFileBytes: maxFileBytes}
+}
+
+// checkAttachmentsRoot rejects an existing attachments directory that is a
+// symlink or Windows junction, that is not a directory, or that escapes the
+// ADR directory. A missing directory is allowed so Upload can create it.
+func (s *AttachmentStore) checkAttachmentsRoot() error {
+	if strings.TrimSpace(s.adrDir) == "" {
+		return fmt.Errorf("%w: ADR directory is empty", ErrAttachmentInvalid)
+	}
+	if err := fsutil.ValidateDirNotLinked(s.adrDir); err != nil {
+		return fmt.Errorf("%w: ADR directory: %v", ErrAttachmentInvalid, err)
+	}
+	if _, _, err := fsutil.ResolveDirWithinRoot(s.adrDir, s.dir); err != nil {
+		return fmt.Errorf("%w: attachments directory: %v", ErrAttachmentInvalid, err)
+	}
+	return nil
+}
+
+// ensureOwnerDir creates the owner directory and re-validates the real parent
+// chain afterward so a link cannot be substituted before a write.
+func (s *AttachmentStore) ensureOwnerDir(adrUUID string) (string, error) {
+	dir, err := s.ownerDir(adrUUID)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("create attachments directory: %w", err)
+	}
+	if err := s.checkAttachmentsRoot(); err != nil {
+		return "", err
+	}
+	if _, exists, err := fsutil.ResolveDirWithinRoot(s.dir, dir); err != nil {
+		return "", fmt.Errorf("%w: owner directory: %v", ErrAttachmentInvalid, err)
+	} else if !exists {
+		return "", fmt.Errorf("%w: owner directory was not created", ErrAttachmentInvalid)
+	}
+	return dir, nil
 }
 
 // Dir returns the absolute attachments directory.
@@ -90,6 +128,9 @@ func (s *AttachmentStore) MaxFileBytes() int64 { return s.maxFileBytes }
 func (s *AttachmentStore) ownerDir(adrUUID string) (string, error) {
 	if !uuidPattern.MatchString(adrUUID) {
 		return "", fmt.Errorf("%w: invalid ADR UUID", ErrAttachmentInvalid)
+	}
+	if err := s.checkAttachmentsRoot(); err != nil {
+		return "", err
 	}
 	dir := filepath.Join(s.dir, strings.ToLower(adrUUID))
 	if !isWithinDir(s.dir, dir) {
@@ -105,26 +146,8 @@ func (s *AttachmentStore) ownerDir(adrUUID string) (string, error) {
 // junction, or whose real resolved path is outside the attachments root. A
 // missing owner directory is allowed so Upload can create it.
 func checkRealOwnerDir(root, dir string) error {
-	info, err := os.Lstat(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("%w: inspect owner directory: %v", ErrAttachmentInvalid, err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return fmt.Errorf("%w: owner path is not a regular directory", ErrAttachmentInvalid)
-	}
-	resolvedRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return fmt.Errorf("%w: resolve attachments directory: %v", ErrAttachmentInvalid, err)
-	}
-	resolvedDir, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return fmt.Errorf("%w: resolve owner directory: %v", ErrAttachmentInvalid, err)
-	}
-	if !isWithinDir(resolvedRoot, resolvedDir) {
-		return fmt.Errorf("%w: owner directory escapes attachments directory", ErrAttachmentInvalid)
+	if _, _, err := fsutil.ResolveDirWithinRoot(root, dir); err != nil {
+		return fmt.Errorf("%w: owner directory: %v", ErrAttachmentInvalid, err)
 	}
 	return nil
 }
@@ -133,8 +156,7 @@ func checkRealOwnerDir(root, dir string) error {
 // attachment contains the stored filename, size, detected content type, hash,
 // and inline flag.
 func (s *AttachmentStore) Upload(adrUUID, originalName string, data []byte) (*Attachment, error) {
-	dir, err := s.ownerDir(adrUUID)
-	if err != nil {
+	if _, err := s.ownerDir(adrUUID); err != nil {
 		return nil, err
 	}
 	if s.maxFileBytes > 0 && int64(len(data)) > s.maxFileBytes {
@@ -148,8 +170,9 @@ func (s *AttachmentStore) Upload(adrUUID, originalName string, data []byte) (*At
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, fmt.Errorf("create attachments directory: %w", err)
+	dir, err := s.ensureOwnerDir(adrUUID)
+	if err != nil {
+		return nil, err
 	}
 	filename, err := writeUniqueAttachment(dir, base, ext, data)
 	if err != nil {
@@ -210,8 +233,23 @@ func (s *AttachmentStore) Get(adrUUID, filename string) (*Attachment, []byte, er
 	return newAttachment(adrUUID, filename, data, contentType, inline), data, nil
 }
 
+// ErrAttachmentConflict reports that an attachment replace used a stale
+// If-Match hash. It maps to HTTP 412.
+var ErrAttachmentConflict = errors.New("attachment was modified")
+
 // Replace overwrites the bytes of an existing attachment at the same name.
 func (s *AttachmentStore) Replace(adrUUID, filename string, data []byte) (*Attachment, error) {
+	return s.ReplaceChecked(adrUUID, filename, data, "")
+}
+
+// ReplaceChecked replaces an attachment under the shared ADR directory lock.
+// When ifMatch is non-empty the current bytes are hashed and compared inside
+// the same critical section as the write, so a stale optimistic-lock value
+// cannot overwrite a concurrent edit.
+func (s *AttachmentStore) ReplaceChecked(adrUUID, filename string, data []byte, ifMatch string) (*Attachment, error) {
+	lock := projectLockForDir(s.adrDir)
+	lock.Lock()
+	defer lock.Unlock()
 	path, err := s.resolve(adrUUID, filename)
 	if err != nil {
 		return nil, err
@@ -232,6 +270,16 @@ func (s *AttachmentStore) Replace(adrUUID, filename string, data []byte) (*Attac
 	if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
 		return nil, fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
 	}
+	if ifMatch != "" {
+		current, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return nil, fmt.Errorf("read attachment: %w", readErr)
+		}
+		expected := strings.Trim(strings.TrimSpace(ifMatch), `"`)
+		if expected != "*" && expected != sha256Hex(current) {
+			return nil, fmt.Errorf("%w: if-match hash %q does not match current content", ErrAttachmentConflict, expected)
+		}
+	}
 	contentType, inline := sniffAttachmentType(data)
 	if err := fsutil.WriteFileAtomic(path, data, 0o644); err != nil {
 		return nil, fmt.Errorf("write attachment: %w", err)
@@ -242,18 +290,49 @@ func (s *AttachmentStore) Replace(adrUUID, filename string, data []byte) (*Attac
 // Restore writes exact bytes at an existing or new attachment name. It is the
 // undo counterpart to Upload/Replace and never allocates a collision suffix.
 func (s *AttachmentStore) Restore(adrUUID, filename string, data []byte) (*Attachment, error) {
-	dir, err := s.ownerDir(adrUUID)
-	if err != nil {
-		return nil, err
-	}
+	lock := projectLockForDir(s.adrDir)
+	lock.Lock()
+	defer lock.Unlock()
+	return s.restoreLocked(adrUUID, filename, data)
+}
+
+// RestoreChecked restores exact bytes under the shared attachment lock with an
+// optional content-hash precondition. exists reports whether the target is
+// expected to exist: true requires the current hash to equal ifMatch; false
+// means recreating a deleted attachment and refuses if another writer has
+// since created it.
+func (s *AttachmentStore) RestoreChecked(adrUUID, filename string, data []byte, ifMatch string, exists bool) (*Attachment, error) {
+	lock := projectLockForDir(s.adrDir)
+	lock.Lock()
+	defer lock.Unlock()
 	path, err := s.resolve(adrUUID, filename)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, fmt.Errorf("create attachments directory: %w", err)
+	current, readErr := os.ReadFile(path)
+	currentExists := readErr == nil
+	if exists {
+		if !currentExists {
+			return nil, fmt.Errorf("%w: attachment no longer exists", ErrAttachmentConflict)
+		}
+		if ifMatch != "" && sha256Hex(current) != strings.Trim(strings.TrimSpace(ifMatch), `"`) {
+			return nil, fmt.Errorf("%w: if-match hash does not match current content", ErrAttachmentConflict)
+		}
+	} else if currentExists {
+		return nil, fmt.Errorf("%w: attachment was recreated by another writer", ErrAttachmentConflict)
 	}
-	if info, statErr := os.Lstat(path); statErr == nil && (info.Mode()&os.ModeSymlink != 0 || info.IsDir()) {
+	return s.restoreLocked(adrUUID, filename, data)
+}
+
+func (s *AttachmentStore) restoreLocked(adrUUID, filename string, data []byte) (*Attachment, error) {
+	path, err := s.resolve(adrUUID, filename)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.ensureOwnerDir(adrUUID); err != nil {
+		return nil, err
+	}
+	if info, statErr := os.Lstat(path); statErr == nil && (info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular()) {
 		return nil, fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
 	}
 	contentType, inline := sniffAttachmentType(data)
@@ -284,11 +363,17 @@ func (s *AttachmentStore) Rename(adrUUID, oldName, newName string) (*Attachment,
 	if err != nil {
 		return nil, err
 	}
-	dir, _ := s.ownerDir(adrUUID)
+	dir, err := s.ownerDir(adrUUID)
+	if err != nil {
+		return nil, err
+	}
 	filename := base + ext
 	newPath := filepath.Join(dir, filename)
 	if !isWithinDir(dir, newPath) {
 		return nil, fmt.Errorf("%w: path escapes owner folder", ErrAttachmentInvalid)
+	}
+	if _, err := fsutil.CheckPathWithinRoot(s.dir, newPath); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrAttachmentInvalid, err)
 	}
 	if filename != oldName {
 		if _, statErr := os.Lstat(newPath); statErr == nil {
@@ -308,6 +393,15 @@ func (s *AttachmentStore) Rename(adrUUID, oldName, newName string) (*Attachment,
 
 // Delete removes one attachment from its owner folder.
 func (s *AttachmentStore) Delete(adrUUID, filename string) error {
+	return s.DeleteChecked(adrUUID, filename, "")
+}
+
+// DeleteChecked removes one attachment under the shared attachment lock and
+// refuses on a content-hash mismatch when ifMatch is provided.
+func (s *AttachmentStore) DeleteChecked(adrUUID, filename, ifMatch string) error {
+	lock := projectLockForDir(s.adrDir)
+	lock.Lock()
+	defer lock.Unlock()
 	path, err := s.resolve(adrUUID, filename)
 	if err != nil {
 		return err
@@ -322,6 +416,15 @@ func (s *AttachmentStore) Delete(adrUUID, filename string) error {
 	if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
 		return fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
 	}
+	if ifMatch != "" {
+		current, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return fmt.Errorf("read attachment: %w", readErr)
+		}
+		if sha256Hex(current) != strings.Trim(strings.TrimSpace(ifMatch), `"`) {
+			return fmt.Errorf("%w: if-match hash does not match current content", ErrAttachmentConflict)
+		}
+	}
 	if err := os.Remove(path); err != nil {
 		return fmt.Errorf("remove attachment: %w", err)
 	}
@@ -335,7 +438,14 @@ func (s *AttachmentStore) DeleteAll(adrUUID string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.RemoveAll(dir); err != nil {
+	resolved, exists, err := fsutil.ResolveDirWithinRoot(s.dir, dir)
+	if err != nil {
+		return fmt.Errorf("%w: owner directory: %v", ErrAttachmentInvalid, err)
+	}
+	if !exists {
+		return nil
+	}
+	if err := os.RemoveAll(resolved); err != nil {
 		return fmt.Errorf("remove attachment folder: %w", err)
 	}
 	return nil
@@ -344,6 +454,9 @@ func (s *AttachmentStore) DeleteAll(adrUUID string) error {
 // Inventory returns the current on-disk attachment state.
 func (s *AttachmentStore) Inventory() (AttachmentInventory, error) {
 	inventory := AttachmentInventory{Owners: map[string]map[string]bool{}}
+	if err := s.checkAttachmentsRoot(); err != nil {
+		return inventory, err
+	}
 	entries, err := os.ReadDir(s.dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return inventory, nil
@@ -352,22 +465,28 @@ func (s *AttachmentStore) Inventory() (AttachmentInventory, error) {
 		return inventory, fmt.Errorf("read attachments directory: %w", err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir() {
+		entryPath := filepath.Join(s.dir, entry.Name())
+		info, lstatErr := os.Lstat(entryPath)
+		if lstatErr != nil || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if info.IsDir() {
 			owner := strings.ToLower(entry.Name())
 			if !uuidPattern.MatchString(owner) {
 				continue
 			}
-			ownerPath := filepath.Join(s.dir, entry.Name())
-			if err := checkRealOwnerDir(s.dir, ownerPath); err != nil {
+			if err := checkRealOwnerDir(s.dir, entryPath); err != nil {
 				continue
 			}
-			files, readErr := os.ReadDir(ownerPath)
+			files, readErr := os.ReadDir(entryPath)
 			if readErr != nil {
 				continue
 			}
 			names := map[string]bool{}
 			for _, file := range files {
-				if file.IsDir() || file.Type()&os.ModeSymlink != 0 {
+				filePath := filepath.Join(entryPath, file.Name())
+				fileInfo, fileErr := os.Lstat(filePath)
+				if fileErr != nil || fileInfo.Mode()&os.ModeSymlink != 0 || !fileInfo.Mode().IsRegular() {
 					continue
 				}
 				names[file.Name()] = true
@@ -375,7 +494,7 @@ func (s *AttachmentStore) Inventory() (AttachmentInventory, error) {
 			inventory.Owners[owner] = names
 			continue
 		}
-		if entry.Type()&os.ModeSymlink != 0 {
+		if !info.Mode().IsRegular() {
 			continue
 		}
 		inventory.Legacy = append(inventory.Legacy, entry.Name())
@@ -401,14 +520,18 @@ func (s *AttachmentStore) resolve(adrUUID, filename string) (string, error) {
 	return path, nil
 }
 
-func newAttachment(owner, filename string, data []byte, contentType string, inline bool) *Attachment {
+func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func newAttachment(owner, filename string, data []byte, contentType string, inline bool) *Attachment {
 	return &Attachment{
 		Owner:       strings.ToLower(owner),
 		Filename:    filename,
 		Size:        int64(len(data)),
 		ContentType: contentType,
-		Hash:        hex.EncodeToString(sum[:]),
+		Hash:        sha256Hex(data),
 		Inline:      inline,
 	}
 }

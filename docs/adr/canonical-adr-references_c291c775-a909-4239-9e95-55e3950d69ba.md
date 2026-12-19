@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. Supersedes the filename-based cross-ADR linking record and the organization-relative path rules. The UUID is the identity; the slug is for humans.
+  Supersedes the filename-based cross-ADR linking record and the organization-relative path rules. The UUID is the identity; the slug is for humans.
 labels:
   - Data
   - Technology
@@ -19,7 +19,7 @@ labels:
 
 ## Context
 
-A decision record is useful only if it can be linked from other records, from the API, from the SPA, and from AI tool calls. The first system used relative Markdown paths as the primary reference. Those paths break when a title changes, when a file moves, or when the same record is addressed from a different organization directory. The organization layer itself is gone in the reboot.
+A decision record is useful only if it can be linked from other records, from the API, from the SPA, and from AI tool calls. The first system used relative Markdown paths as the primary reference. Those paths break when a title changes, when a file moves, or when the same record is addressed from a different organization directory. The organization layer itself is gone.
 
 What remains is the need for one identifier that survives renames and is independent of the file's current location, plus ordinary relative links so the repository stays readable without the tool.
 

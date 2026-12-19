@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { Router } from '@angular/router';
 import { signal } from '@angular/core';
 import { ChatStateService, chatRunErrorKey, chatToolKey, chatToolObject, isChangeTool, type ChatStreamEvent } from './chat-state.service';
@@ -38,7 +36,20 @@ function chatConfigMock(aiChatModel = 'openai/gpt-6-luna') {
     aiRunTimeoutSeconds: 600,
     version: 1,
     serverPrompts: [],
-    supportedAiProviders: ['openrouter'],
+    aiProviderDescriptors: [
+    {
+      id: 'openrouter',
+      labelKey: 'settings.providerOpenrouter',
+      selectable: true,
+      defaults: {
+        chatModel: 'openai/gpt-6-luna',
+        summaryModel: 'openai/gpt-6-luna',
+        searchModel: 'openai/gpt-6-luna',
+        embeddingModel: 'openai/text-embedding-3-small',
+      },
+    },
+  ],
+  supportedAiProviders: ['openrouter'],
     webSearchProviders: ['wikipedia'],
   };
   const value = signal<{ config: ProjectConfig; etag: string } | undefined>({ config, etag: '"1"' });
@@ -87,8 +98,6 @@ function chatMockServices() {
 
 function chatServiceProviders(config: ReturnType<typeof chatConfigMock>, mocks: ReturnType<typeof chatMockServices>) {
   return [
-    provideHttpClient(),
-    provideHttpClientTesting(),
     { provide: SettingsService, useValue: { apiBaseUrl: signal('') } as unknown as SettingsService },
     {
       provide: NetworkStatusService,
@@ -106,6 +115,7 @@ function chatServiceProviders(config: ReturnType<typeof chatConfigMock>, mocks: 
 function record(id: string, state: ChangeRecordBody['state'] = 'pending'): ChangeRecordBody {
   return {
     id,
+    chainId: `chain-${id}`,
     groupId: 'g1',
     runId: 'r1',
     turnId: 't1',
@@ -115,6 +125,11 @@ function record(id: string, state: ChangeRecordBody['state'] = 'pending'): Chang
     path: `docs/adr/${id}.md`,
     adrUuid: id,
     state,
+    blocked: state === 'blocked',
+    blockCount: 0,
+    revertible: state === 'pending',
+    sequence: 1,
+    stale: state === 'stale',
     added: 2,
     removed: 1,
     blocks: [],
@@ -216,6 +231,27 @@ function sseResponse(frames: { event: string; data: unknown }[]): Response {
 function lastRequestBody(): { message?: string; context?: { adrId?: string }; mode?: string; dirtyAdrId?: string } {
   const call = vi.mocked(globalThis.fetch).mock.calls.at(-1)?.[1] as RequestInit | undefined;
   return JSON.parse(String(call?.body ?? '{}'));
+}
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
+
+function requestBody(input: RequestInfo | URL): Promise<unknown> {
+  return (input as Request).clone().json() as Promise<unknown>;
+}
+
+function deferredResponse(): {
+  promise: Promise<Response>;
+  resolve: (response: Response) => void;
+} {
+  let resolve: (response: Response) => void = () => undefined;
+  const promise = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
 describe('ChatStateService model availability', () => {
@@ -550,6 +586,110 @@ describe('ChatStateService tool results and writes', () => {
   });
 });
 
+describe('ChatStateService history races', () => {
+  let mocks: ReturnType<typeof chatMockServices>;
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    mocks = chatMockServices();
+    TestBed.configureTestingModule({ providers: chatServiceProviders(chatConfigMock(), mocks) });
+    client.setConfig({ baseUrl: 'http://localhost' });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    client.setConfig({ baseUrl: '' });
+  });
+
+  it('does not overwrite a message sent while history is loading', async () => {
+    const history = deferredResponse();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (requestUrl(input).endsWith('/api/ai/chat/history')) {
+        return history.promise;
+      }
+      return sseResponse([
+        { event: 'run.finished', data: { type: 'run.finished' } },
+      ]);
+    });
+    const service = TestBed.inject(ChatStateService);
+
+    const loading = service.loadHistory();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await service.send('fresh');
+    history.resolve(jsonResponse([
+      { role: 'user', content: 'old turn', timestamp: '2026-01-01T00:00:00Z' },
+    ]));
+    await loading;
+
+    expect(service.turns().map(turn => turn.content)).toEqual(['fresh']);
+  });
+
+  it('ignores an older history response when a newer load starts', async () => {
+    const first = deferredResponse();
+    const second = deferredResponse();
+    let historyCalls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      historyCalls += 1;
+      return historyCalls === 1 ? first.promise : second.promise;
+    });
+    const service = TestBed.inject(ChatStateService);
+
+    const loadingFirst = service.loadHistory();
+    await vi.waitFor(() => expect(historyCalls).toBe(1));
+    const loadingSecond = service.loadHistory();
+    await vi.waitFor(() => expect(historyCalls).toBe(2));
+    second.resolve(jsonResponse([
+      { role: 'user', content: 'newer', timestamp: '2026-01-02T00:00:00Z' },
+    ]));
+    await loadingSecond;
+    first.resolve(jsonResponse([
+      { role: 'user', content: 'older', timestamp: '2026-01-01T00:00:00Z' },
+    ]));
+    await loadingFirst;
+
+    expect(service.turns().map(turn => turn.content)).toEqual(['newer']);
+  });
+
+  it('aborts the active stream and skips cancelled-turn reloads when clearing', async () => {
+    let abortSignal: AbortSignal | null | undefined;
+    const historyCalls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = requestUrl(input);
+      if (url.endsWith('/api/ai/chat')) {
+        abortSignal = (init as RequestInit | undefined)?.signal;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const fail = (): void => controller.error(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+            if (abortSignal?.aborted === true) {
+              fail();
+              return;
+            }
+            abortSignal?.addEventListener('abort', fail);
+          },
+        });
+        return { ok: true, body } as unknown as Response;
+      }
+      historyCalls.push((input as Request).method);
+      return jsonResponse({ cleared: true, settledChanges: 0 });
+    });
+    const service = TestBed.inject(ChatStateService);
+
+    const sending = service.send('slow');
+    expect(service.running()).toBe(true);
+
+    await service.clear();
+
+    expect(abortSignal?.aborted).toBe(true);
+    expect(historyCalls).toEqual(['DELETE']);
+    expect(service.running()).toBe(false);
+    expect(service.turns()).toEqual([]);
+    expect(service.runNotice()).toBeNull();
+    await sending;
+    // Clearing must not trigger the cancelled-turn history poll.
+    expect(historyCalls).toEqual(['DELETE']);
+  });
+});
+
 describe('ChatStateService navigation', () => {
   let mocks: ReturnType<typeof chatMockServices>;
 
@@ -623,56 +763,56 @@ describe('ChatStateService navigation', () => {
 
 describe('ChatStateService dirty-target decision', () => {
   let mocks: ReturnType<typeof chatMockServices>;
-  let httpTesting: HttpTestingController;
 
   beforeEach(() => {
     TestBed.resetTestingModule();
     mocks = chatMockServices();
     TestBed.configureTestingModule({ providers: chatServiceProviders(chatConfigMock(), mocks) });
-    httpTesting = TestBed.inject(HttpTestingController);
+    client.setConfig({ baseUrl: 'http://localhost' });
   });
 
   afterEach(() => {
-    httpTesting.verify();
     vi.restoreAllMocks();
+    client.setConfig({ baseUrl: '' });
   });
 
   it('saves the form, then posts the save decision', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ accepted: true }));
     const service = TestBed.inject(ChatStateService);
     service.dirtyTarget.set({ runId: 'r1', adrId: 'a1', adrTitle: 'Alpha' });
 
-    const resolving = service.resolveDirtyTarget('save');
-    await Promise.resolve();
-    const request = httpTesting.expectOne('/api/ai/chat/decision');
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ runId: 'r1', action: 'save' });
-    request.flush({});
-    await resolving;
+    await service.resolveDirtyTarget('save');
+
+    const request = vi.mocked(globalThis.fetch).mock.calls[0]?.[0] as Request;
+    expect(request.method).toBe('POST');
+    expect(request.url.endsWith('/api/ai/chat/decision')).toBe(true);
+    expect(await requestBody(request)).toEqual({ runId: 'r1', action: 'save' });
 
     expect(mocks.editorState.saveForChat).toHaveBeenCalledTimes(1);
     expect(service.dirtyTarget()).toBeNull();
   });
 
   it('does not post save when the form save fails', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}));
     mocks.editorState.saveForChat.mockResolvedValue(false);
     const service = TestBed.inject(ChatStateService);
     service.dirtyTarget.set({ runId: 'r1', adrId: 'a1', adrTitle: 'Alpha' });
 
     await service.resolveDirtyTarget('save');
 
-    httpTesting.expectNone('/api/ai/chat/decision');
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(service.runNotice()).toBe('errors.chat.unsavedChanges');
   });
 
   it('posts decline without saving the form', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ accepted: true }));
     const service = TestBed.inject(ChatStateService);
     service.dirtyTarget.set({ runId: 'r1', adrId: 'a1' });
 
-    const resolving = service.resolveDirtyTarget('decline');
-    const request = httpTesting.expectOne('/api/ai/chat/decision');
-    expect(request.request.body).toEqual({ runId: 'r1', action: 'decline' });
-    request.flush({});
-    await resolving;
+    await service.resolveDirtyTarget('decline');
+
+    const request = vi.mocked(globalThis.fetch).mock.calls[0]?.[0] as Request;
+    expect(await requestBody(request)).toEqual({ runId: 'r1', action: 'decline' });
 
     expect(mocks.editorState.saveForChat).not.toHaveBeenCalled();
   });
@@ -680,18 +820,17 @@ describe('ChatStateService dirty-target decision', () => {
 
 describe('ChatStateService structured questions', () => {
   let mocks: ReturnType<typeof chatMockServices>;
-  let httpTesting: HttpTestingController;
 
   beforeEach(() => {
     TestBed.resetTestingModule();
     mocks = chatMockServices();
     TestBed.configureTestingModule({ providers: chatServiceProviders(chatConfigMock(), mocks) });
-    httpTesting = TestBed.inject(HttpTestingController);
+    client.setConfig({ baseUrl: 'http://localhost' });
   });
 
   afterEach(() => {
-    httpTesting.verify();
     vi.restoreAllMocks();
+    client.setConfig({ baseUrl: '' });
   });
 
   it('shows the question, posts the answer, and clears the card', async () => {
@@ -702,7 +841,13 @@ describe('ChatStateService structured questions', () => {
         controller = streamController;
       },
     });
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, body } as unknown as Response);
+    const answerResponse = deferredResponse();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (requestUrl(input).endsWith('/api/ai/chat/answer')) {
+        return answerResponse.promise;
+      }
+      return { ok: true, body } as unknown as Response;
+    });
 
     const service = TestBed.inject(ChatStateService);
     const sending = service.send('interview me');
@@ -720,16 +865,20 @@ describe('ChatStateService structured questions', () => {
     }));
 
     const answering = service.answerQuestion({ selected: ['A'], text: 'More detail', skipped: false });
-    const request = httpTesting.expectOne('/api/ai/chat/answer');
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({
+    await vi.waitFor(() => {
+      expect(fetchMock.mock.calls.some(call => requestUrl(call[0]).endsWith('/api/ai/chat/answer'))).toBe(true);
+    });
+    const answerCall = fetchMock.mock.calls.find(call => requestUrl(call[0]).endsWith('/api/ai/chat/answer'));
+    const request = answerCall?.[0] as Request;
+    expect(request.method).toBe('POST');
+    expect(await requestBody(request)).toEqual({
       runId: 'r1',
       questionId: 'q1',
       selected: ['A'],
       text: 'More detail',
       skipped: false,
     });
-    request.flush({ accepted: true });
+    answerResponse.resolve(jsonResponse({ accepted: true }));
     await answering;
 
     expect(service.question()).toBeNull();
@@ -738,6 +887,8 @@ describe('ChatStateService structured questions', () => {
   });
 
   it('keeps the next question when the run asks it before the answer POST resolves', async () => {
+    const answerResponse = deferredResponse();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(answerResponse.promise);
     const service = TestBed.inject(ChatStateService);
     const first = {
       runId: 'r1',
@@ -750,17 +901,18 @@ describe('ChatStateService structured questions', () => {
     service.question.set(first);
 
     const answering = service.answerQuestion({ selected: ['A'], text: '', skipped: false });
-    const request = httpTesting.expectOne('/api/ai/chat/answer');
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
     const second = { ...first, questionId: 'q2', question: 'Second?' };
     service.question.set(second);
-    request.flush({ accepted: true });
+    answerResponse.resolve(jsonResponse({ accepted: true }));
     await answering;
 
     expect(service.question()).toEqual(second);
   });
 
   it('keeps drafts keyed by question id and clears the answered draft', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ accepted: true }));
     const service = TestBed.inject(ChatStateService);
     service.setQuestionDraft('q1', { selected: ['A'], text: 'first draft' });
     service.setQuestionDraft('q2', { selected: [], text: 'second draft' });
@@ -775,16 +927,15 @@ describe('ChatStateService structured questions', () => {
       allowText: true,
       multiple: false,
     });
-    const answering = service.answerQuestion({ selected: ['A'], text: 'first draft', skipped: false });
-    const request = httpTesting.expectOne('/api/ai/chat/answer');
-    request.flush({ accepted: true });
-    await answering;
+    await service.answerQuestion({ selected: ['A'], text: 'first draft', skipped: false });
 
     expect(service.draftFor('q1')).toBeUndefined();
     expect(service.draftFor('q2')).toEqual({ selected: [], text: 'second draft' });
   });
 
   it('ignores a late answer failure after the next question arrived', async () => {
+    const answerResponse = deferredResponse();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(answerResponse.promise);
     const service = TestBed.inject(ChatStateService);
     const first = {
       runId: 'r1',
@@ -799,11 +950,11 @@ describe('ChatStateService structured questions', () => {
     const answering = service.answerQuestion({ selected: ['A'], text: '', skipped: false });
     expect(service.isAnswering('q1')).toBe(true);
     expect(service.isAnswering('q2')).toBe(false);
-    const request = httpTesting.expectOne('/api/ai/chat/answer');
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
     const second = { ...first, questionId: 'q2', question: 'Second?' };
     service.question.set(second);
-    request.flush({ error: 'gone' }, { status: 404, statusText: 'Not Found' });
+    answerResponse.resolve(jsonResponse({ error: 'gone' }, 404));
     await answering;
 
     expect(service.question()).toEqual(second);
@@ -812,6 +963,7 @@ describe('ChatStateService structured questions', () => {
   });
 
   it('keeps the card visible when the answer cannot be delivered', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ error: 'gone' }, 404));
     const service = TestBed.inject(ChatStateService);
     service.question.set({
       runId: 'r1',
@@ -822,10 +974,7 @@ describe('ChatStateService structured questions', () => {
       multiple: false,
     });
 
-    const answering = service.answerQuestion({ selected: ['A'], text: '', skipped: false });
-    const request = httpTesting.expectOne('/api/ai/chat/answer');
-    request.flush({ error: 'gone' }, { status: 404, statusText: 'Not Found' });
-    await answering;
+    await service.answerQuestion({ selected: ['A'], text: '', skipped: false });
 
     expect(service.question()).not.toBeNull();
     expect(service.runNotice()).toBe('errors.chat.answerFailed');

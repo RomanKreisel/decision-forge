@@ -2,14 +2,10 @@ package ops
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -72,31 +68,12 @@ func (h *APIHandler) loadExportSnapshot() (*exportSnapshot, error) {
 	// availability still requires a project root and a configured provider.
 	cfg := &config.Config{AISettings: config.AISettings{AIProvider: config.ProviderOpenRouter}}
 	if h.projectRoot != "" {
-		cfg, err = config.Load(h.projectRoot)
+		cfg, err = h.loadConfig()
 		if err != nil {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
 	}
-	adrs := make([]*adr.ADR, len(entries))
-	paths := make(map[string]string, len(entries))
-	filenames := make(map[string]string, len(entries))
-	for i, entry := range entries {
-		adrs[i] = &entry.ADR
-		if entry.Frontmatter.ID != "" {
-			paths[entry.Frontmatter.ID] = entry.Path
-		}
-		filenames[strings.ToLower(filepath.Base(entry.Path))] = entry.Frontmatter.ID
-	}
-	return &exportSnapshot{
-		projectRoot: svc.ProjectRoot(),
-		adrDir:      svc.ADRDir(),
-		cfg:         cfg,
-		entries:     entries,
-		adrs:        adrs,
-		paths:       paths,
-		graph:       adr.BuildReferenceGraph(adrs, filenames),
-		model:       strings.TrimSpace(cfg.EffectiveAISummaryModel()),
-	}, nil
+	return newExportSnapshot(svc.ProjectRoot(), svc.ADRDir(), cfg, entries), nil
 }
 
 func (s *exportSnapshot) input(summaries map[string]exporter.Summary, note string) exporter.Input {
@@ -112,60 +89,6 @@ func (s *exportSnapshot) input(summaries map[string]exporter.Summary, note strin
 	}
 }
 
-// cachedExportSummaries indexes current summary sidecars by ADR UUID. It reads
-// only the existing cache: plan and catalog must stay fast and must never call
-// a model. pkg/adrsummary does not expose a read-only Cached API yet, so the
-// sidecar format is read here as the minimal adapter.
-func (h *APIHandler) cachedExportSummaries(s *exportSnapshot) map[string]adrsummary.Summary {
-	if s == nil || s.model == "" {
-		return nil
-	}
-	byHash := make(map[string]adrsummary.Summary)
-	dir := filepath.Join(s.adrDir, adrsummary.DirName)
-	if entries, err := os.ReadDir(dir); err == nil {
-		for _, entry := range entries {
-			name := entry.Name()
-			if entry.IsDir() || !strings.Contains(name, ".summary.") || !strings.EqualFold(filepath.Ext(name), ".json") {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(dir, name))
-			if err != nil {
-				continue
-			}
-			var sidecar struct {
-				Model   string `json:"model"`
-				SHA256  string `json:"sha256"`
-				Summary string `json:"summary"`
-			}
-			if err := json.Unmarshal(data, &sidecar); err != nil {
-				continue
-			}
-			if sidecar.Model != s.model || sidecar.SHA256 == "" || strings.TrimSpace(sidecar.Summary) == "" {
-				continue
-			}
-			byHash[sidecar.SHA256] = adrsummary.Summary{Summary: sidecar.Summary}
-		}
-	}
-	if len(byHash) == 0 {
-		return nil
-	}
-	out := make(map[string]adrsummary.Summary)
-	for _, entry := range s.entries {
-		if entry.Frontmatter.ID == "" {
-			continue
-		}
-		data, err := os.ReadFile(entry.Path)
-		if err != nil {
-			continue
-		}
-		digest := sha256.Sum256(data)
-		if summary, ok := byHash[hex.EncodeToString(digest[:])]; ok {
-			out[entry.Frontmatter.ID] = summary
-		}
-	}
-	return out
-}
-
 func (h *APIHandler) exportAIAvailable(s *exportSnapshot) bool {
 	if s == nil || s.cfg == nil || !s.cfg.AIEnabled {
 		return false
@@ -177,7 +100,7 @@ func (h *APIHandler) exportAIAvailable(s *exportSnapshot) bool {
 	if providerName == "" {
 		return false
 	}
-	if providerName == config.ProviderFake {
+	if config.ProviderKeyless(providerName) {
 		return true
 	}
 	_, err := h.resolveProviderKey(s.cfg, providerName)
@@ -362,7 +285,7 @@ func (h *APIHandler) GetExportCatalog(_ context.Context, _ *api.ExportCatalogInp
 	if err != nil {
 		return nil, err
 	}
-	cached := h.cachedExportSummaries(snapshot)
+	cached := cachedExportSummaries(snapshot)
 	items := make([]api.ExportCatalogItem, 0, len(snapshot.adrs))
 	cachedCount := 0
 	for _, a := range sortExportADRs(snapshot.adrs) {
@@ -432,7 +355,7 @@ func (h *APIHandler) PlanExport(_ context.Context, input *api.PlanExportInput) (
 	if err != nil {
 		return nil, huma.Error400BadRequest(err.Error())
 	}
-	cached := h.cachedExportSummaries(snapshot)
+	cached := cachedExportSummaries(snapshot)
 	aiAvailable := h.exportAIAvailable(snapshot)
 	planSummaries := summaryMapForPlan(cached, opts.Summaries)
 	plan, err := exporter.PlanSelection(snapshot.input(planSummaries, ""), opts)
@@ -535,13 +458,13 @@ func (h *APIHandler) emptyExportPlan(snapshot *exportSnapshot, cached map[string
 func mapExportPlanError(err error) error {
 	switch {
 	case errors.Is(err, exporter.ErrSelectionLocked):
-		return huma.Error422UnprocessableEntity(err.Error())
+		return api.ProblemError(422, "export/selection_locked", err.Error())
 	case errors.Is(err, exporter.ErrInvalidOption):
-		return huma.Error400BadRequest(err.Error())
+		return api.ProblemError(400, "export/invalid_option", err.Error())
 	case errors.Is(err, exporter.ErrNoADRs):
-		return huma.Error400BadRequest(err.Error())
+		return api.ProblemError(400, "export/no_adrs", err.Error())
 	default:
-		return huma.Error500InternalServerError(err.Error())
+		return api.ProblemError(500, "export/plan_internal_error", err.Error())
 	}
 }
 
@@ -579,7 +502,7 @@ func (h *APIHandler) runExportJob(ctx context.Context, job *exportJob, req api.E
 	if err != nil {
 		return &api.ExportJobErrorBody{Code: "invalid_option", Message: err.Error()}
 	}
-	cached := h.cachedExportSummaries(snapshot)
+	cached := cachedExportSummaries(snapshot)
 	planSummaries := summaryMapForPlan(cached, opts.Summaries)
 	plan, err := exporter.PlanSelection(snapshot.input(planSummaries, ""), opts)
 	if err != nil {
@@ -710,13 +633,12 @@ func (h *APIHandler) resolveJobSummaries(ctx context.Context, snapshot *exportSn
 			provider = p
 		}
 	}
-	service := adrsummary.NewService(snapshot.adrDir, snapshot.model, provider)
 	ids := make([]string, 0, len(included))
 	for id := range included {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	resolution, err := service.ResolveForExport(ctx, ids, adrsummary.ExportMode(mode), writeCache)
+	summaries, note, err := resolveExportSummaries(ctx, snapshot.adrDir, snapshot.model, provider, ids, mode, writeCache)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, "", nil
@@ -726,18 +648,7 @@ func (h *APIHandler) resolveJobSummaries(ctx context.Context, snapshot *exportSn
 		}
 		return nil, "summary generation failed; summaries were omitted", nil
 	}
-	if resolution.Used || mode == exporter.SummaryOff {
-		return convertSummaries(resolution.Summaries), "", nil
-	}
-	return nil, resolution.Reason, nil
-}
-
-func convertSummaries(in map[string]adrsummary.Summary) map[string]exporter.Summary {
-	out := make(map[string]exporter.Summary, len(in))
-	for id, summary := range in {
-		out[id] = exporter.Summary{Text: summary.Summary}
-	}
-	return out
+	return summaries, note, nil
 }
 
 func exportJobFailure(err error) *api.ExportJobErrorBody {
@@ -806,13 +717,13 @@ func (h *APIHandler) PrintExportJob(ctx context.Context, input *api.ExportJobInp
 func mapExportArtifactError(err error, artifact string) error {
 	switch {
 	case errors.Is(err, errExportJobExpired):
-		return huma.Error410Gone("export job expired; start a new export")
+		return api.ProblemError(410, "export/job_expired", "export job expired; start a new export")
 	case errors.Is(err, errExportJobWrongFormat):
-		return huma.Error409Conflict("export job was created with the other artifact format")
+		return api.ProblemError(409, "export/job_wrong_format", "export job was created with the other artifact format")
 	case errors.Is(err, errExportJobNotReady):
-		return huma.Error409Conflict("export job is not ready to " + artifact)
+		return api.ProblemError(409, "export/job_not_ready", "export job is not ready to "+artifact)
 	default:
-		return huma.Error404NotFound("export job not found or expired; start a new export")
+		return api.ProblemError(404, "export/job_not_found", "export job not found or expired; start a new export")
 	}
 }
 

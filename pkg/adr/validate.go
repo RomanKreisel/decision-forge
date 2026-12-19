@@ -78,6 +78,8 @@ func Validate(a *ADR) []Finding {
 			findings = append(findings, Finding{Severity: SeverityError, Code: "invalidUuid", Field: "id", Message: fmt.Sprintf("invalid UUID %q: %v", fm.ID, err)})
 		} else if version := UUIDVersion(parsed); version != 4 {
 			findings = append(findings, Finding{Severity: SeverityError, Code: "uuidNotV4", Field: "id", Message: fmt.Sprintf("id is not UUID v4 (got version %d)", version)})
+		} else if !isCanonicalUUIDv4(fm.ID) {
+			findings = append(findings, Finding{Severity: SeverityError, Code: "uuidNotCanonical", Field: "id", Message: fmt.Sprintf("id %q must be a canonical lowercase hyphenated UUID v4", fm.ID)})
 		}
 	}
 
@@ -142,6 +144,18 @@ func Validate(a *ADR) []Finding {
 	}
 
 	return findings
+}
+
+// isCanonicalUUIDv4 reports whether id is exactly the canonical lowercase
+// hyphenated form of a UUID v4. uuid.Parse accepts uppercase, unhyphenated,
+// braced, and URN forms; letting any of those into a filename breaks the ADR
+// filename convention and damages the corpus identity.
+func isCanonicalUUIDv4(id string) bool {
+	parsed, err := uuid.Parse(id)
+	if err != nil || UUIDVersion(parsed) != 4 {
+		return false
+	}
+	return parsed.String() == id
 }
 
 // isFutureDate compares YYYY-MM-DD calendar dates in the machine's local

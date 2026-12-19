@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. Supersedes the pre-reboot structure definition and the filename-based cross-ADR linking rules. Existing ADRs are migrated to this structure during the corpus cleanup; the template and the linter are derived artifacts and must follow this record.
+  Supersedes the legacy structure definition and the filename-based cross-ADR linking rules. Existing ADRs are migrated to this structure during the corpus cleanup; the template and the linter are derived artifacts and must follow this record.
 labels:
   - Technology
   - Data
@@ -19,7 +19,7 @@ labels:
 
 ## Context
 
-DecisionForge stores every architectural decision as a Markdown file in the project repository. The pre-reboot corpus defined a frontmatter schema with a `title` field, organization-scoped links, and filename-only references. The reboot changes three foundations at once:
+DecisionForge stores every architectural decision as a Markdown file in the project repository. The legacy corpus defined a frontmatter schema with a `title` field, organization-scoped links, and filename-only references. This design changes three foundations at once:
 
 - A project has exactly one ADR corpus and no organization layer.
 - The title becomes a single H1 line in the Markdown body, so the body is the readable document in any editor, on GitHub, and in the rendered SPA.

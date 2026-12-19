@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. Supersedes the bbolt database, the database abstraction layer, the global and per-organization configuration schemas, and the filesystem layout record.
+  Supersedes the bbolt database, the database abstraction layer, the global and per-organization configuration schemas, and the filesystem layout record.
 labels:
   - Data
   - Technology
@@ -19,7 +19,7 @@ labels:
 
 ## Context
 
-The pre-reboot system proposed an embedded key-value database, a repository abstraction for provider flexibility, and a configuration hierarchy with global and per-organization files. None of these were justified by a current need: the corpus is a few hundred Markdown files, the user is one person, and Git already provides versioning and recovery.
+The earlier system proposed an embedded key-value database, a repository abstraction for provider flexibility, and a configuration hierarchy with global and per-organization files. None of these were justified by a current need: the corpus is a few hundred Markdown files, the user is one person, and Git already provides versioning and recovery.
 
 The product promise is that ADRs remain ordinary files that the user owns. A database, even an embedded one, makes the tool the owner of the data and adds a migration surface that has to be maintained forever.
 

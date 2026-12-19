@@ -35,7 +35,7 @@ Technicians work in basements and rural sites with no reliable connection. Losin
 ### Positive
 
 - Capture works without connectivity
-- Drafts survive process death and reboots
+- Drafts survive process death and restarts
 
 ### Negative
 

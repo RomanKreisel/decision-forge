@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
@@ -57,10 +58,15 @@ var quotedDateRe = regexp.MustCompile(`(?m)^date: "(\d{4}-\d{2}-\d{2})"$`)
 
 var collapseRe = regexp.MustCompile(`-+`)
 
-// FSAdr is an ADR together with the filesystem path it was loaded from.
+// FSAdr is an ADR together with the filesystem path and the exact stable-read
+// bytes/hash it was parsed from. The bytes and ETag are captured in the same
+// read as the parsed document so a caller can never receive an old
+// representation paired with a later file's ETag.
 type FSAdr struct {
 	ADR
 	Path string
+	data []byte
+	etag ETag
 }
 
 // FSAdrRepository is a filesystem-backed AdrRepository that reads and writes
@@ -75,6 +81,35 @@ type FSAdrRepository struct {
 	obsMu      sync.Mutex
 	observer   ContentWriteObserver
 	suppressed int
+
+	snapshotMu   sync.Mutex
+	snapshot     *corpusSnapshot
+	snapshotStat map[string][]byte
+}
+
+// corpusSnapshot is the validated in-memory view of the corpus. It is a cache,
+// never a source of truth: every reuse compares the filesystem fingerprint
+// (path, size, modtime and content) and falls back to a full read when unsure.
+type corpusSnapshot struct {
+	entries     []*FSAdr
+	diagnostics []Diagnostic
+	fingerprint map[string]fileFingerprint
+}
+
+type fileFingerprint struct {
+	size    int64
+	modTime time.Time
+	data    []byte
+}
+
+// Invalidate discards the cached corpus view so the next load reads the
+// filesystem again. Callers notify this method after watcher hints or config
+// changes; the loader itself also revalidates every use.
+func (r *FSAdrRepository) Invalidate() {
+	r.snapshotMu.Lock()
+	r.snapshot = nil
+	r.snapshotStat = nil
+	r.snapshotMu.Unlock()
 }
 
 // ContentWrite describes a completed app-originated write. Deleted marks a
@@ -237,11 +272,16 @@ func (r *FSAdrRepository) findByUUID(uuid string) (data []byte, adr *ADR, path s
 	if entry == nil {
 		return nil, nil, "", fmt.Errorf("ADR with UUID %q not found: %w", uuid, ErrNotFound)
 	}
-	d, readErr := os.ReadFile(entry.Path)
-	if readErr != nil {
-		return nil, nil, "", fmt.Errorf("read ADR file %s: %w", filepath.Base(entry.Path), readErr)
+	if entry.data == nil {
+		read, _, readErr := readFileStable(entry.Path)
+		if readErr != nil {
+			return nil, nil, "", fmt.Errorf("read ADR file %s: %w", filepath.Base(entry.Path), readErr)
+		}
+		entry.data = read
+		entry.etag = ComputeETag(read)
 	}
-	return d, &entry.ADR, entry.Path, nil
+	// The parsed ADR, raw bytes and ETag all come from the same stable read.
+	return entry.data, &entry.ADR, entry.Path, nil
 }
 
 // entryAt returns the entry stored at path.
@@ -308,6 +348,10 @@ func (r *FSAdrRepository) Create(a *ADR) (*ADR, error) {
 	// A create is a fresh document: the template's comments and placeholders
 	// are not content to preserve, so the canonical serializer owns the output.
 	a.raw = nil
+	a.Frontmatter.ID = strings.TrimSpace(a.Frontmatter.ID)
+	if !isCanonicalUUIDv4(a.Frontmatter.ID) {
+		return nil, fmt.Errorf("ADR id %q must be a canonical lowercase hyphenated UUID v4", a.Frontmatter.ID)
+	}
 
 	kebab := toKebab(a.Title)
 	if kebab == "" {
@@ -609,9 +653,17 @@ func (r *FSAdrRepository) Update(uuid string, updated *ADR, ifMatch ETag) (*ADR,
 		return nil, "", fmt.Errorf("ADR with UUID %q not found: %w", uuid, ErrNotFound)
 	}
 
-	currentData, err := os.ReadFile(current.Path)
-	if err != nil {
-		return nil, "", fmt.Errorf("read ADR file %s: %w", filepath.Base(current.Path), err)
+	currentData := current.data
+	if currentData == nil {
+		// Fallback for snapshots created before the stable-read byte capture
+		// was added (and for callers constructing entries directly).
+		read, _, readErr := readFileStable(current.Path)
+		if readErr != nil {
+			return nil, "", fmt.Errorf("read ADR file %s: %w", filepath.Base(current.Path), readErr)
+		}
+		currentData = read
+		current.data = read
+		current.etag = ComputeETag(read)
 	}
 	if ComputeETag(currentData) != ifMatch {
 		return nil, "", &ConflictError{UUID: uuid}

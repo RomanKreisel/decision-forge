@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { ExportService } from './export.service';
 import { LogService, type Logger } from './log.service';
+import { useHttpClientBaseUrl } from './api/testing';
 import type { ExportSiteRequest } from './model/export.model';
 
 function jsonResponse(
@@ -38,6 +39,16 @@ const logger: Logger = {
 describe('ExportService', () => {
   let service: ExportService;
   let fetchMock: ReturnType<typeof vi.fn>;
+
+  useHttpClientBaseUrl();
+
+  function requestAt(index: number): Request {
+    return fetchMock.mock.calls[index]?.[0] as Request;
+  }
+
+  async function requestJson(index: number): Promise<unknown> {
+    return JSON.parse(await requestAt(index).clone().text()) as unknown;
+  }
 
   beforeEach(() => {
     fetchMock = vi.fn();
@@ -89,7 +100,8 @@ describe('ExportService', () => {
 
     await service.loadCatalog();
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/export/catalog', expect.anything());
+    expect(requestAt(0).url.endsWith('/api/export/catalog')).toBe(true);
+    expect(requestAt(0).method).toBe('GET');
     expect(service.catalogLoaded()).toBe(true);
     expect(service.catalogError()).toBeNull();
     expect(service.catalog().items).toHaveLength(2);
@@ -149,11 +161,8 @@ describe('ExportService', () => {
     expect(service.job()?.downloadUrl).toBe('/api/export/jobs/job-1/download');
     expect(service.jobActive()).toBe(false);
     expect(service.canDownload()).toBe(true);
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      1,
-      '/api/export/site',
-      expect.objectContaining({ method: 'POST' }),
-    );
+    expect(requestAt(0).url.endsWith('/api/export/site')).toBe(true);
+    expect(requestAt(0).method).toBe('POST');
   });
 
   it('exposes a failed job as data with its stable error code', async () => {
@@ -202,11 +211,8 @@ describe('ExportService', () => {
     await service.cancel();
 
     expect(service.job()?.status).toBe('canceled');
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      2,
-      '/api/export/jobs/job-4',
-      expect.objectContaining({ method: 'DELETE' }),
-    );
+    expect(requestAt(1).url.endsWith('/api/export/jobs/job-4')).toBe(true);
+    expect(requestAt(1).method).toBe('DELETE');
 
     const callsAfterCancel = fetchMock.mock.calls.length;
     await vi.runAllTimersAsync();
@@ -238,7 +244,7 @@ describe('ExportService', () => {
 
     expect(download?.filename).toBe('adr-site.zip');
     expect(await download?.blob.text()).toBe('PK');
-    expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/export/jobs/job-5/download');
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('/api/export/jobs/job-5/download');
   });
 
   it('parses an extended Content-Disposition filename and falls back to the API path', async () => {
@@ -378,7 +384,7 @@ describe('ExportService', () => {
     const url = await service.printOne('a1', 'de');
 
     expect(url).toBe('/api/export/jobs/print-1/print');
-    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    const body = await requestJson(0);
     expect(body).toMatchObject({
       statuses: [],
       include: ['a1'],

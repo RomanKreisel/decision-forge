@@ -14,6 +14,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { AdrService } from '../../../core/adr.service';
 import { AiSearchService, type AiSearchHit, type SearchMatchRating } from '../../../core/ai-search.service';
+import { apiErrorDetail } from '../../../core/api/transport';
 import { ConfigService } from '../../../core/config.service';
 import { DataRefreshService } from '../../../core/data-refresh.service';
 import { CLOCK } from '../../../core/clock.token';
@@ -780,9 +781,9 @@ export class AdrListComponent {
       if (seq !== this.semanticRunSeq) {
         return;
       }
-      this.semanticHits.set(result.hits);
+      this.semanticHits.set(result.hits ?? []);
       this.semanticAnswer.set(result.answer ?? '');
-      this.semanticCounts.set(result.statusCounts ?? null);
+      this.semanticCounts.set(result.statusCounts);
       this.semanticFallback.set(result.fallback === true);
       this.semanticRan.set(true);
       if (result.fallback === true) {
@@ -959,18 +960,4 @@ export class AdrListComponent {
   isDefaultStatuses(statuses: AdrStatus[]): boolean {
     return isDefaultStatusSelection(statuses);
   }
-}
-
-/** Extracts the server's safe error detail from an Angular HTTP failure. */
-function apiErrorDetail(err: unknown): string {
-  const candidate = err as {
-    error?: { detail?: unknown; message?: unknown };
-    message?: unknown;
-  };
-  const detail = candidate?.error?.detail;
-  if (typeof detail === 'string' && detail.trim() !== '') {
-    return detail;
-  }
-  const message = candidate?.error?.message ?? candidate?.message;
-  return typeof message === 'string' ? message : '';
 }

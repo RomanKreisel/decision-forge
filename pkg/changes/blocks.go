@@ -210,6 +210,10 @@ func contextAfter(content string, line, n int) string {
 // plus its surrounding context and refuses when the match is missing or
 // ambiguous.
 func ApplyBlock(content string, b Block) (string, error) {
+	if b.OldText == "" && b.NewText == "" {
+		// A degenerate legacy block with no text is a no-op.
+		return content, nil
+	}
 	positions := blockPositions(content, b)
 	if len(positions) == 0 {
 		return "", fmt.Errorf("block %s no longer matches", b.ID)
@@ -249,10 +253,18 @@ func blockPositions(content string, b Block) []int {
 		}
 		return all
 	}
-	// An insertion at the end of the document has no line start after it; the
-	// only valid anchor is the end of the content.
-	if b.AfterText == "" {
-		return []int{len(content)}
+	// An insertion with no context at all has no text anchor. An empty file has
+	// only one valid anchor; a non-empty file is only unambiguous when the
+	// block's new-side coordinate points past the last line (an explicit EOF
+	// insertion). Otherwise fail instead of guessing a line start or EOF.
+	if b.BeforeText == "" && b.AfterText == "" {
+		if content == "" {
+			return []int{0}
+		}
+		if b.NewStartLine > countLines(content) {
+			return []int{len(content)}
+		}
+		return nil
 	}
 	// An insertion has no old text; only line starts are valid anchors.
 	var exact []int
@@ -263,6 +275,14 @@ func blockPositions(content string, b Block) []int {
 	}
 	if len(exact) > 0 {
 		return exact
+	}
+	// A consecutive block in the same record may have changed the context line
+	// just above an EOF insertion, so the recorded BeforeText no longer
+	// matches. The insertion's new-side line coordinate beyond the last line is
+	// still an explicit EOF marker; without that evidence an empty AfterText
+	// stays a conflict instead of guessing the end of the file.
+	if b.AfterText == "" && b.NewStartLine > countLines(content) {
+		return []int{len(content)}
 	}
 	// A neighbouring block in the same record may have changed the text one
 	// side of the insertion. Either side alone still names the position

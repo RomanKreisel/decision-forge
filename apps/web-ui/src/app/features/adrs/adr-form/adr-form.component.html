@@ -28,8 +28,8 @@
   <form
     class="editor-shell-form"
     [class.is-refreshing]="isRefreshing()"
-    [attr.inert]="isRefreshing() || chat.agentWriting() ? '' : null"
-    [attr.aria-busy]="isRefreshing()"
+    [attr.inert]="isRefreshing() || isSaving() || chat.agentWriting() ? '' : null"
+    [attr.aria-busy]="isRefreshing() || isSaving()"
     [attr.data-dirty]="isDirty() ? 'true' : null"
     (submit)="save($event)"
   >
@@ -389,7 +389,7 @@
 
             <div class="toolbar-actions">
               <button type="button" mat-button (click)="cancel()">{{ 'adr.form.cancel' | transloco }}</button>
-              <button type="submit" mat-flat-button color="primary" [disabled]="isRefreshing()">
+              <button type="submit" mat-flat-button color="primary" [disabled]="isRefreshing() || isSaving()">
                 {{ 'adr.form.save' | transloco }}
               </button>
             </div>

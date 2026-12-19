@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |
-  Reboot decision. Makes the confirmation requirement concrete: proposals are separated from writes, and every write is ETag-guarded and confined.
+  Makes the confirmation requirement concrete: proposals are separated from writes, and every write is ETag-guarded and confined.
   Superseded 2026-11-21: writes are immediate and recorded by the app in a rebased undo journal; read/edit modes replace the proposal gate.
 labels:
   - Security

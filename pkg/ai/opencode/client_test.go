@@ -120,6 +120,29 @@ func TestCatalogRecognizesFreeSuffixAndCapabilities(t *testing.T) {
 	}
 }
 
+func TestPricePerTokenContextRefreshesACachedMiss(t *testing.T) {
+	var requests int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if atomic.AddInt32(&requests, 1) == 1 {
+			_, _ = w.Write([]byte(`{"data":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-6-luna","name":"Luna","type":"chat","limit":{"context":128000},"cost":{"text":{"input":{"price":2.5},"output":{"price":10}}}}]}`))
+	}))
+	defer server.Close()
+	client := New(PlanGo, WithBaseURL(server.URL), WithHTTPClient(server.Client()))
+	if _, _, ok := client.PricePerTokenContext(context.Background(), "gpt-6-luna"); ok {
+		t.Fatal("missing model was reported with a price")
+	}
+	if _, _, ok := client.PricePerTokenContext(context.Background(), "gpt-6-luna"); !ok {
+		t.Fatal("newly listed model stayed unpriced after a cached miss")
+	}
+	if requests != 2 {
+		t.Fatalf("catalog requests = %d, want an initial fetch and a refresh", requests)
+	}
+}
+
 func TestCheckCredentialsUsesAuthenticatedCatalog(t *testing.T) {
 	const key = "opencode-key"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

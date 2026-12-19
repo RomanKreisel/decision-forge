@@ -124,6 +124,9 @@ func (s *Service) Search(ctx context.Context, query string, statuses []string) (
 	if s.embedder == nil {
 		return nil, errors.New("embedding provider client is unavailable")
 	}
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return nil, err
+	}
 	// The cache and its ignore rule are disposable. If the corpus cannot be
 	// written (read-only mount, missing permissions), search still works from
 	// memory; cache writes are skipped so no unignored sidecars are created.
@@ -155,7 +158,7 @@ func (s *Service) Search(ctx context.Context, query string, statuses []string) (
 	inputs[0] = query
 	missing := make([]*document, 0, len(documents))
 	for _, doc := range documents {
-		vector, cacheErr := readCache(doc.path, s.embeddingModel, doc.hash)
+		vector, cacheErr := readCache(s.adrDir, doc.path, s.embeddingModel, doc.hash)
 		if cacheErr != nil {
 			return nil, cacheErr
 		}
@@ -179,7 +182,7 @@ func (s *Service) Search(ctx context.Context, query string, statuses []string) (
 		if !cacheWritable {
 			continue
 		}
-		if err := writeCache(doc.path, s.embeddingModel, doc.hash, doc.vector); err != nil {
+		if err := writeCache(s.adrDir, doc.path, s.embeddingModel, doc.hash, doc.vector); err != nil {
 			// A cache write failure must not fail the search: the vector is
 			// already in memory for this request.
 			cacheWritable = false
@@ -246,6 +249,9 @@ const embeddingRefreshBatchSize = 16
 // model. It reads files only and never calls the provider.
 func (s *Service) SidecarStatus() (SidecarStatus, error) {
 	status := SidecarStatus{Configured: strings.TrimSpace(s.embeddingModel) != ""}
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return status, err
+	}
 	documents, err := readDocuments(s.adrDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -258,7 +264,7 @@ func (s *Service) SidecarStatus() (SidecarStatus, error) {
 		return status, nil
 	}
 	for _, doc := range documents {
-		vector, cacheErr := readCache(doc.path, s.embeddingModel, doc.hash)
+		vector, cacheErr := readCache(s.adrDir, doc.path, s.embeddingModel, doc.hash)
 		if cacheErr != nil {
 			return status, cacheErr
 		}
@@ -285,6 +291,9 @@ func (s *Service) EnrichWithProgress(ctx context.Context, progress ProgressFunc)
 	if s.embedder == nil {
 		return 0, errors.New("embedding provider client is unavailable")
 	}
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return 0, err
+	}
 	if err := EnsureCacheGitignore(s.adrDir); err != nil {
 		return 0, fmt.Errorf("prepare embedding sidecars: %w", err)
 	}
@@ -294,7 +303,7 @@ func (s *Service) EnrichWithProgress(ctx context.Context, progress ProgressFunc)
 	}
 	missing := make([]*document, 0, len(documents))
 	for _, doc := range documents {
-		vector, cacheErr := readCache(doc.path, s.embeddingModel, doc.hash)
+		vector, cacheErr := readCache(s.adrDir, doc.path, s.embeddingModel, doc.hash)
 		if cacheErr != nil {
 			return 0, cacheErr
 		}
@@ -321,6 +330,9 @@ func (s *Service) RecalculateWithProgress(ctx context.Context, progress Progress
 	}
 	if s.embedder == nil {
 		return 0, errors.New("embedding provider client is unavailable")
+	}
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return 0, err
 	}
 	if err := EnsureCacheGitignore(s.adrDir); err != nil {
 		return 0, fmt.Errorf("prepare embedding sidecars: %w", err)
@@ -412,7 +424,7 @@ func (s *Service) embedDocuments(ctx context.Context, batches [][]*document, tot
 						fail(fmt.Errorf("embedding provider returned an invalid vector for %s", filepath.Base(doc.path)))
 						return
 					}
-					if err := writeCache(doc.path, s.embeddingModel, doc.hash, vectors[i]); err != nil {
+					if err := writeCache(s.adrDir, doc.path, s.embeddingModel, doc.hash, vectors[i]); err != nil {
 						fail(fmt.Errorf("write embedding sidecar: %w", err))
 						return
 					}
@@ -455,6 +467,9 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) error {
 	if s.embedder == nil {
 		return errors.New("embedding provider client is unavailable")
 	}
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return err
+	}
 	if err := EnsureCacheGitignore(s.adrDir); err != nil {
 		return fmt.Errorf("prepare embedding sidecars: %w", err)
 	}
@@ -473,13 +488,16 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) error {
 	if len(vectors) != 1 {
 		return errors.New("embedding provider returned an incomplete vector batch")
 	}
-	if err := writeCache(adrPath, s.embeddingModel, hex.EncodeToString(digest[:]), vectors[0]); err != nil {
+	if err := writeCache(s.adrDir, adrPath, s.embeddingModel, hex.EncodeToString(digest[:]), vectors[0]); err != nil {
 		return fmt.Errorf("write embedding sidecar: %w", err)
 	}
 	return nil
 }
 
 func readDocuments(dir string) ([]*document, error) {
+	if err := fsutil.ValidateDirNotLinked(dir); err != nil {
+		return nil, fmt.Errorf("ADR directory: %w", err)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read ADR directory: %w", err)
@@ -509,11 +527,27 @@ func readDocuments(dir string) ([]*document, error) {
 	return documents, nil
 }
 
+// validateCacheRoot rejects a linked ADR directory or a linked/junctioned
+// `.embeddings` cache root before any cache read or write. A missing cache
+// directory is allowed and will be created on demand.
+func validateCacheRoot(adrDir string) error {
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return fmt.Errorf("ADR directory: %w", err)
+	}
+	if _, _, err := fsutil.ResolveDirWithinRoot(adrDir, filepath.Join(adrDir, embeddingsDir)); err != nil {
+		return fmt.Errorf("embeddings cache directory: %w", err)
+	}
+	return nil
+}
+
 // EnsureCacheGitignore adds the embedding-cache ignore rule to the configured
 // ADR directory's .gitignore without replacing existing user rules.
 func EnsureCacheGitignore(adrDir string) error {
 	if strings.TrimSpace(adrDir) == "" {
 		return errors.New("ADR directory is empty")
+	}
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return fmt.Errorf("ADR directory: %w", err)
 	}
 	info, err := os.Stat(adrDir)
 	if err != nil {
@@ -558,13 +592,21 @@ func cachePath(adrPath, model string) string {
 	return filepath.Join(filepath.Dir(adrPath), embeddingsDir, name)
 }
 
-func readCache(adrPath, model, contentHash string) ([]float64, error) {
+func readCache(adrDir, adrPath, model, contentHash string) ([]float64, error) {
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return nil, nil
+	}
 	path := cachePath(adrPath, model)
-	data, err := os.ReadFile(path)
+	resolved, err := fsutil.ResolveFileWithinRoot(adrDir, path)
 	if err != nil {
-		// A sidecar is a disposable cache. An unreadable entry (including a
-		// transient Windows sharing violation while a background pass rewrites
-		// it) is treated as missing and regenerated, never shown or reported.
+		// A sidecar is a disposable cache. A missing, unreadable, or unsafe
+		// entry (including a transient Windows sharing violation or a
+		// symlinked cache directory) is treated as missing and regenerated,
+		// never read from outside the ADR directory.
+		return nil, nil
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil {
 		return nil, nil
 	}
 	var cached embeddingCache
@@ -577,7 +619,10 @@ func readCache(adrPath, model, contentHash string) ([]float64, error) {
 	return cached.Vector, nil
 }
 
-func writeCache(adrPath, model, contentHash string, vector []float64) error {
+func writeCache(adrDir, adrPath, model, contentHash string, vector []float64) error {
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return fmt.Errorf("ADR directory: %w", err)
+	}
 	if !validVector(vector) {
 		return errors.New("embedding vector is empty or invalid")
 	}
@@ -591,11 +636,25 @@ func writeCache(adrPath, model, contentHash string, vector []float64) error {
 	}
 	data = append(data, '\n')
 	path := cachePath(adrPath, model)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create embeddings cache directory: %w", err)
+	cacheDir := filepath.Dir(path)
+	if _, exists, err := fsutil.ResolveDirWithinRoot(adrDir, cacheDir); err != nil {
+		return fmt.Errorf("embeddings cache directory: %w", err)
+	} else if !exists {
+		if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+			return fmt.Errorf("create embeddings cache directory: %w", err)
+		}
+		if _, exists, err := fsutil.ResolveDirWithinRoot(adrDir, cacheDir); err != nil {
+			return fmt.Errorf("embeddings cache directory: %w", err)
+		} else if !exists {
+			return fmt.Errorf("embeddings cache directory was not created")
+		}
 	}
-	fsutil.HidePath(filepath.Dir(path))
-	return fsutil.WriteFileAtomic(path, data, 0o644)
+	target, err := fsutil.CheckPathWithinRoot(adrDir, path)
+	if err != nil {
+		return fmt.Errorf("embeddings cache path: %w", err)
+	}
+	fsutil.HidePath(filepath.Dir(target))
+	return fsutil.WriteFileAtomic(target, data, 0o644)
 }
 
 func validVector(vector []float64) bool {

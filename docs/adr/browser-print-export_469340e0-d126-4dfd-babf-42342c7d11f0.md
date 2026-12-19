@@ -8,8 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Accepted 2026-12-02 with the implementation plan at
-  plans/20261202-pdf-export-for-adrs.md.
+  Accepted 2026-12-02.
 
   This is a secondary export format, not a replacement for the static site
   output chosen by

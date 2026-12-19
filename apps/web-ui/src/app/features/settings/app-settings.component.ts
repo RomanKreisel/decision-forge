@@ -1,4 +1,4 @@
-import { afterRenderEffect, Component, computed, effect, inject, signal, viewChild, type ElementRef, type OnInit } from '@angular/core';
+import { afterRenderEffect, Component, DestroyRef, computed, effect, inject, signal, viewChild, type ElementRef, type OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { Title } from '@angular/platform-browser';
 import { TranslocoPipe, TranslocoService, translateSignal } from '@jsverse/transloco';
@@ -27,10 +27,11 @@ import { ConfigService, type ConfigResource } from '../../core/config.service';
 import { MaintenanceService, type MaintenanceScope } from '../../core/maintenance.service';
 import { AdrService } from '../../core/adr.service';
 import { ConfigValidationError, PreconditionFailedError } from '../../core/errors';
+import { installBeforeUnloadPrompt } from '../../core/before-unload';
 import type { CanDeactivateComponent, UnsavedChangesDialogResult } from '../../core/has-unsaved-changes.guard';
 import { PageHeadlineService } from '../../core/page-headline.service';
 import { UnsavedChangesDialogComponent } from '../../core/unsaved-changes-dialog.component';
-import type { AIModelOption, AiKeyStatus, AiTestResult, ProjectConfigTemplate } from '../../core/model/config.model';
+import type { AIModelOption, AiKeyStatus, AiProviderDescriptor, AiTestResult, ProjectConfigTemplate } from '../../core/model/config.model';
 import { ProviderPickerDialogComponent, type ProviderPickerResult } from './provider-picker-dialog/provider-picker-dialog.component';
 import { TestDetailsDialogComponent } from './test-details-dialog.component';
 
@@ -192,10 +193,6 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   private readonly pageHeadline = inject(PageHeadlineService);
   private readonly transloco = inject(TranslocoService);
   readonly version = inject(VERSION);
-  private readonly providerLabelKeys: Record<string, string> = {
-    openrouter: 'settings.providerOpenrouter',
-    opencode: 'settings.providerOpencode',
-  };
 
   readonly configRes = this.configService.config;
   readonly keyStatusRes = this.configService.keyStatus;
@@ -257,11 +254,24 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   readonly aiKeyScope = signal<'global' | 'project'>('global');
   readonly aiOpencodePlan = signal('go');
   readonly aiEnabled = signal(false);
-  /** Production dropdown offers the named API presets; fake stays config-only. */
-  readonly providerOptions = computed(() =>
-    (this.config()?.supportedAiProviders ?? []).filter(provider => provider === 'openrouter' || provider === 'opencode'),
+  /** Provider metadata comes from the server descriptor registry. */
+  private readonly providerDescriptors = computed(() =>
+    new Map<string, AiProviderDescriptor>(
+      (this.config()?.aiProviderDescriptors ?? []).map(descriptor => [descriptor.id, descriptor]),
+    ),
   );
+  /** Dropdown offers selectable providers; test/demo providers stay config-only. */
+  readonly providerOptions = computed(() => {
+    const descriptors = this.config()?.aiProviderDescriptors ?? [];
+    if (descriptors.length > 0) {
+      return descriptors.filter(descriptor => descriptor.selectable).map(descriptor => descriptor.id);
+    }
+    return this.config()?.supportedAiProviders ?? [];
+  });
   readonly providerDefaults = computed(() => this.config()?.aiProviderDefaults ?? {});
+  readonly activeProviderDescriptor = computed(() => this.providerDescriptors().get(this.aiProvider()));
+  readonly activeProviderPlans = computed(() => this.activeProviderDescriptor()?.plans ?? []);
+  readonly activeProviderKeyless = computed(() => this.activeProviderDescriptor()?.keyless === true);
   /** A staged provider differs from the saved one until Save. */
   readonly providerChangeUnsaved = computed(() => this.aiProvider() !== this.savedProvider());
   readonly providerInvalid = computed(() => this.aiEnabled() && this.aiProvider() === '');
@@ -366,7 +376,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     && this.aiProvider() !== ''
     && this.catalogLoaded()
     && !this.modelCatalogError()
-    && this.aiProvider() !== 'fake'
+    && !this.activeProviderKeyless()
     && (this.chatModelState() !== 'ok'
       || this.embeddingModelState() !== 'ok'
       || this.summaryModelState() !== 'ok'
@@ -394,6 +404,8 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
 
   private readonly initialSnapshot = signal('');
   private readonly snapshotReady = signal(false);
+  /** True while catalog validation/save is in flight; the form is inert then. */
+  readonly saving = signal(false);
   readonly dirty = computed(() => this.snapshotReady() && this.serialize() !== this.initialSnapshot());
 
   private readonly tPageTitle = translateSignal('settings.pageTitle');
@@ -444,7 +456,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
       this.labelError.set(null);
       this.aiProvider.set(loaded.config.aiProvider);
       this.aiKeyScope.set(loaded.config.aiKeyScope ?? 'global');
-      this.aiOpencodePlan.set(loaded.config.aiOpencodePlan ?? 'go');
+      this.aiOpencodePlan.set(this.resolvedPlan(loaded.config.aiProvider, loaded.config.aiOpencodePlan));
       this.aiEnabled.set(loaded.config.aiEnabled);
       this.watcherEnabled.set(loaded.config.watcherEnabled ?? true);
       this.sidecarAutoUpdate.set(loaded.config.sidecarAutoUpdate ?? true);
@@ -500,6 +512,9 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
         this.keyStatusLoadError.set(false);
       }
     });
+
+    const removeBeforeUnload = installBeforeUnloadPrompt(() => this.dirty());
+    inject(DestroyRef).onDestroy(removeBeforeUnload);
   }
 
   ngOnInit(): void {
@@ -611,8 +626,14 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   }
 
   providerLabel(provider: string): string {
-    const key = this.providerLabelKeys[provider];
-    return key ? this.transloco.translate(key) : provider;
+    const descriptor = this.providerDescriptors().get(provider);
+    return descriptor?.labelKey ? this.transloco.translate(descriptor.labelKey) : provider;
+  }
+
+  planLabel(plan: string): string {
+    const descriptor = this.activeProviderDescriptor();
+    const key = descriptor?.planLabelKeys?.[plan];
+    return key ? this.transloco.translate(key) : plan;
   }
 
   setAdrDir(event: Event): void {
@@ -690,9 +711,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     const previous = this.aiProvider();
     this.rewriteProviderModels(previous, next);
     this.aiProvider.set(next);
-    if (next === 'opencode' && this.aiOpencodePlan() === '') {
-      this.aiOpencodePlan.set('go');
-    }
+    this.ensureValidPlan(next);
     this.connectionTestResult.set(null);
     this.reloadModelCatalogs();
   }
@@ -713,7 +732,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   private async pickProvider(): Promise<ProviderPickerResult | undefined> {
     const ref = this.dialog.open(ProviderPickerDialogComponent, {
       width: '560px',
-      data: { providers: this.providerOptions() },
+      data: { providers: [...this.providerDescriptors().values()] },
     });
     return (await firstValueFrom(ref.afterClosed())) as ProviderPickerResult | undefined;
   }
@@ -722,14 +741,53 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     const previous = this.aiProvider();
     this.rewriteProviderModels(previous, choice.provider);
     this.aiProvider.set(choice.provider);
-    if (choice.provider === 'opencode') {
-      this.aiOpencodePlan.set(choice.plan || 'go');
+    const descriptor = this.providerDescriptors().get(choice.provider);
+    const plans = descriptor?.plans ?? [];
+    if (plans.length > 0) {
+      const nextPlan = plans.includes(choice.plan)
+        ? choice.plan
+        : descriptor?.defaultPlan && plans.includes(descriptor.defaultPlan)
+          ? descriptor.defaultPlan
+          : plans[0] ?? '';
+      this.aiOpencodePlan.set(nextPlan);
+    } else if (choice.plan) {
+      this.aiOpencodePlan.set(choice.plan);
     }
     if (enable) {
       this.aiEnabled.set(true);
     }
     this.connectionTestResult.set(null);
     this.reloadModelCatalogs();
+  }
+
+  private resolvedPlan(provider: string, plan: string | undefined): string {
+    if (plan) {
+      return plan;
+    }
+    return this.defaultPlanFor(provider);
+  }
+
+  private defaultPlanFor(provider: string): string {
+    const descriptor = this.providerDescriptors().get(provider);
+    const plans = descriptor?.plans ?? [];
+    if (descriptor?.defaultPlan && plans.includes(descriptor.defaultPlan)) {
+      return descriptor.defaultPlan;
+    }
+    if (plans.length > 0) {
+      return plans[0] ?? '';
+    }
+    return this.aiOpencodePlan();
+  }
+
+  private ensureValidPlan(provider: string): void {
+    const descriptor = this.providerDescriptors().get(provider);
+    const plans = descriptor?.plans ?? [];
+    if (plans.length === 0) {
+      return;
+    }
+    if (!plans.includes(this.aiOpencodePlan())) {
+      this.aiOpencodePlan.set(this.defaultPlanFor(provider));
+    }
   }
 
   /**
@@ -1022,6 +1080,9 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
 
   async save(event?: Event): Promise<void> {
     event?.preventDefault();
+    if (this.saving()) {
+      return;
+    }
     if (this.labelsInvalid()) {
       this.snackBar.open(this.tLabelsInvalid(), undefined, { duration: 6000 });
       return;
@@ -1029,65 +1090,76 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     if (this.limitsInvalid()) {
       return;
     }
-    if (this.aiEnabled() && this.aiProvider() !== '') {
-      await this.loadModelCatalogs();
-    }
-    if (this.modelSelectionInvalid()) {
-      this.revealModelErrors();
-      this.snackBar.open(this.tModelSelectionBlocked(), undefined, { duration: 6000 });
-      return;
-    }
-    const current = this.configRes.hasValue() ? this.configRes.value() : undefined;
-    if (!current) {
-      this.snackBar.open(this.tSaveFailed(), undefined, { duration: 4000 });
-      return;
-    }
+    this.saving.set(true);
     try {
-      const updated = await this.configService.updateConfig(
-        {
-          adrDir: this.adrDir().trim(),
-          attachments: { maxFileBytes: Math.round(this.attachmentMaxSizeMb() * BYTES_PER_MB) },
-          labels: this.labels(),
-          templates: this.templates(),
-          aiProvider: this.aiProvider(),
-          aiOpencodePlan: this.aiOpencodePlan(),
-          aiKeyScope: this.aiKeyScope(),
-          aiEnabled: this.aiEnabled(),
-          watcherEnabled: this.watcherEnabled(),
-          sidecarAutoUpdate: this.sidecarAutoUpdate(),
-          aiAutoKeepOldestChanges: this.autoKeepOldest(),
-          aiEmbeddingModel: this.aiEmbeddingModel(),
-          aiChatModel: this.aiChatModel(),
-          aiSummaryModel: this.aiSummaryModel(),
-          aiSearchModel: this.aiSearchModel(),
-          aiChatSystemPrompt: this.aiChatSystemPrompt(),
-          aiSearchPrompt: this.aiSearchPrompt(),
-          aiSearchAnswerPrompt: this.aiSearchAnswerPrompt(),
-          aiCostCapUsd: this.aiCostCapUsd(),
-          aiRunTimeoutSeconds: this.aiRunTimeoutSeconds(),
-          aiWebSearchProvider: this.aiWebSearchProvider(),
-        },
-        current.etag,
-      );
-      this.advancedExpanded.set(false);
-      this.applySaved(updated);
-      this.reloadModelCatalogs();
-      this.snackBar.open(this.tSaved(), undefined, { duration: 3000, panelClass: 'df-snackbar' });
-    } catch (error) {
-      if (error instanceof PreconditionFailedError) {
-        this.snackBar.open(this.tConflict(), undefined, { duration: 5000 });
+      // Snapshot the submitted payload and live state before any await. Any
+      // newer edits stay dirty against this baseline instead of being marked
+      // clean (or overwritten by the server response).
+      const submittedSnapshot = this.serialize();
+      const submittedPayload = {
+        adrDir: this.adrDir().trim(),
+        attachments: { maxFileBytes: Math.round(this.attachmentMaxSizeMb() * BYTES_PER_MB) },
+        labels: this.labels(),
+        templates: this.templates(),
+        aiProvider: this.aiProvider(),
+        aiOpencodePlan: this.aiOpencodePlan(),
+        aiKeyScope: this.aiKeyScope(),
+        aiEnabled: this.aiEnabled(),
+        watcherEnabled: this.watcherEnabled(),
+        sidecarAutoUpdate: this.sidecarAutoUpdate(),
+        aiAutoKeepOldestChanges: this.autoKeepOldest(),
+        aiEmbeddingModel: this.aiEmbeddingModel(),
+        aiChatModel: this.aiChatModel(),
+        aiSummaryModel: this.aiSummaryModel(),
+        aiSearchModel: this.aiSearchModel(),
+        aiChatSystemPrompt: this.aiChatSystemPrompt(),
+        aiSearchPrompt: this.aiSearchPrompt(),
+        aiSearchAnswerPrompt: this.aiSearchAnswerPrompt(),
+        aiCostCapUsd: this.aiCostCapUsd(),
+        aiRunTimeoutSeconds: this.aiRunTimeoutSeconds(),
+        aiWebSearchProvider: this.aiWebSearchProvider(),
+      };
+      if (this.aiEnabled() && this.aiProvider() !== '') {
+        await this.loadModelCatalogs();
+      }
+      if (this.modelSelectionInvalid()) {
+        this.revealModelErrors();
+        this.snackBar.open(this.tModelSelectionBlocked(), undefined, { duration: 6000 });
         return;
       }
-      if (error instanceof ConfigValidationError) {
-        const detail = this.validationText(error);
-        this.snackBar.open(`${this.tValidationRejected()}: ${detail}`, undefined, { duration: 6000 });
-        if (detail.includes(MODEL_VALIDATION_MESSAGE)) {
-          await this.reloadModelCatalogsAsync();
-          this.revealModelErrors();
+      const current = this.configRes.hasValue() ? this.configRes.value() : undefined;
+      if (!current) {
+        this.snackBar.open(this.tSaveFailed(), undefined, { duration: 4000 });
+        return;
+      }
+      try {
+        const updated = await this.configService.updateConfig(submittedPayload, current.etag);
+        this.advancedExpanded.set(false);
+        if (this.serialize() === submittedSnapshot) {
+          this.applySaved(updated);
+        } else {
+          this.applySavedPreservingEdits(updated, submittedSnapshot);
         }
-        return;
+        this.reloadModelCatalogs();
+        this.snackBar.open(this.tSaved(), undefined, { duration: 3000, panelClass: 'df-snackbar' });
+      } catch (error) {
+        if (error instanceof PreconditionFailedError) {
+          this.snackBar.open(this.tConflict(), undefined, { duration: 5000 });
+          return;
+        }
+        if (error instanceof ConfigValidationError) {
+          const detail = this.validationText(error);
+          this.snackBar.open(`${this.tValidationRejected()}: ${detail}`, undefined, { duration: 6000 });
+          if (detail.includes(MODEL_VALIDATION_MESSAGE)) {
+            await this.reloadModelCatalogsAsync();
+            this.revealModelErrors();
+          }
+          return;
+        }
+        this.snackBar.open(this.tSaveFailed(), undefined, { duration: 4000 });
       }
-      this.snackBar.open(this.tSaveFailed(), undefined, { duration: 4000 });
+    } finally {
+      this.saving.set(false);
     }
   }
 
@@ -1243,7 +1315,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     this.labelError.set(null);
     this.aiProvider.set(updated.config.aiProvider);
     this.aiKeyScope.set(updated.config.aiKeyScope ?? 'global');
-    this.aiOpencodePlan.set(updated.config.aiOpencodePlan ?? 'go');
+    this.aiOpencodePlan.set(this.resolvedPlan(updated.config.aiProvider, updated.config.aiOpencodePlan));
     this.aiEnabled.set(updated.config.aiEnabled);
     this.watcherEnabled.set(updated.config.watcherEnabled ?? true);
     this.sidecarAutoUpdate.set(updated.config.sidecarAutoUpdate ?? true);
@@ -1265,6 +1337,16 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     this.summaryModelDisplay.set(updated.config.aiSummaryModel);
     this.searchModelDisplay.set(updated.config.aiSearchModel ?? updated.config.aiChatModel);
     this.takeSnapshot();
+    this.appliedEtag = updated.etag;
+    this.configRes.set(updated);
+  }
+
+  /**
+   * Keeps the newer live edits when the form changed while the save request was
+   * in flight; the submitted snapshot becomes the dirty baseline.
+   */
+  private applySavedPreservingEdits(updated: ConfigResource, submittedSnapshot: string): void {
+    this.initialSnapshot.set(submittedSnapshot);
     this.appliedEtag = updated.etag;
     this.configRes.set(updated);
   }
@@ -1351,7 +1433,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
    * empty or failed catalog cannot prove a model is gone, so it stays "ok".
    */
   private modelState(models: AIModelOption[], id: string): 'ok' | 'missing' | 'unavailable' {
-    if (!this.catalogLoaded() || this.modelCatalogError() || this.aiProvider() === '' || this.aiProvider() === 'fake') {
+    if (!this.catalogLoaded() || this.modelCatalogError() || this.aiProvider() === '' || this.activeProviderKeyless()) {
       return 'ok';
     }
     const model = models.find(candidate => candidate.id === id);
@@ -1363,7 +1445,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
 
   private async loadModelCatalogs(): Promise<void> {
     const token = ++this.catalogRequestToken;
-    if (this.aiProvider() === '') {
+    if (this.aiProvider() === '' || this.activeProviderKeyless()) {
       this.embeddingModels.set([]);
       this.chatModels.set([]);
       this.modelCatalogError.set(false);

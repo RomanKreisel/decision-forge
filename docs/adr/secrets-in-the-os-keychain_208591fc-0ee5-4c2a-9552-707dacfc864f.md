@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. The keychain is the default; provider environment variables are the headless/CI fallback. Plaintext configuration is not supported.
+  The keychain is the default; provider environment variables are the headless/CI fallback. Plaintext configuration is not supported.
 labels:
   - Security
   - Data
@@ -87,7 +87,7 @@ This is a documented limitation, not a reason to write the key to disk.
 ### Negative
 
 - Linux requires a Secret Service; minimal systems need the env fallback.
-- macOS may prompt for keychain access after a reboot.
+- macOS may prompt for keychain access after a restart.
 - A small platform abstraction and an in-memory fake are needed for tests.
 
 ### Neutral

@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
-	"sync"
 	"time"
 	"uuid"
 
@@ -19,7 +17,6 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 	"github.com/romankreisel/decision-forge/pkg/ai/chat"
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
-	"github.com/romankreisel/decision-forge/pkg/ai/provider/fake"
 	"github.com/romankreisel/decision-forge/pkg/ai/tools"
 	"github.com/romankreisel/decision-forge/pkg/api"
 	"github.com/romankreisel/decision-forge/pkg/changes"
@@ -107,26 +104,6 @@ func (h *APIHandler) chatProviderFactory(ctx context.Context) (provider.Provider
 	return rt.Provider, rt.Pricer, rt.Config, nil
 }
 
-// fakeProviders keeps one scripted provider per script directory for the
-// process lifetime. Script state such as an embedding failure budget then
-// persists across requests while the server runs, matching a real provider
-// process rather than resetting on every request.
-var fakeProviders sync.Map
-
-// fakeProvider resolves the scripted provider used by tests and demo mode.
-func fakeProvider() *fake.Provider {
-	dir := os.Getenv(fakeScriptsEnv)
-	if strings.TrimSpace(dir) == "" {
-		dir = defaultFakeScriptsDir
-	}
-	if cached, ok := fakeProviders.Load(dir); ok {
-		return cached.(*fake.Provider)
-	}
-	created := fake.MustNew(dir)
-	actual, _ := fakeProviders.LoadOrStore(dir, created)
-	return actual.(*fake.Provider)
-}
-
 // chatRegistryFactory resolves the tool registry for one run. Tools whose
 // backing service is unavailable are omitted per the tools package rules. The
 // registry uses the wiring's repository, template store, and change store, so
@@ -143,7 +120,7 @@ func (h *APIHandler) chatRegistryFactory(wiring *chatWiring, run tools.RunInfo) 
 		Templates: func() (*adrtemplate.Store, error) {
 			return wiring.templates, nil
 		},
-		Config: func() (*config.Config, error) { return config.Load(h.projectRoot) },
+		Config: func() (*config.Config, error) { return h.loadConfig() },
 		ProjectRoot: func() (string, error) {
 			return h.projectRoot, nil
 		},
@@ -163,7 +140,7 @@ func (h *APIHandler) chatRegistryFactory(wiring *chatWiring, run tools.RunInfo) 
 // Wikipedia provider needs no key; Tavily reads the "tavily" keychain
 // account, and a missing key disables search (fetch stays available).
 func (h *APIHandler) chatWebSearch() *websearch.Service {
-	cfg, err := config.Load(h.projectRoot)
+	cfg, err := h.loadConfig()
 	if err != nil {
 		return websearch.NewService(nil, websearch.NewClient())
 	}
@@ -221,6 +198,24 @@ type resolvingAdrSummaries struct {
 	handler *APIHandler
 }
 
+// listSummaryDocumentBudget caps how many missing/stale ADRs one list_adrs
+// enrichment may send to the provider. Together with the provider call budget
+// in the tool layer this prevents a single listing from regenerating the
+// whole corpus.
+const listSummaryDocumentBudget = 12
+
+// usageRecordingCompleter charges a summary request's tokens to the active
+// chat run. Runs without a recorder simply pass usage through.
+type usageRecordingCompleter struct {
+	inner adrsummary.Completer
+}
+
+func (c usageRecordingCompleter) CompleteChat(ctx context.Context, model string, messages []provider.Message, jsonResponseFormat bool) (string, provider.Usage, error) {
+	text, usage, err := c.inner.CompleteChat(ctx, model, messages, jsonResponseFormat)
+	agent.RecordUsage(ctx, model, usage)
+	return text, usage, err
+}
+
 // Summarize implements tools.AdrSummarizer.
 func (r *resolvingAdrSummaries) Summarize(ctx context.Context) (map[string]tools.AdrSummary, error) {
 	prov, _, cfg, err := r.handler.chatProviderFactory(ctx)
@@ -231,8 +226,12 @@ func (r *resolvingAdrSummaries) Summarize(ctx context.Context) (map[string]tools
 	if model == "" {
 		return nil, errors.New("no ADR summary model is configured")
 	}
-	service := adrsummary.NewService(cfg.AdrDirAbs(r.handler.projectRoot), model, prov)
-	summaries, enrichErr := service.Enrich(ctx)
+	var completer adrsummary.Completer
+	if prov != nil {
+		completer = usageRecordingCompleter{inner: prov}
+	}
+	service := adrsummary.NewService(cfg.AdrDirAbs(r.handler.projectRoot), model, completer)
+	summaries, enrichErr := service.EnrichLimited(ctx, listSummaryDocumentBudget)
 	out := make(map[string]tools.AdrSummary, len(summaries))
 	for id, summary := range summaries {
 		out[id] = tools.AdrSummary{Summary: summary.Summary}
@@ -248,15 +247,25 @@ func (h *APIHandler) chatService() (*chatWiring, error) {
 	if h.projectRoot == "" {
 		return nil, huma.Error500InternalServerError("project config not wired")
 	}
+	if _, err := h.loadConfig(); err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	h.runtimeMu.Lock()
+	key := h.runtime.fingerprint
+	h.runtimeMu.Unlock()
+
 	h.chatMu.Lock()
 	defer h.chatMu.Unlock()
-	if h.chat == nil {
-		wiring, err := newChatWiring(h, h.projectRoot)
-		if err != nil {
-			return nil, huma.Error422UnprocessableEntity(err.Error())
-		}
-		h.chat = wiring
+	if h.chat != nil && h.chatConfigKey == key {
+		return h.chat, nil
 	}
+	h.chat = nil
+	wiring, err := newChatWiring(h, h.projectRoot)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	h.chat = wiring
+	h.chatConfigKey = key
 	return h.chat, nil
 }
 
@@ -446,13 +455,21 @@ func runContextFromBody(body chatRequestBody) *chat.RunContext {
 	return runContext
 }
 
+const maxChatRequestBytes = 1 << 20
+
 // Chat is the raw HTTP handler of POST /api/ai/chat. stream=true (default)
 // answers with an SSE event stream (event: <name>/data: <json> lines, 15 s
 // heartbeat comments, terminal event last); stream=false collects the full
 // event sequence into one JSON response with the identical persisted outcome.
 func (h *APIHandler) Chat(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxChatRequestBytes)
 	var body chatRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeChatJSONError(w, http.StatusRequestEntityTooLarge, "request_too_large", "chat request body is too large")
+			return
+		}
 		writeChatJSONError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
@@ -501,12 +518,10 @@ func writeChatUnavailable(w http.ResponseWriter, stream *bool) {
 		"AI chat is unavailable: enable project AI and configure the provider key")
 }
 
-// writeChatJSONError writes one normalized JSON error.
+// writeChatJSONError writes one RFC 9457 problem response (the JSON fallback
+// error shape; streaming runs report errors as run.error SSE events).
 func writeChatJSONError(w http.ResponseWriter, status int, code, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	payload, _ := json.Marshal(map[string]any{"error": map[string]string{"code": code, "message": message}})
-	_, _ = w.Write(payload)
+	api.WriteProblem(w, status, code, message)
 }
 
 // chatSSE frames the event channel as SSE over POST.

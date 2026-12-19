@@ -441,7 +441,7 @@ func blockingRecordIDs(chain *changes.Chain, record *changes.Record) []string {
 	return nil
 }
 
-// mapChangeError converts undo-store errors to the plan's HTTP status codes.
+// mapChangeError converts undo-store errors to RFC 9457 problem responses.
 func mapChangeError(err error) error {
 	if err == nil {
 		return nil
@@ -452,40 +452,41 @@ func mapChangeError(err error) error {
 	}
 	var duplicate *adr.ErrDuplicateIdentity
 	if errors.As(err, &duplicate) {
-		return huma.Error409Conflict(err.Error())
+		return api.ProblemError(409, "changes/duplicate_identity", err.Error())
 	}
 	var blocked *changes.BlockedError
 	if errors.As(err, &blocked) {
-		return huma.Error409Conflict(blocked.Reason)
+		return api.ProblemError(409, "changes/blocked", blocked.Reason)
 	}
 	var damaged *adr.ErrIdentityDamaged
 	if errors.As(err, &damaged) {
-		return huma.Error409Conflict(damaged.Error())
+		return api.ProblemError(409, "changes/identity_damaged", damaged.Error())
 	}
 	switch {
 	case errors.Is(err, adr.ErrUnresolvedSupersededBy), errors.Is(err, adr.ErrUnresolvedBodyLink):
-		return huma.Error409Conflict(err.Error())
+		return api.ProblemError(409, "changes/unresolved_reference", err.Error())
 	case errors.Is(err, changes.ErrBlocked):
-		return huma.Error409Conflict(err.Error())
+		return api.ProblemError(409, "changes/blocked", err.Error())
 	case errors.Is(err, changes.ErrStale):
-		return huma.Error409Conflict(err.Error())
+		return api.ProblemError(409, "changes/stale", err.Error())
 	case errors.Is(err, changes.ErrKeptAfter):
-		return huma.Error409Conflict(err.Error())
+		return api.ProblemError(409, "changes/kept_after", err.Error())
 	case errors.Is(err, changes.ErrTooManyPending):
-		return huma.Error409Conflict("too many pending changes; keep or revert existing changes first")
+		return api.ProblemError(409, "changes/too_many_pending", "too many pending changes; keep or revert existing changes first")
 	case errors.Is(err, changes.ErrConflict):
-		return huma.Error412PreconditionFailed(err.Error())
+		return api.ProblemError(412, "changes/conflict", err.Error())
 	case errors.Is(err, changes.ErrNotFound):
-		return huma.Error404NotFound("change not found")
+		return api.ProblemError(404, "changes/not_found", "change not found")
 	default:
-		return huma.Error500InternalServerError(err.Error())
+		return api.ProblemError(500, "changes/internal_error", err.Error())
 	}
 }
 
 func conflictModel(err error, recordIDs []string) error {
-	model, ok := huma.Error409Conflict(err.Error()).(*huma.ErrorModel)
+	problem := api.ProblemError(409, "changes/conflict", err.Error())
+	model, ok := problem.(*huma.ErrorModel)
 	if !ok {
-		return huma.Error409Conflict(err.Error())
+		return problem
 	}
 	for _, id := range recordIDs {
 		model.Errors = append(model.Errors, &huma.ErrorDetail{

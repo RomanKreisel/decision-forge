@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/romankreisel/decision-forge/pkg/config"
@@ -97,6 +96,20 @@ func (s *Store) notifyContentWrite(event ContentWrite) {
 	observer(event)
 }
 
+// templateStoreLocks serializes template check-and-write operations per ADR
+// directory inside one process, mirroring the ADR repository lock. External
+// writers do not honor it, which is why writes still compare ETags.
+var templateStoreLocks sync.Map
+
+func templateStoreLock(adrDir string) *sync.Mutex {
+	key, err := filepath.Abs(adrDir)
+	if err != nil {
+		key = adrDir
+	}
+	actual, _ := templateStoreLocks.LoadOrStore(key, &sync.Mutex{})
+	return actual.(*sync.Mutex)
+}
+
 // NewStore returns a Store for the given ADR directory and configured
 // templates.
 func NewStore(adrDir string, templates []config.TemplateRef) *Store {
@@ -153,6 +166,9 @@ func (s *Store) resolve(name string) (config.TemplateRef, string, error) {
 // resolveTemplatePath resolves one configured template reference to an
 // absolute path inside absAdrDir.
 func resolveTemplatePath(absAdrDir string, ref config.TemplateRef) (string, error) {
+	if err := fsutil.ValidateDirNotLinked(absAdrDir); err != nil {
+		return "", fmt.Errorf("template %q path %q: %w", ref.Name, ref.Path, err)
+	}
 	tPath := filepath.FromSlash(ref.Path)
 	if filepath.IsAbs(tPath) {
 		return "", fmt.Errorf("template %q path %q is absolute", ref.Name, ref.Path)
@@ -168,38 +184,12 @@ func resolveTemplatePath(absAdrDir string, ref config.TemplateRef) (string, erro
 }
 
 // ensureResolvedWithinRoot rejects a target reached through a symlink or
-// Windows junction. It walks the components below root with Lstat so a linked
-// parent directory (even one pointing inside root) or a linked final template
-// is refused instead of followed.
+// Windows junction. It shares the corpus-wide path confinement helper so a
+// linked parent directory (even one pointing inside root) or a linked final
+// template is refused instead of followed.
 func ensureResolvedWithinRoot(root, target string) error {
-	rel, err := filepath.Rel(root, target)
-	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("path resolves outside adr_dir %q", root)
-	}
-	components := strings.Split(filepath.ToSlash(rel), "/")
-	current := root
-	for i, component := range components {
-		if component == "" || component == "." {
-			continue
-		}
-		current = filepath.Join(current, filepath.FromSlash(component))
-		info, statErr := os.Lstat(current)
-		if os.IsNotExist(statErr) {
-			// Nothing below this point exists yet; the checked parent chain is
-			// real directories inside root.
-			return nil
-		}
-		if statErr != nil {
-			return fmt.Errorf("inspect template path: %w", statErr)
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("template path traverses a symlink")
-		}
-		if i < len(components)-1 && !info.IsDir() {
-			return fmt.Errorf("template path parent %q is not a regular directory", component)
-		}
-	}
-	return nil
+	_, err := fsutil.CheckPathWithinRoot(root, target)
+	return err
 }
 
 // Read returns the primary template and its content.
@@ -234,6 +224,10 @@ func (s *Store) Write(content []byte, ifMatch string) (Template, string, error) 
 // WriteByName replaces the named template with content after checking that the
 // current content still matches ifMatch.
 func (s *Store) WriteByName(name string, content []byte, ifMatch string) (Template, string, error) {
+	lock := templateStoreLock(s.adrDir)
+	lock.Lock()
+	defer lock.Unlock()
+
 	current, err := s.ReadByName(name)
 	if err != nil {
 		return Template{}, "", err
@@ -261,6 +255,10 @@ func (s *Store) Reset() (Template, string, error) {
 
 // ResetByName replaces the named template with the embedded default template.
 func (s *Store) ResetByName(name string) (Template, string, error) {
+	lock := templateStoreLock(s.adrDir)
+	lock.Lock()
+	defer lock.Unlock()
+
 	if err := s.writeFile(name, Content); err != nil {
 		return Template{}, "", err
 	}
@@ -276,6 +274,10 @@ func (s *Store) ResetByName(name string) (Template, string, error) {
 // when its file does not exist yet. It never overwrites an existing file, so
 // registering a template (or re-saving the registry) is safe to repeat.
 func (s *Store) EnsureByName(name string) error {
+	lock := templateStoreLock(s.adrDir)
+	lock.Lock()
+	defer lock.Unlock()
+
 	ref, _, err := s.resolve(name)
 	if err != nil {
 		return err
@@ -306,10 +308,19 @@ func (s *Store) PathByName(name string) (string, error) {
 // file must not exist yet; updating an existing template goes through
 // WriteByName. It is the write path for template-create proposals.
 func (s *Store) CreateByName(name string, content []byte) (Template, string, error) {
+	lock := templateStoreLock(s.adrDir)
+	lock.Lock()
+	defer lock.Unlock()
+
 	if _, err := s.ReadByName(name); err == nil {
 		return Template{}, "", fmt.Errorf("%w: %s", ErrTemplateAlreadyExists, name)
+	} else if !errors.Is(err, ErrTemplateNotFound) {
+		return Template{}, "", err
 	}
-	if err := s.writeFile(name, content); err != nil {
+	if err := s.writeFileExclusive(name, content); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return Template{}, "", fmt.Errorf("%w: %s", ErrTemplateAlreadyExists, name)
+		}
 		return Template{}, "", err
 	}
 	ref, _, err := s.resolve(name)
@@ -324,6 +335,10 @@ func (s *Store) CreateByName(name string, content []byte) (Template, string, err
 // current content still matches ifMatch. It is the inverse of CreateByName and
 // is used by the change store for template-create undo.
 func (s *Store) DeleteByName(name, ifMatch string) error {
+	lock := templateStoreLock(s.adrDir)
+	lock.Lock()
+	defer lock.Unlock()
+
 	current, err := s.ReadByName(name)
 	if err != nil {
 		return err
@@ -356,21 +371,34 @@ func (s *Store) ensure(ref config.TemplateRef) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(absPath); err == nil {
+	if info, statErr := os.Lstat(absPath); statErr == nil {
+		if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
+			return fmt.Errorf("template %q path is not a regular file", ref.Name)
+		}
 		return nil
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat template %q: %w", ref.Name, err)
+	} else if !os.IsNotExist(statErr) {
+		return fmt.Errorf("stat template %q: %w", ref.Name, statErr)
 	}
 	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
 		return fmt.Errorf("create template directory: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(absPath, Content, 0o644); err != nil {
+	if _, _, err := fsutil.ResolveDirWithinRoot(absAdrDir, filepath.Dir(absPath)); err != nil {
+		return fmt.Errorf("template %q directory: %w", ref.Name, err)
+	}
+	if err := fsutil.WriteFileExclusive(absPath, Content, 0o644); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil
+		}
 		return fmt.Errorf("write template %q: %w", ref.Name, err)
 	}
 	return nil
 }
 
 func (s *Store) writeFile(name string, content []byte) error {
+	absAdrDir, err := filepath.Abs(s.adrDir)
+	if err != nil {
+		return fmt.Errorf("resolve adr dir: %w", err)
+	}
 	_, absPath, err := s.resolve(name)
 	if err != nil {
 		return err
@@ -378,8 +406,35 @@ func (s *Store) writeFile(name string, content []byte) error {
 	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
 		return fmt.Errorf("create template directory: %w", err)
 	}
+	if _, _, err := fsutil.ResolveDirWithinRoot(absAdrDir, filepath.Dir(absPath)); err != nil {
+		return fmt.Errorf("template directory: %w", err)
+	}
+	if _, err := fsutil.CheckPathWithinRoot(absAdrDir, absPath); err != nil {
+		return fmt.Errorf("template path: %w", err)
+	}
 	if err := fsutil.WriteFileAtomic(absPath, content, 0o644); err != nil {
 		return fmt.Errorf("write template: %w", err)
 	}
 	return nil
+}
+
+func (s *Store) writeFileExclusive(name string, content []byte) error {
+	absAdrDir, err := filepath.Abs(s.adrDir)
+	if err != nil {
+		return fmt.Errorf("resolve adr dir: %w", err)
+	}
+	_, absPath, err := s.resolve(name)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+		return fmt.Errorf("create template directory: %w", err)
+	}
+	if _, _, err := fsutil.ResolveDirWithinRoot(absAdrDir, filepath.Dir(absPath)); err != nil {
+		return fmt.Errorf("template directory: %w", err)
+	}
+	if _, err := fsutil.CheckPathWithinRoot(absAdrDir, absPath); err != nil {
+		return fmt.Errorf("template path: %w", err)
+	}
+	return fsutil.WriteFileExclusive(absPath, content, 0o644)
 }

@@ -1,10 +1,18 @@
-import { spawn, spawnSync } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { buildDir, repoRoot, statePath, type E2eState } from '../helpers/runtime';
+import {
+  bootstrapSession,
+  initProject,
+  removeProjectDir,
+  spawnWebServer,
+  stopChild,
+  waitForHealth,
+  waitForReady,
+  type WebServerProcess,
+} from '../helpers/server-process';
 
 interface RunOptions {
   cwd?: string;
@@ -44,42 +52,6 @@ function runShell(command: string, options: RunOptions = {}): void {
   }
 }
 
-function reservePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      if (address === null || typeof address === 'string') {
-        server.close();
-        reject(new Error('could not reserve a port'));
-        return;
-      }
-      const { port } = address;
-      server.close(() => resolve(port));
-    });
-  });
-}
-
-async function waitForHealth(baseUrl: string, server: ChildProcess, getOutput: () => string): Promise<void> {
-  const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline) {
-    if (server.exitCode !== null) {
-      throw new Error(`dfcli web exited early with code ${String(server.exitCode)}:\n${getOutput()}`);
-    }
-    try {
-      const response = await fetch(`${baseUrl}/api/health`);
-      if (response.ok) {
-        return;
-      }
-    } catch {
-      // server not accepting connections yet
-    }
-    await new Promise(resolve => setTimeout(resolve, 250));
-  }
-  throw new Error(`dfcli web did not become healthy within 30s:\n${getOutput()}`);
-}
-
 function extractBootstrapTokens(output: string): string[] {
   const tokens: string[] = [];
   const re = /#bootstrap=([A-Za-z0-9_-]+)/g;
@@ -100,22 +72,6 @@ async function waitForBootstrapToken(getOutput: () => string, timeoutMs = 10_000
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error(`expected more than ${String(afterCount)} bootstrap token(s) in output:\n${getOutput()}`);
-}
-
-async function bootstrapSession(baseUrl: string, token: string): Promise<string> {
-  const response = await fetch(`${baseUrl}/api/auth/bootstrap`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
-  });
-  if (!response.ok) {
-    throw new Error(`bootstrap failed with status ${String(response.status)}`);
-  }
-  const setCookie = response.headers.get('set-cookie');
-  if (setCookie === null) {
-    throw new Error('bootstrap response missing set-cookie header');
-  }
-  return setCookie.split(';')[0] ?? setCookie;
 }
 
 export default async function globalSetup(): Promise<void> {
@@ -139,55 +95,37 @@ export default async function globalSetup(): Promise<void> {
   //    volatile secret store so AI-key tests never touch the real keychain.
   const projectDir = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-'));
   console.log(`[e2e setup] fresh project at ${projectDir}`);
-  let server: ChildProcess | null = null;
-  let output = '';
+  let server: WebServerProcess | null = null;
   try {
-    runExec(dfcliPath, ['init'], { cwd: projectDir });
+    initProject(dfcliPath, projectDir);
+    server = spawnWebServer(dfcliPath, projectDir);
+    const ready = await waitForReady(server);
+    console.log(`[e2e setup] dfcli web on ${ready.baseUrl} (pid ${String(server.child.pid)})`);
+    await waitForHealth(server, ready.baseUrl);
 
-    const port = await reservePort();
-    const baseUrl = `http://127.0.0.1:${String(port)}`;
-    server = spawn(dfcliPath, ['web', '--no-browser', '-p', String(port)], {
-      cwd: projectDir,
-      env: {
-        ...process.env,
-        DF_SECRET_STORE: 'memory',
-        // Replay the shared fixture scripts so chat E2E runs fully offline.
-        DF_FAKE_SCRIPTS: path.join(repoRoot, 'apps', 'e2e', 'fixtures', 'chat-scripts'),
-      },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    server.stdout?.on('data', chunk => {
-      output += String(chunk);
-    });
-    server.stderr?.on('data', chunk => {
-      output += String(chunk);
-    });
-    console.log(`[e2e setup] dfcli web on ${baseUrl} (pid ${String(server.pid)})`);
-    await waitForHealth(baseUrl, server, () => output);
-
-    const initialToken = await waitForBootstrapToken(() => output);
     // Capture the count before consumption so a replacement is required; using
     // the absolute count avoids re-reading the already-consumed initial token.
-    const initialTokenCount = extractBootstrapTokens(output).length;
-    const sessionCookie = await bootstrapSession(baseUrl, initialToken);
+    const initialTokenCount = extractBootstrapTokens(server.getOutput()).length;
+    const sessionCookie = await bootstrapSession(ready.baseUrl, ready.bootstrapToken);
 
     // Consuming the token causes the server to mint a replacement and print it.
-    const replacementToken = await waitForBootstrapToken(() => output, 10_000, initialTokenCount);
+    const replacementToken = await waitForBootstrapToken(server.getOutput, 10_000, initialTokenCount);
 
     const state: E2eState = {
-      baseUrl,
+      baseUrl: ready.baseUrl,
       projectDir,
       dfcliPath,
-      port,
-      serverPid: server.pid ?? -1,
+      port: ready.port,
+      serverPid: server.child.pid ?? -1,
       sessionCookie,
       bootstrapToken: replacementToken,
     };
     writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
   } catch (error) {
-    server?.kill();
-    const { rmSync } = await import('node:fs');
-    rmSync(projectDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
+    if (server !== null) {
+      await stopChild(server.child);
+    }
+    removeProjectDir(projectDir);
     throw error;
   }
 }

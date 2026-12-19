@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
@@ -23,6 +25,7 @@ type fallbackTestProvider struct {
 
 	embedCalls    int
 	embedFailures int // number of initial embedding calls that fail; -1 fails every call
+	embedErr      error
 
 	summaryCalls int
 	summaryIDs   [][]string
@@ -46,6 +49,9 @@ func (p *fallbackTestProvider) Embeddings(_ context.Context, _ string, inputs []
 	defer p.mu.Unlock()
 	p.embedCalls++
 	if p.embedFailures < 0 || p.embedCalls <= p.embedFailures {
+		if p.embedErr != nil {
+			return nil, p.embedErr
+		}
 		return nil, fmt.Errorf("fake embedding outage")
 	}
 	vectors := make([][]float64, len(inputs))
@@ -230,19 +236,72 @@ func TestRunSemanticSearchFallsBackToSummariesAndRetriesEmbeddings(t *testing.T)
 	}
 }
 
-func TestRunSemanticSearchFallsBackWhenEmbedderMissing(t *testing.T) {
+func TestRunSemanticSearchFailsWithoutEmbedderSupportInsteadOfWholeCorpusFallback(t *testing.T) {
 	root, _, cfg := setupFallbackProject(t)
 	prov := &fallbackTestProvider{selectionJSON: fallbackSelectionJSON()}
 	rt := &aiRuntime{Provider: prov, Config: cfg}
-	result, err := runSemanticSearch(context.Background(), root, cfg, rt, "logging decision", []string{"accepted"}, semanticSearchOptions{})
-	if err != nil {
-		t.Fatalf("fallback without embedder: %v", err)
+	_, err := runSemanticSearch(context.Background(), root, cfg, rt, "logging decision", []string{"accepted"}, semanticSearchOptions{})
+	if err == nil {
+		t.Fatal("search fell back to whole-corpus summaries despite missing embedding support")
 	}
-	if result.FallbackKind != fallbackKindEmbeddings || len(result.Hits) == 0 {
-		t.Fatalf("result = %+v, want embedding fallback hits", result)
+	semanticErr, ok := err.(*semanticSearchError)
+	if !ok || semanticErr.Kind != semanticErrorKindUnavailable {
+		t.Fatalf("error = %#v, want semantic_unavailable", err)
 	}
-	if prov.summaryCalls != 1 || prov.selectionCalls != 1 {
-		t.Errorf("summary calls = %d selection calls = %d, want fallback to run", prov.summaryCalls, prov.selectionCalls)
+	if prov.summaryCalls != 0 || prov.selectionCalls != 0 {
+		t.Errorf("summary calls = %d selection calls = %d, want no summary fallback", prov.summaryCalls, prov.selectionCalls)
+	}
+}
+
+func TestRunSemanticSearchDoesNotFallbackOnEmbeddingAuthOrConfigErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		kind string
+	}{
+		{
+			name: "HTTP 401",
+			err:  &openaicompat.HTTPError{StatusCode: 401, Message: "provider request failed with HTTP 401: bad key"},
+			kind: semanticErrorKindAIUnavailable,
+		},
+		{
+			name: "provider 403",
+			err:  &provider.StreamError{StatusCode: 403, Message: "forbidden"},
+			kind: semanticErrorKindAIUnavailable,
+		},
+		{
+			name: "plain HTTP 401 text",
+			err:  errors.New("provider request failed with HTTP 401: no auth credentials found"),
+			kind: semanticErrorKindAIUnavailable,
+		},
+		{
+			name: "missing API key config",
+			err:  errors.New("provider API key is not configured"),
+			kind: semanticErrorKindUnavailable,
+		},
+		{
+			name: "provider does not support embeddings",
+			err:  errors.New("this provider does not support embeddings"),
+			kind: semanticErrorKindUnavailable,
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			root, _, cfg := setupFallbackProject(t)
+			prov := &fallbackTestProvider{embedFailures: -1, embedErr: test.err, selectionJSON: fallbackSelectionJSON()}
+			rt := &aiRuntime{Provider: prov, Embedder: prov, Config: cfg}
+			_, err := runSemanticSearch(context.Background(), root, cfg, rt, "logging decision", []string{"accepted"}, semanticSearchOptions{})
+			if err == nil {
+				t.Fatal("search triggered summary fallback on a configuration/auth embedding error")
+			}
+			semanticErr, ok := err.(*semanticSearchError)
+			if !ok || semanticErr.Kind != test.kind {
+				t.Fatalf("error = %#v, want kind %q", err, test.kind)
+			}
+			if prov.summaryCalls != 0 || prov.selectionCalls != 0 {
+				t.Errorf("summary calls = %d selection calls = %d, want no summary fallback", prov.summaryCalls, prov.selectionCalls)
+			}
+		})
 	}
 }
 

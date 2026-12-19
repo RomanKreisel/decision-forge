@@ -155,4 +155,4 @@ YAML is chosen as the configuration format because:
 - [per-org-configuration-schema](per-org-configuration-schema_35119b27-c095-4797-84e1-0416730714bb.md) – Defines the `organization-config.yml` YAML schema with the templates structure and field semantics.
 - [cli-scope-and-local-server-pattern](cli-offers-the-local-service_1ca8b748-a82e-4a23-8366-1e787956989d.md) – The CLI reads `.decision-forge/config.yml` and organization configs on startup to determine operational mode, provider settings, and spawn behavior.
 - [llm-integration-for-ai-assisted-adr-workflows](llm-integration-for-ai-assisted-adr-workflows_409ff96c-0592-4ef1-843f-fb1558674b1c.md) – LLM and embedding provider endpoints are configured in `.decision-forge/config.yml` and per-org `organization-config.yml`.
-- [adr-structure-definition](adr-structure-definition-pre-reboot_39322cbe-0537-4d4d-a1c4-87ea97e3e0b7.md) – Establishes the overarching ADR documentation practice that this ADR follows.
+- [adr-structure-definition-legacy](adr-structure-definition-legacy_39322cbe-0537-4d4d-a1c4-87ea97e3e0b7.md) – Establishes the overarching ADR documentation practice that this ADR follows.

@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |
-  Records the web UI visual foundation implemented by plans/20261109-ui-ux-visual-refresh.md (phases A, B, C, F, G, H).
+  Records the web UI visual foundation introduced by the UI/UX visual refresh (phases A, B, C, F, G, H).
 labels:
   - UX
   - Technology

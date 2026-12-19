@@ -18,6 +18,7 @@ import { translocoProviders } from '../../core/transloco.config';
 function block(id: string, state: ChangeBlockBody['state'] = 'pending', oldText = 'old', newText = 'new'): ChangeBlockBody {
   return {
     id,
+    path: 'docs/adr/wal.md',
     oldStartLine: 1,
     oldLineCount: 1,
     newStartLine: 1,
@@ -30,6 +31,11 @@ function block(id: string, state: ChangeBlockBody['state'] = 'pending', oldText 
   };
 }
 
+type FixtureRecord = ChangeRecordBody & {
+  oldContent: string;
+  newContent: string;
+};
+
 function record(
   id: string,
   state: ChangeRecordBody['state'],
@@ -37,9 +43,10 @@ function record(
   timestamp = '2026-11-21T10:00:00Z',
   blocks: ChangeBlockBody[] = [block(`${id}-b1`)],
   title = `Title ${id}`,
-): ChangeRecordBody {
+): FixtureRecord {
   return {
     id,
+    chainId: `chain-${id}`,
     groupId: 'g1',
     runId: 'r1',
     turnId: 't1',
@@ -50,6 +57,11 @@ function record(
     title,
     adrUuid: id,
     state,
+    blocked: state === 'blocked',
+    blockCount: blocks.length,
+    revertible: state === 'pending',
+    sequence: 1,
+    stale: state === 'stale',
     added: 1,
     removed: 1,
     blocks,

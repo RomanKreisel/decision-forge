@@ -11,7 +11,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/api"
-	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/rag"
 	"github.com/romankreisel/decision-forge/pkg/workspace"
 )
@@ -91,7 +90,7 @@ func (h *APIHandler) sidecarAutoUpdateOn() bool {
 	if h.projectRoot == "" {
 		return false
 	}
-	cfg, err := config.Load(h.projectRoot)
+	cfg, err := h.loadConfig()
 	return err == nil && cfg.SidecarAutoUpdateOn()
 }
 

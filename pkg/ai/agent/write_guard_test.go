@@ -68,7 +68,8 @@ func TestWriteNeedsReadOnlyForBodyUpdatesAndSupersede(t *testing.T) {
 	}{
 		{"update body", `{"reference":"a","body":"new"}`, true},
 		{"update metadata", `{"reference":"a","status":"accepted"}`, false},
-		{"update empty body", `{"reference":"a","body":""}`, false},
+		{"update empty body", `{"reference":"a","body":""}`, true},
+		{"update whitespace body", `{"reference":"a","body":"  \n\t"}`, true},
 		{"supersede", `{"reference":"a","body":"new"}`, true},
 		{"delete", `{"reference":"a"}`, false},
 	} {

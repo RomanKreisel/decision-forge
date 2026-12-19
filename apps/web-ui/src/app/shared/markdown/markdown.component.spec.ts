@@ -15,7 +15,28 @@ import { translocoProviders } from '../../core/transloco.config';
 const UUID = '1234abcd-1111-4111-8111-111111111111';
 
 describe('MarkdownComponent viewer', () => {
+  let resolverScope: {
+    ensure: ReturnType<typeof vi.fn>;
+    hydrate: ReturnType<typeof vi.fn>;
+    release: ReturnType<typeof vi.fn>;
+  };
+  let resolverMock: {
+    createScope: ReturnType<typeof vi.fn>;
+    resolve: (url: string) => string;
+    download: ReturnType<typeof vi.fn>;
+  };
+
   beforeEach(() => {
+    resolverScope = {
+      ensure: vi.fn(async (url: string) => url),
+      hydrate: vi.fn(async () => undefined),
+      release: vi.fn(),
+    };
+    resolverMock = {
+      createScope: vi.fn(() => resolverScope),
+      resolve: (url: string) => url,
+      download: vi.fn(async () => undefined),
+    };
     TestBed.configureTestingModule({
       providers: [
         ...translocoProviders,
@@ -25,15 +46,7 @@ describe('MarkdownComponent viewer', () => {
         { provide: MatDialog, useValue: { open: vi.fn() } },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
-        {
-          provide: AttachmentResolverService,
-          useValue: {
-            resolve: (url: string) => url,
-            ensure: async (url: string) => url,
-            hydrate: async () => undefined,
-            releaseAll: vi.fn(),
-          },
-        },
+        { provide: AttachmentResolverService, useValue: resolverMock },
         { provide: AttachmentService, useValue: { upload: vi.fn(), fetchBytes: vi.fn() } },
       ],
     });
@@ -114,5 +127,29 @@ describe('MarkdownComponent viewer', () => {
     const host = fixture.nativeElement.querySelector('[data-testid="markdown-viewer"]') as HTMLElement;
     expect(host.textContent).not.toContain('id: test');
     expect(host.querySelector('h1')?.textContent).toBe('Title');
+  });
+
+  it('downloads a .md attachment link instead of navigating to the owning ADR', () => {
+    const fixture = TestBed.createComponent(MarkdownComponent);
+    fixture.componentRef.setInput('mode', 'viewer');
+    fixture.componentRef.setInput('markdown', `[notes](attachments/${UUID}/notes.md)`);
+    fixture.detectChanges();
+
+    const anchor = fixture.nativeElement.querySelector('a[data-attachment]') as HTMLAnchorElement;
+    anchor.click();
+
+    expect(resolverMock.download).toHaveBeenCalledWith(`attachments/${UUID}/notes.md`);
+    expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
+  });
+
+  it('releases only its own resolver scope when destroyed', () => {
+    const fixture = TestBed.createComponent(MarkdownComponent);
+    fixture.componentRef.setInput('mode', 'viewer');
+    fixture.componentRef.setInput('markdown', 'Body.');
+    fixture.detectChanges();
+
+    fixture.destroy();
+
+    expect(resolverScope.release).toHaveBeenCalled();
   });
 });

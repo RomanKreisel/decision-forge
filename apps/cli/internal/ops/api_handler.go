@@ -25,6 +25,17 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/workspace"
 )
 
+// projectRuntime holds the cached per-project wiring. It is guarded by
+// APIHandler.runtimeMu; configuration changes rebuild the derived pieces.
+type projectRuntime struct {
+	config            *config.Config
+	fingerprint       string
+	service           *workspace.Service
+	observerInstalled bool
+	templates         *adrtemplate.Store
+	templatesKey      string
+}
+
 // APIHandler implements the HTTP API using the ADR repository.
 type APIHandler struct {
 	// repo and templates are the fallback when no project root is wired (tests
@@ -43,14 +54,25 @@ type APIHandler struct {
 	sidecarUpdater *sidecarUpdater
 
 	// chat wiring is built lazily on first chat request (project state
-	// directory, change store, and the guarded target stores).
-	chatMu sync.Mutex
-	chat   *chatWiring
+	// directory, change store, and the guarded target stores). chatConfigKey
+	// records the config fingerprint the wiring was built from so a manual
+	// config edit also invalidates it.
+	chatMu        sync.Mutex
+	chat          *chatWiring
+	chatConfigKey string
 
 	// changesStore is the one store shared by the chat tools, the API, and the
 	// content-write observers on every per-request repository instance.
 	changesMu    sync.Mutex
 	changesStore *changes.Store
+
+	// runtime is the long-lived per-project runtime: parsed config, shared
+	// repository/service and template store, all validated against disk.
+	runtimeMu sync.Mutex
+	runtime   projectRuntime
+
+	// watcherDirsUpdater receives new watched directories after config changes.
+	watcherDirsUpdater interface{ SetDirs([]string) }
 }
 
 // APIHandlerOption customizes an APIHandler.
@@ -131,11 +153,11 @@ func (h *APIHandler) projectService() (*workspace.Service, error) {
 	if h.projectRoot == "" {
 		return workspace.Open(h.repo.Dir(), h.repo.Dir()), nil
 	}
-	cfg, err := config.Load(h.projectRoot)
+	cfg, err := h.loadConfig()
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
-	return workspace.Open(h.projectRoot, cfg.AdrDirAbs(h.projectRoot)), nil
+	return h.projectServiceForConfig(cfg)
 }
 
 // projectRepo returns the repository for the current on-disk config. It falls
@@ -146,7 +168,7 @@ func (h *APIHandler) allowedLabels() []string {
 	if h.projectRoot == "" {
 		return config.DefaultLabels()
 	}
-	cfg, err := config.Load(h.projectRoot)
+	cfg, err := h.loadConfig()
 	if err != nil {
 		return config.DefaultLabels()
 	}
@@ -160,12 +182,7 @@ func (h *APIHandler) projectRepo() (*adr.FSAdrRepository, error) {
 	}
 	repo := svc.Repo()
 	if h.projectRoot != "" {
-		store := h.changeStore()
-		repo.SetContentWriteObserver(func(event adr.ContentWrite) {
-			_ = store.RebaseAfterWrite(changes.TargetRef{
-				Target: changes.TargetADR, ADRUUID: event.UUID, Path: event.Path,
-			}, event.NewContent, !event.Deleted)
-		})
+		h.installRepoObserver(repo)
 	}
 	return repo, nil
 }
@@ -175,18 +192,11 @@ func (h *APIHandler) projectTemplates() (*adrtemplate.Store, error) {
 	if h.projectRoot == "" {
 		return h.templates, nil
 	}
-	cfg, err := config.Load(h.projectRoot)
+	cfg, err := h.loadConfig()
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
-	store := adrtemplate.NewStore(cfg.AdrDirAbs(h.projectRoot), cfg.Templates)
-	changesStore := h.changeStore()
-	store.SetContentWriteObserver(func(event adrtemplate.ContentWrite) {
-		_ = changesStore.RebaseAfterWrite(changes.TargetRef{
-			Target: changes.TargetTemplate, TemplateName: event.Name, Path: event.Path,
-		}, event.NewContent, !event.Deleted)
-	})
-	return store, nil
+	return h.projectTemplatesForConfig(cfg), nil
 }
 
 // changeStore returns the process-wide change store for this project.
@@ -414,7 +424,7 @@ func (h *APIHandler) GetAdrPreview(ctx context.Context, input *api.GetAdrPreview
 	if err != nil {
 		return nil, huma.Error503ServiceUnavailable("AI is unavailable for this project")
 	}
-	service := adrsummary.NewService(cfg.AdrDirAbs(h.projectRoot), cfg.AISummaryModel, prov)
+	service := adrsummary.NewService(cfg.AdrDirAbs(h.projectRoot), cfg.EffectiveAISummaryModel(), prov)
 	preview, err := service.Preview(ctx, input.AdrUUID)
 	if err != nil {
 		if errors.Is(err, adr.ErrNotFound) {
@@ -549,7 +559,7 @@ func (h *APIHandler) attachmentStore() (*adr.AttachmentStore, error) {
 		}
 		return adr.NewAttachmentStore(h.repo.Dir(), 0), nil
 	}
-	cfg, err := config.Load(h.projectRoot)
+	cfg, err := h.loadConfig()
 	if err != nil {
 		return nil, huma.Error500InternalServerError(fmt.Sprintf("read config: %v", err))
 	}
@@ -558,16 +568,18 @@ func (h *APIHandler) attachmentStore() (*adr.AttachmentStore, error) {
 
 func mapAttachmentError(err error) error {
 	switch {
+	case errors.Is(err, adr.ErrAttachmentConflict):
+		return api.ProblemError(412, "attachment/conflict", err.Error())
 	case errors.Is(err, adr.ErrAttachmentTooLarge):
-		return huma.Error413RequestEntityTooLarge(err.Error())
+		return api.ProblemError(413, "attachment/too_large", err.Error())
 	case errors.Is(err, adr.ErrAttachmentUnsupported):
-		return huma.Error415UnsupportedMediaType(err.Error())
+		return api.ProblemError(415, "attachment/unsupported_type", err.Error())
 	case errors.Is(err, adr.ErrAttachmentNotFound):
-		return huma.Error404NotFound(err.Error())
+		return api.ProblemError(404, "attachment/not_found", err.Error())
 	case errors.Is(err, adr.ErrAttachmentInvalid):
-		return huma.Error400BadRequest(err.Error())
+		return api.ProblemError(400, "attachment/invalid", err.Error())
 	default:
-		return huma.Error500InternalServerError(err.Error())
+		return api.ProblemError(500, "attachment/internal_error", err.Error())
 	}
 }
 
@@ -633,6 +645,7 @@ func (h *APIHandler) UploadAdrAttachment(_ context.Context, input *api.UploadAdr
 		return nil, err
 	}
 	file := input.RawBody.Data().File
+	defer func() { _ = file.Close() }()
 	if store.MaxFileBytes() > 0 && file.Size > store.MaxFileBytes() {
 		return nil, huma.Error413RequestEntityTooLarge(fmt.Sprintf("attachment exceeds the %d byte limit", store.MaxFileBytes()))
 	}
@@ -703,16 +716,8 @@ func (h *APIHandler) ReplaceAdrAttachment(_ context.Context, input *api.ReplaceA
 	if err != nil {
 		return nil, err
 	}
-	if input.IfMatch != "" {
-		current, _, err := store.Get(input.AdrUUID, input.Filename)
-		if err != nil {
-			return nil, mapAttachmentError(err)
-		}
-		if !etagMatches(input.IfMatch, current.Hash) {
-			return nil, huma.Error412PreconditionFailed("attachment changed")
-		}
-	}
 	file := input.RawBody.Data().File
+	defer func() { _ = file.Close() }()
 	if store.MaxFileBytes() > 0 && file.Size > store.MaxFileBytes() {
 		return nil, huma.Error413RequestEntityTooLarge(fmt.Sprintf("attachment exceeds the %d byte limit", store.MaxFileBytes()))
 	}
@@ -720,7 +725,11 @@ func (h *APIHandler) ReplaceAdrAttachment(_ context.Context, input *api.ReplaceA
 	if err != nil {
 		return nil, huma.Error400BadRequest("read attachment: " + err.Error())
 	}
-	stored, err := store.Replace(input.AdrUUID, input.Filename, data)
+	// Check and write the attachment under the store's lock; the optional
+	// If-Match header is compared against the current bytes inside that lock,
+	// so a concurrent edit cannot be overwritten between a separate Get and
+	// Replace call.
+	stored, err := store.ReplaceChecked(input.AdrUUID, input.Filename, data, input.IfMatch)
 	if err != nil {
 		return nil, mapAttachmentError(err)
 	}
@@ -801,12 +810,12 @@ func templateToBody(t adrtemplate.Template) api.ADRTemplateBody {
 // mapTemplateError converts template store errors to Huma HTTP errors.
 func mapTemplateError(err error) error {
 	if errors.Is(err, adrtemplate.ErrTemplateNotFound) {
-		return huma.Error404NotFound(err.Error())
+		return api.ProblemError(404, "template/not_found", err.Error())
 	}
 	if errors.Is(err, adrtemplate.ErrTemplateConflict) {
-		return huma.Error412PreconditionFailed(err.Error())
+		return api.ProblemError(412, "template/conflict", err.Error())
 	}
-	return huma.Error500InternalServerError(err.Error())
+	return api.ProblemError(500, "template/internal_error", err.Error())
 }
 
 // GetAdrTemplate returns the editable ADR template.
@@ -870,14 +879,35 @@ func configToBody(cfg *config.Config) api.ConfigBody {
 		templates = append(templates, api.ConfigTemplateRefBody{Name: t.Name, Path: t.Path})
 	}
 	providerDefaults := make(map[string]api.AIProviderDefaultsBody, len(config.AIProviders))
+	providerDescriptors := make([]api.AIProviderDescriptorBody, 0, len(config.AIProviders))
 	for _, name := range config.AIProviders {
 		defaults := config.ProviderDefaultModels(name)
-		providerDefaults[name] = api.AIProviderDefaultsBody{
+		defaultsBody := api.AIProviderDefaultsBody{
 			ChatModel:      defaults.ChatModel,
 			SummaryModel:   defaults.SummaryModel,
 			SearchModel:    defaults.SearchModel,
 			EmbeddingModel: defaults.EmbeddingModel,
 		}
+		providerDefaults[name] = defaultsBody
+		descriptor, ok := config.ProviderDescriptorFor(name)
+		if !ok {
+			providerDescriptors = append(providerDescriptors, api.AIProviderDescriptorBody{ID: name, Defaults: defaultsBody})
+			continue
+		}
+		planLabelKeys := make(map[string]string, len(descriptor.PlanLabelKeys))
+		for plan, key := range descriptor.PlanLabelKeys {
+			planLabelKeys[plan] = key
+		}
+		providerDescriptors = append(providerDescriptors, api.AIProviderDescriptorBody{
+			ID:            descriptor.ID,
+			LabelKey:      descriptor.LabelKey,
+			Defaults:      defaultsBody,
+			DefaultPlan:   descriptor.DefaultPlan,
+			Plans:         append([]string(nil), descriptor.Plans...),
+			PlanLabelKeys: planLabelKeys,
+			Selectable:    descriptor.Selectable,
+			Keyless:       descriptor.Keyless,
+		})
 	}
 	serverPrompts := make([]api.AIPromptBody, 0, len(prompts.ReadOnly()))
 	for _, entry := range prompts.ReadOnly() {
@@ -922,9 +952,10 @@ func configToBody(cfg *config.Config) api.ConfigBody {
 			SearchRerank: config.MaxAISearchPromptBytes,
 			SearchAnswer: config.MaxAISearchAnswerPromptBytes,
 		},
-		ServerPrompts:        serverPrompts,
-		WebSearchProviders:   append([]string(nil), config.WebSearchProviders...),
-		SupportedAIProviders: append([]string(nil), config.AIProviders...),
+		ServerPrompts:         serverPrompts,
+		WebSearchProviders:    append([]string(nil), config.WebSearchProviders...),
+		SupportedAIProviders:  append([]string(nil), config.AIProviders...),
+		AIProviderDescriptors: providerDescriptors,
 	}
 }
 
@@ -965,7 +996,7 @@ func (h *APIHandler) GetConfig(ctx context.Context, input *api.GetConfigInput) (
 	// default update reaches uncustomised projects. Best-effort: a read-only
 	// project still serves its configuration.
 	_ = config.CleanDefaultPrompts(h.projectRoot)
-	cfg, err := config.Load(h.projectRoot)
+	cfg, err := h.loadConfig()
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
@@ -1019,7 +1050,8 @@ func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigIn
 	if strings.TrimSpace(input.IfMatch) == "" {
 		return nil, huma.Error428PreconditionRequired("If-Match header is required")
 	}
-	if api.ParseIfMatch(input.IfMatch) != etag {
+	expectedETag := api.ParseIfMatch(input.IfMatch)
+	if expectedETag != etag {
 		return nil, huma.Error412PreconditionFailed("config was modified since it was read")
 	}
 
@@ -1084,9 +1116,17 @@ func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigIn
 			return nil, huma.Error500InternalServerError(err.Error())
 		}
 	}
+	// Re-check the ETag immediately before the write so an external edit made
+	// while validation/model lookup was running cannot be overwritten.
+	if currentETag, err := configETag(h.projectRoot); err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	} else if currentETag != expectedETag {
+		return nil, huma.Error412PreconditionFailed("config was modified since it was read")
+	}
 	if err := config.Save(cfg, h.projectRoot); err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
+	h.applyRuntimeConfigChange(cfg)
 	if h.sidecarUpdater != nil {
 		if previous.SidecarAutoUpdateOn() && !cfg.SidecarAutoUpdateOn() {
 			h.sidecarUpdater.CancelRunning(ctx)
@@ -1108,7 +1148,7 @@ func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigIn
 // selection before Save. An empty Account means no provider is configured yet,
 // so no key may be read or written.
 func (h *APIHandler) aiKeyTarget(requestedProvider, requestedScope string, ensureProjectID bool) (aiKeyTarget, error) {
-	cfg, err := config.Load(h.projectRoot)
+	cfg, err := h.loadConfig()
 	if err != nil {
 		return aiKeyTarget{}, huma.Error422UnprocessableEntity(err.Error())
 	}
