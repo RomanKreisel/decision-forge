@@ -235,7 +235,12 @@
     "testDetailLatency": "Latency",
     "testDetailNoDetails": "The provider returned no additional details.",
     "testDetailsClose": "Close",
-    "unsavedChanges": "Unsaved changes"
+    "unsavedChanges": "Unsaved changes",
+    "advancedPanel": "Advanced",
+    "apiKeyStatusAria": "API key status",
+    "showKey": "Show key",
+    "hideKey": "Hide key",
+    "apiKeySaveSeparate": "Use Save key to store the key immediately; Save settings stores the rest of the form."
   },
   "adr": {
     "link": {
@@ -264,7 +269,10 @@
       "filters": "Filters",
       "filterLabelLabels": "Labels",
       "filterAllLabels": "All labels",
-      "searchAction": "Search"
+      "searchAction": "Search",
+      "searchLabel": "Search ADRs",
+      "loadingLabel": "Loading ADRs",
+      "filterAllStatuses": "All statuses"
     },
     "status": {
       "proposed": "Proposed",
@@ -334,7 +342,8 @@
       "tableOfContents": "On this page",
       "mermaidDiagram": "Mermaid diagram",
       "mermaidError": "Diagram could not be rendered.",
-      "mermaidLoading": "Rendering diagram…"
+      "mermaidLoading": "Rendering diagram…",
+      "editorLabel": "ADR content"
     },
     "form": {
       "titleCreate": "New ADR",
@@ -443,13 +452,21 @@
         "templateMissingDatePlaceholder": "The template does not contain the <YYYY-MM-DD> placeholder; new ADRs would reuse the literal date.",
         "filenameTitleMismatch": "The file name no longer matches the title. Auto-fix renames the file and updates its links.",
         "filenameUuidMismatch": "The filename UUID contradicts the ADR id. Resolve it manually; it is never changed automatically.",
-        "filenamePending": "Saving keeps the current file name. Auto-fix renames it afterwards."
+        "filenamePending": "Saving keeps the current file name. Auto-fix renames it afterwards.",
+        "filenameConvention": "The file name must follow the <slug>_<uuid>.md convention.",
+        "supersededByFormat": "Superseded by must be a relative <slug>_<uuid>.md filename."
       },
       "conflictDiscardedVersion": "The version currently on disk ({{version}}) will be discarded and cannot be restored.",
       "conflictOverwriteLabel": "Type OVERWRITE to confirm",
       "conflictOverwrite": "Overwrite with my version",
       "agentEditing": "The assistant is editing this ADR…",
-      "externalChangeBanner": "This ADR changed on disk. Reload to see the new version, or keep editing and save to overwrite it."
+      "externalChangeBanner": "This ADR changed on disk. Reload to see the new version, or keep editing and save to overwrite it.",
+      "detailsButtonWithErrors": "Details ({{count}} error(s))",
+      "validationSummary": "Fix {{count}} validation error(s) before saving.",
+      "reviewErrors": "Review errors",
+      "editorPlaceholder": "Type here…",
+      "addRow": "Add table row",
+      "addColumn": "Add table column"
     }
   },
   "errors": {
@@ -587,7 +604,8 @@
       "withObject": "{{verb}}: \"{{object}}\"",
       "group": "{{count}} tool calls",
       "groupOne": "{{count}} tool call",
-      "details": "Details"
+      "details": "Details",
+      "failed": "Failed"
     },
     "change": {
       "clearKeepsConfirm": "Clearing the conversation keeps {{count}} pending change(s). The content stays, but undo is discarded."
@@ -641,7 +659,14 @@
     "errorLoad": "Could not load attachments.",
     "errorTooLarge": "The file is larger than the configured limit.",
     "errorNotFound": "The attachment no longer exists.",
-    "errorFailed": "The attachment operation failed."
+    "errorFailed": "The attachment operation failed.",
+    "renameTitle": "Rename attachment",
+    "renameLabel": "New name",
+    "altTextTitle": "Insert image",
+    "altTextLabel": "Alt text",
+    "altTextHint": "Describe the image for screen readers.",
+    "deleteTitle": "Delete attachment",
+    "deleteConfirm": "Delete {{filename}}? A body link will break if it still references the file."
   },
   "lint": {
     "title": "ADR quality checks",
@@ -663,7 +688,13 @@
     "fixReport": {
       "renamed": "Renamed {{from}} → {{to}}",
       "rewritten": "Rewrote references in {{path}}"
-    }
+    },
+    "pageTitle": "Quality checks — DecisionForge",
+    "deleteAttachmentTitle": "Delete attachment",
+    "deleteAttachmentConfirm": "Delete {{filename}}? Body links to it will break.",
+    "severityError": "Error",
+    "severityWarning": "Warning",
+    "emptyTitle": "No quality findings"
   },
   "changes": {
     "title": "Applied changes",
@@ -709,7 +740,9 @@
     "showWholeFile": "Show whole file",
     "showBlocks": "Show blocks",
     "newlineAdded": "Final newline added",
-    "newlineRemoved": "Final newline removed"
+    "newlineRemoved": "Final newline removed",
+    "pageTitle": "Applied changes — DecisionForge",
+    "emptyTitle": "No applied changes yet"
   },
   "search": {
     "title": "Search",
@@ -743,7 +776,8 @@
       "strong": "Strong",
       "possible": "Possible",
       "weak": "Weak"
-    }
+    },
+    "technicalDetails": "Technical details"
   },
   "export": {
     "title": "Export",

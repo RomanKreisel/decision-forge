@@ -97,7 +97,7 @@ function formatElapsedMs(milliseconds: number): string {
           @if (expandedDetails() === entry.index) {
             @if (!tool.ok && tool.error) {
               <div class="tool-error-panel" role="alert" data-testid="chat-tool-error">
-                <span class="tool-error-title">Failed</span>
+                <span class="tool-error-title">{{ 'chat.tool.failed' | transloco }}</span>
                 <p>{{ tool.error }}</p>
               </div>
             }

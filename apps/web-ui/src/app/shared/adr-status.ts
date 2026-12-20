@@ -26,9 +26,9 @@ export const ADR_STATUS_PALETTE: Record<AdrStatus, StatusPaletteEntry> = {
 };
 
 /**
- * Statuses selected by default on every ADR browse/search surface. The main
- * list and the dedicated `/search` page must agree, otherwise the same corpus
- * shows different rows in keyword and semantic mode.
+ * Statuses selected by default on every ADR browse/search surface: the active
+ * decisions. The filter bar badge makes this active filter visible, and the
+ * "All statuses" chip or Clear filters reveal superseded/rejected history.
  */
 export const DEFAULT_ADR_STATUSES: readonly AdrStatus[] = ['proposed', 'accepted'];
 

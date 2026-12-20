@@ -43,8 +43,8 @@ function maxTransitionMs(value: string): number {
   styles: [`
     /* The intro flight runs at quarter speed (2080ms = 8 × the 260ms motion token) so the logo movement reads clearly. */
     :host { --df-intro-motion: calc(var(--df-motion-slow, 260ms) * 8); }
-    .intro-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; transition: opacity var(--df-intro-motion) var(--df-ease-standard); }
-    .intro-overlay--leaving { pointer-events: none; opacity: 0; }
+    .intro-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; transition: opacity var(--df-intro-motion) var(--df-ease-standard); cursor: pointer; }
+    .intro-overlay--leaving { opacity: 0; }
     .intro-backdrop { position: absolute; inset: 0; background: var(--mat-sys-surface); transition: opacity var(--df-intro-motion) var(--df-ease-standard); }
     .intro-backdrop--hidden { opacity: 0; }
     .intro-content { display: flex; flex-direction: column; align-items: center; transition: transform var(--df-intro-motion) var(--df-ease-standard), opacity var(--df-intro-motion) var(--df-ease-standard); }
@@ -89,6 +89,15 @@ export class IntroOverlayComponent {
       this.played = true;
       this.fly();
     });
+  }
+
+  /** Clicking or tapping the splash skips the rest of the animation. */
+  dismiss(): void {
+    if (this.played && this.introState.done()) {
+      return;
+    }
+    this.played = true;
+    this.introState.markDone();
   }
 
   private fly(): void {

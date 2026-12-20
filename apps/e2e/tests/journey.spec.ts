@@ -228,6 +228,14 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await expect(page.locator('.row-link', { hasText: titlePostgres })).toBeVisible();
     await searchPage.openFilters(page);
     await expect(page.locator('.status-chip', { hasText: 'Proposed' })).toContainText('(2)');
+
+    // Clicking a non-title cell still opens the read view: the row overlay
+    // spans the whole table row, not only the title cell. Use raw mouse
+    // coordinates because the overlay deliberately intercepts the row.
+    const statusCell = await page.locator('.adr-row').first().locator('td.mat-column-status').boundingBox();
+    expect(statusCell).not.toBeNull();
+    await page.mouse.click(statusCell!.x + statusCell!.width / 2, statusCell!.y + statusCell!.height / 2);
+    await expect(page).toHaveURL(/\/adrs\/[0-9a-f-]{36}_/);
   });
 
   test('04 the CLI lists, filters, and exports', () => {
@@ -279,7 +287,7 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await expect(page.locator('.row-link')).toHaveCount(0);
     await expect(page.locator('.empty-state')).toBeVisible();
     await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 0, total: 2 }));
-    expect(page.url()).toContain('status=accepted');
+    expect(new URL(page.url()).searchParams.get('status')).toBe('accepted');
 
     await page.locator('.status-chip', { hasText: 'Proposed' }).click();
     await expect(page.locator('.row-link')).toHaveCount(2);
@@ -344,7 +352,7 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await expect(page.getByRole('dialog')).toContainText(t('settings.providerPickerTitle'));
     await page.getByRole('dialog').locator('[data-provider="openrouter"]').click();
     await page.getByRole('dialog').getByRole('button', { name: t('settings.providerPickerConfirm') }).click();
-    await expect(page.locator('#aiProvider')).toHaveValue('openrouter');
+    await expect(page.locator('#aiProvider')).toContainText('OpenRouter');
     await expect(page.locator('#aiOpencodePlan')).toHaveCount(0);
     // The key belongs to the staged provider and can be stored before Save.
     await page.locator('.api-key-input').fill('e2e-dummy-key');
@@ -359,8 +367,8 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     // The writing surface is chosen in the editor's own toggle, not in Settings.
     await expect(page.locator('.editor-surface-toggle')).toHaveCount(0);
 
-    await expect(page.locator('#aiProvider')).toBeEnabled();
-    await expect(page.locator('#aiProvider')).toHaveValue('openrouter');
+    await expect(page.locator('#aiProvider')).not.toHaveClass(/mat-mdc-select-disabled/);
+    await expect(page.locator('#aiProvider')).toContainText('OpenRouter');
     // Choosing a provider fills empty model fields with that provider's
     // defaults, so the saved config now names them explicitly.
     const chosen = await getConfig();
@@ -371,8 +379,8 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await expect(page.locator('#embeddingModel')).toBeEnabled();
 
     // The web-search provider select lists the built-in providers.
-    await page.locator('#webSearchProvider').selectOption('tavily');
-    await expect(page.locator('#webSearchProvider')).toHaveValue('tavily');
+    await matSelect(page, page.locator('#webSearchProvider'), 'Tavily');
+    await expect(page.locator('#webSearchProvider')).toContainText('Tavily');
 
     // F1: searchable autocompletes for the embedding and summary models.
     await expect(page.locator('#embeddingModel')).toHaveValue(chosen.body.aiEmbeddingModel);
@@ -520,15 +528,15 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
         beforeProbe.etag,
       );
       await page.reload();
-      await expect(page.locator('#aiProvider')).toHaveValue('opencode');
-      await expect(page.locator('#aiOpencodePlan')).toHaveValue('payg');
-      await expect(page.locator('#webSearchProvider')).toHaveValue('tavily');
+      await expect(page.locator('#aiProvider')).toContainText('OpenCode');
+      await expect(page.locator('#aiOpencodePlan')).toContainText('Pay-as-you-go');
+      await expect(page.locator('#webSearchProvider')).toContainText('Tavily');
     } finally {
       const probe = await getConfig();
       await updateConfig(configBody, probe.etag);
       await page.reload();
     }
-    await expect(page.locator('#aiProvider')).toHaveValue('openrouter');
+    await expect(page.locator('#aiProvider')).toContainText('OpenRouter');
 
     // Leave the shared project with no stored key so the key-lifecycle step
     // below still starts from "not configured".
@@ -655,15 +663,31 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     expect(stored.body.supersededBy).toBe(`adr://${uuidSqlite}/use-sqlite-for-local-storage.md`);
   });
 
-  test('09 the superseded ADR appears only through its status chip', async ({ page }) => {
+  test('09 the superseded ADR is hidden by default and appears through its status chip', async ({ page }) => {
     await gotoApp(page, '/');
     await expect(page.locator('.row-link')).toHaveCount(1);
+    await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 1, total: 2 }));
+    await expect(page.getByTestId('filter-count')).toHaveText('1');
     await searchPage.openFilters(page);
+    const allStatuses = page.getByTestId('status-all');
+    await expect(allStatuses).toHaveAttribute('aria-pressed', 'false');
+
     await page.locator('.status-chip', { hasText: 'Superseded' }).click();
     await expect(page.locator('.row-link')).toHaveCount(2);
     await expect(page.locator('.row-link', { hasText: titlePostgres })).toBeVisible();
     await expect(page.locator('.status-tag', { hasText: t('adr.status.superseded') })).toBeVisible();
     await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 2, total: 2 }));
+
+    // All statuses is an explicit shortcut; Clear filters also reveals all.
+    await allStatuses.click();
+    await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.row-link')).toHaveCount(2);
+    await page.locator('.status-chip', { hasText: 'Superseded' }).click();
+    await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 1, total: 2 }));
+    await page.locator('.clear-filters').click();
+    await expect(page.locator('.row-link')).toHaveCount(2);
+    await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('filter-count')).toHaveCount(0);
   });
 
   test('10 the ADR link button inserts an adr:// link that navigates', async ({ page }) => {
@@ -929,8 +953,7 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await expect(createdRow.locator('.status-tag')).toHaveText(t('adr.status.proposed'));
     const storedNats = await getAdr(uuidNats);
     await expect(createdRow.locator('td.date-cell')).toHaveText(storedNats.body.date);
-    // Default filter (proposed+accepted) hides the superseded ADR: two of
-    // the three corpus entries are shown.
+    // Default active-status filter (proposed+accepted) hides the superseded ADR.
     await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 2, total: 3 }));
 
     const listed = dfcliOk(['adr', 'list']);

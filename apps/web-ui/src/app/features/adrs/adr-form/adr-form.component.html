@@ -39,6 +39,8 @@
         position="end"
         mode="over"
         class="meta-sheet"
+        [autoFocus]="false"
+        (opened)="onMetaDrawerOpened()"
         [attr.aria-label]="'adr.form.detailsTitle' | transloco"
       >
         <div class="meta-sheet-head">
@@ -276,11 +278,19 @@
               mat-stroked-button
               type="button"
               class="details-button"
-              [attr.aria-label]="'adr.form.detailsButton' | transloco"
+              [class.has-errors]="metaErrorCount() > 0"
+              [attr.aria-label]="
+                metaErrorCount() > 0
+                  ? ('adr.form.detailsButtonWithErrors' | transloco: { count: metaErrorCount() })
+                  : ('adr.form.detailsButton' | transloco)
+              "
               (click)="metaDrawer.open()"
             >
               <mat-icon>tune</mat-icon>
               {{ 'adr.form.detailsButton' | transloco }}
+              @if (metaErrorCount() > 0) {
+                <span class="details-error-count" data-testid="details-error-count">{{ metaErrorCount() }}</span>
+              }
             </button>
 
             <span class="summary-chip status-pill df-status" [style]="statusStyle(form.status().value())">
@@ -412,6 +422,17 @@
           }
           @if (schemaRejection(); as detail) {
             <div class="schema-rejection" role="alert">{{ 'adr.form.schemaRejected' | transloco }}: {{ detail }}</div>
+          }
+          @if (blockingErrorCount() > 0) {
+            <div class="validation-summary" role="alert" data-testid="form-validation-summary">
+              <mat-icon aria-hidden="true">error_outline</mat-icon>
+              <span>{{ 'adr.form.validationSummary' | transloco: { count: blockingErrorCount() } }}</span>
+              @if (metaErrorCount() > 0) {
+                <button mat-button type="button" (click)="openDetailsForErrors()">
+                  {{ 'adr.form.reviewErrors' | transloco }}
+                </button>
+              }
+            </div>
           }
 
           <div class="editor-body">

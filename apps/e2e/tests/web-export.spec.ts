@@ -27,6 +27,18 @@ test.describe('static site export', () => {
       const serious = results.violations.filter(v => v.impact === 'serious' || v.impact === 'critical');
       expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
 
+      // Mobile keeps the action bar sticky so Start is visible without
+      // scrolling through the whole selection list.
+      await page.setViewportSize({ width: 390, height: 844 });
+      const actions = page.getByTestId('export-actions');
+      await expect(actions).toBeVisible();
+      const actionBox = await actions.boundingBox();
+      const actionPosition = await actions.evaluate((element) => getComputedStyle(element).position);
+      expect(actionPosition).toBe('sticky');
+      expect(actionBox).not.toBeNull();
+      expect(Math.round(actionBox!.y + actionBox!.height)).toBeLessThanOrEqual(844);
+      await page.setViewportSize({ width: 1280, height: 900 });
+
       await page.getByTestId('export-ack').getByRole('checkbox').check();
       await expect(page.getByTestId('export-ack-required')).toHaveCount(0);
       await expect(page.getByTestId('export-start')).toBeEnabled();

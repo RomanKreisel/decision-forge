@@ -5,9 +5,6 @@
 .export-page {
   display: grid;
   gap: var(--df-space-5);
-  padding: var(--df-space-5);
-  max-width: 1120px;
-  margin: 0 auto;
   padding-bottom: var(--df-space-8);
 }
 
@@ -441,7 +438,7 @@ mat-radio-button {
 
 @media (max-width: 720px) {
   .export-page {
-    padding: var(--df-space-3);
+    padding-bottom: var(--df-space-4);
   }
   .options-grid {
     grid-template-columns: 1fr;
@@ -451,12 +448,23 @@ mat-radio-button {
     width: 100%;
   }
   .footer-buttons {
+    flex: 1 1 100%;
     margin-inline-start: 0;
     width: 100%;
     justify-content: flex-end;
   }
   .export-actions {
-    position: static;
+    padding: var(--df-space-2) var(--df-space-3);
+    gap: 6px var(--df-space-2);
+  }
+  .footer-count {
+    flex: 1 1 auto;
+    font: var(--mat-sys-label-small);
+  }
+  .ack-hint {
+    flex: 1 1 auto;
+    margin: 0;
+    text-align: right;
   }
 }
 

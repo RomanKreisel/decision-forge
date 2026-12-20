@@ -55,6 +55,28 @@ test.describe('Web UI preferences and accessibility', () => {
     await expect(page.locator('.intro-overlay')).toHaveCount(0);
   });
 
+  test('intro is skipped on deep links and dismissed by click', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.route('**/assets/settings.json', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      await route.continue();
+    });
+    await openWithIntro(page);
+    const overlay = page.locator('.intro-overlay');
+    await expect(overlay).toBeVisible();
+    await overlay.click();
+    await expect(page.locator('df-intro-overlay')).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem('df.intro.seen'))).toBe('1');
+
+    // A new tab session landing directly on a deep link must not show the intro.
+    await page.evaluate(() => sessionStorage.removeItem('df.intro.seen'));
+    const state = loadState();
+    await page.goto(state.baseUrl + '/settings');
+    await expect(page.locator('a.brand')).toBeVisible();
+    await expect(page.locator('.intro-overlay')).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem('df.intro.seen'))).toBe('1');
+  });
+
   test('skip link moves focus to main content', async ({ page }) => {
     await gotoApp(page, '/');
     const skip = page.locator('a.df-skip-link');

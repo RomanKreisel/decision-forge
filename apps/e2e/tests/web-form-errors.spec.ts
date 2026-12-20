@@ -12,6 +12,25 @@ import { adrForm, gotoApp } from '../helpers/ui';
  * be computed. The form must explain the offending field instead of showing a
  * generic "failed to save" message.
  */
+test.describe('ADR form validation feedback', () => {
+  test('a blocked new ADR save opens the details drawer on the hidden finding', async ({ page }) => {
+    await gotoApp(page, '/adrs/new');
+    await expect(page.locator('.surface-toggle button').first()).toBeVisible();
+    await expect(page.locator('.ProseMirror:visible, .cm-content:visible').first()).toBeVisible({ timeout: 15_000 });
+
+    await page.locator('button[type="submit"]', { hasText: t('adr.form.save') }).click();
+
+    await expect(page.locator('mat-sidenav.meta-sheet')).toBeVisible({ timeout: 15_000 });
+    const required = page.locator('.meta-sheet .lint-error').filter({
+      hasText: t('adr.form.lint.decisionMakersRequired'),
+    });
+    await expect(required).toBeVisible();
+    await expect(required).toBeFocused();
+    await expect(page.getByTestId('details-error-count')).toBeVisible();
+    await expect(page.getByTestId('form-validation-summary')).toBeVisible();
+  });
+});
+
 test.describe('ADR form schema rejection', () => {
   test('a schema-invalid draft explains the rejected field', async ({ page }) => {
     const title = 'Schema rejection draft';

@@ -174,6 +174,8 @@ describe('AdrListComponent', () => {
     const { component } = create();
     expect(component.statuses()).toEqual(['proposed', 'accepted']);
     expect(component.rows().map(r => r.id)).toEqual([UUID_A, UUID_B]);
+    // The default selection is still surfaced as an active status filter.
+    expect(component.activeFilterCount()).toBe(1);
   });
 
   it('honours an explicit status query parameter', () => {
@@ -361,7 +363,7 @@ describe('AdrListComponent', () => {
 
     component.toggleLabel('Technology');
     expect(component.rows().map((row) => row.id)).toEqual([UUID_B]);
-    expect(component.activeFilterCount()).toBe(1);
+    expect(component.activeFilterCount()).toBe(2);
 
     component.clearLabelFilter();
     expect(component.rows()).toHaveLength(2);

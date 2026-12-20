@@ -61,7 +61,7 @@ type SortDir = 'asc' | 'desc';
       <header class="page-header">
         <div class="page-title-block">
           <h1>{{ 'adr.list.heading' | transloco }}</h1>
-          <p class="page-subtitle">
+          <p class="page-subtitle result-count" aria-live="polite">
             {{ 'adr.list.showingCount' | transloco: { shown: totalAdrs(), total: searchMatchCount() } }}
           </p>
         </div>
@@ -72,10 +72,12 @@ type SortDir = 'asc' | 'desc';
 
       <div class="toolbar">
         <div class="search-panel">
+          <label class="search-caption" for="adr-search-input">{{ 'adr.list.searchLabel' | transloco }}</label>
           <div class="search-field">
             <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
             <input
               #searchInput
+              id="adr-search-input"
               class="search-input"
               type="search"
               data-testid="search-input"
@@ -99,8 +101,7 @@ type SortDir = 'asc' | 'desc';
             }
           </div>
           <button
-            mat-flat-button
-            color="primary"
+            mat-stroked-button
             type="button"
             class="search-submit"
             data-testid="search-submit"
@@ -162,9 +163,6 @@ type SortDir = 'asc' | 'desc';
           }
           <mat-icon class="filter-chevron" aria-hidden="true">{{ filtersOpen() ? 'expand_less' : 'expand_more' }}</mat-icon>
         </button>
-        <span class="result-count" aria-live="polite">
-          {{ 'adr.list.showingCount' | transloco: { shown: totalAdrs(), total: searchMatchCount() } }}
-        </span>
       </div>
 
       @if (filtersOpen()) {
@@ -172,6 +170,17 @@ type SortDir = 'asc' | 'desc';
           <div class="filter-group">
             <span class="filter-label">{{ 'adr.list.filterLabelStatus' | transloco }}</span>
             <div class="filter-chips">
+              <button
+                type="button"
+                class="status-chip all-statuses-chip"
+                [class.selected]="isAllStatuses(statuses())"
+                [attr.aria-pressed]="isAllStatuses(statuses())"
+                data-testid="status-all"
+                (click)="selectAllStatuses()"
+              >
+                <mat-icon class="chip-check" aria-hidden="true">{{ isAllStatuses(statuses()) ? 'check' : '' }}</mat-icon>
+                <span class="status-name">{{ 'adr.list.filterAllStatuses' | transloco }}</span>
+              </button>
               @for (status of allStatuses; track status) {
                 <button
                   type="button"
@@ -230,11 +239,14 @@ type SortDir = 'asc' | 'desc';
       <div class="list-body">
 
         @if (notice(); as noticeKey) {
-          <div class="search-notice" role="alert" data-testid="search-notice">
+          <div class="search-notice" role="status" aria-live="polite" data-testid="search-notice">
             <span class="notice-copy">
               <span>{{ noticeKey | transloco }}</span>
               @if (noticeDetail(); as detail) {
-                <small class="notice-detail">{{ detail }}</small>
+                <details class="notice-details">
+                  <summary>{{ 'search.technicalDetails' | transloco }}</summary>
+                  <small class="notice-detail">{{ detail }}</small>
+                </details>
               }
             </span>
             <button mat-button type="button" (click)="dismissNotice()" data-testid="search-notice-dismiss">
@@ -257,7 +269,7 @@ type SortDir = 'asc' | 'desc';
         }
 
         @if (firstLoad() || (searching() && totalAdrs() === 0)) {
-          <div class="skeleton-rows" aria-busy="true" aria-label="Loading">
+          <div class="skeleton-rows" aria-busy="true" [attr.aria-label]="'adr.list.loadingLabel' | transloco">
             <div class="skeleton-header"><df-skeleton height="14px" width="140px"></df-skeleton></div>
             @for (i of skeletonRows; track i) {
               <div class="sk-row">
@@ -289,9 +301,9 @@ type SortDir = 'asc' | 'desc';
                 </div>
               </div>
             } @else if (isNarrow()) {
-              <div class="adr-cards" role="list">
+              <ul class="adr-cards">
                 @for (row of rows(); track row.id) {
-                  <article class="adr-card" role="listitem">
+                  <li class="adr-card">
                     <a class="adr-card-link row-link" [routerLink]="adrReadPath(row.id, row.title)">
                       <span class="adr-card-title">{{ row.title }}</span>
                       <span class="adr-card-meta">
@@ -312,9 +324,9 @@ type SortDir = 'asc' | 'desc';
                         </span>
                       }
                     </a>
-                  </article>
+                  </li>
                 }
-              </div>
+              </ul>
             } @else {
               <div class="table-surface">
                 <table
@@ -395,15 +407,18 @@ type SortDir = 'asc' | 'desc';
     .toolbar { display: flex; align-items: flex-start; gap: var(--df-space-4); margin-bottom: var(--df-space-3); flex-wrap: wrap; }
     .spacer { flex: 1; }
     .search-panel { display: flex; align-items: center; gap: var(--df-space-2); flex: 1 1 420px; flex-wrap: wrap; }
+    .search-caption { font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); white-space: nowrap; }
     .search-field { display: flex; align-items: center; gap: var(--df-space-2); flex: 1 1 280px; min-height: 48px; padding: 0 var(--df-space-2); border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-md); background: var(--mat-sys-surface-container-lowest); }
     .search-field:focus-within { border-color: var(--mat-sys-primary); box-shadow: 0 0 0 1px var(--mat-sys-primary); }
       .search-mode { display: inline-flex; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-md); overflow: hidden; }
       .search-mode-button { border: 0; background: var(--mat-sys-surface-container-lowest); color: var(--mat-sys-on-surface-variant); padding: 8px 12px; font: var(--mat-sys-label-medium); cursor: pointer; }
       .search-mode-button.selected { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
       .search-spinner { margin-left: var(--df-space-2); }
-      .search-notice { display: flex; align-items: center; justify-content: space-between; gap: var(--df-space-2); flex-wrap: wrap; border: 1px solid color-mix(in srgb, var(--mat-sys-error) 35%, transparent); background: var(--mat-sys-error-container); color: var(--mat-sys-on-error-container); border-radius: var(--df-radius-md); padding: var(--df-space-2) var(--df-space-3); margin-bottom: var(--df-space-3); }
+      .search-notice { display: flex; align-items: center; justify-content: space-between; gap: var(--df-space-2); flex-wrap: wrap; border: 1px solid var(--mat-sys-outline-variant); background: var(--mat-sys-surface-container-low); color: var(--mat-sys-on-surface); border-radius: var(--df-radius-md); padding: var(--df-space-2) var(--df-space-3); margin-bottom: var(--df-space-3); }
       .notice-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-      .notice-detail { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+      .notice-details { margin-top: 2px; }
+      .notice-details summary { cursor: pointer; font: var(--mat-sys-label-small); color: var(--mat-sys-on-surface-variant); }
+      .notice-detail { display: block; margin-top: 2px; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
       .match-chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font: var(--mat-sys-label-medium); }
     .labels-cell { vertical-align: middle; }
     .labels-cell-inner { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; max-width: 240px; }
@@ -434,10 +449,11 @@ type SortDir = 'asc' | 'desc';
     .filter-chips { display: flex; align-items: center; gap: var(--df-space-2); flex-wrap: wrap; }
     .filter-label { min-width: 56px; padding-top: 8px; font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); }
     .filter-actions { display: flex; justify-content: flex-end; }
-    .result-count { margin-left: auto; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
     .status-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 2px var(--df-space-3); border: 1px solid transparent; border-radius: 999px; background: var(--df-pill-bg, var(--mat-sys-surface-container-high)); color: var(--df-pill-fg, var(--mat-sys-on-surface)); font: var(--mat-sys-label-large); cursor: pointer; }
     .status-chip.selected { border-color: var(--df-pill-fg, var(--mat-sys-primary)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--df-pill-fg, var(--mat-sys-primary)) 25%, transparent); }
     .status-chip:hover { border-color: var(--df-pill-fg, var(--mat-sys-outline)); }
+    .status-chip.all-statuses-chip { background: var(--mat-sys-surface-container-lowest); color: var(--mat-sys-on-surface); border-color: var(--mat-sys-outline-variant); }
+    .status-chip.all-statuses-chip.selected { border-color: var(--mat-sys-primary); color: var(--mat-sys-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--mat-sys-primary) 25%, transparent); }
     .chip-check { width: 18px; height: 18px; font-size: 18px; }
     .label-filter-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 8px 2px 2px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--mat-sys-on-surface); cursor: pointer; }
     .label-filter-chip:hover { border-color: var(--mat-sys-outline); }
@@ -450,7 +466,6 @@ type SortDir = 'asc' | 'desc';
     table { width: 100%; background: transparent; }
     .adr-row { position: relative; }
     .adr-row:hover td { background: color-mix(in srgb, var(--mat-sys-on-surface) 4%, transparent); }
-    .title-cell { position: relative; }
     .row-link { color: var(--mat-sys-on-surface); text-decoration: none; font: var(--mat-sys-body-large); }
     .row-link::after { content: ''; position: absolute; inset: 0; }
     .adr-row .row-link:focus-visible::after { outline: var(--df-focus-ring); outline-offset: -2px; border-radius: var(--df-radius-sm); }
@@ -464,13 +479,17 @@ type SortDir = 'asc' | 'desc';
     .empty-state p { margin: 0 0 var(--df-space-4); }
     .empty-actions { display: flex; gap: var(--df-space-2); justify-content: center; flex-wrap: wrap; }
     .error-banner { display: flex; align-items: center; gap: var(--df-space-2); flex-wrap: wrap; background: var(--mat-sys-error-container); border: 1px solid color-mix(in srgb, var(--mat-sys-error) 35%, transparent); border-radius: var(--df-radius-md); padding: var(--df-space-3) var(--df-space-4); margin-bottom: var(--df-space-4); color: var(--mat-sys-on-error-container); }
-    .adr-cards { display: flex; flex-direction: column; gap: var(--df-space-2); }
-    .adr-card { border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-md); background: var(--mat-sys-surface-container-low); }
+    .adr-cards { display: flex; flex-direction: column; gap: var(--df-space-2); list-style: none; margin: 0; padding: 0; }
+    .adr-card { border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-md); background: var(--mat-sys-surface-container-low); list-style: none; }
     .adr-card-link { display: block; padding: var(--df-space-3) var(--df-space-4); color: inherit; text-decoration: none; position: relative; }
     .adr-card-title { display: block; font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface); margin-bottom: var(--df-space-2); }
     .adr-card-meta { display: flex; align-items: center; gap: var(--df-space-2); flex-wrap: wrap; }
     .adr-card-date { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
-    @media (max-width: 720px) { .list-page { padding: var(--df-space-4); } .result-count { margin-left: 0; width: 100%; } }
+    @media (max-width: 720px), (pointer: coarse) {
+      .filter-toggle, .status-chip, .label-filter-chip, .label-filter-chip.all-labels, .search-mode-button { min-height: 44px; }
+      .search-clear { min-width: 44px; min-height: 44px; }
+    }
+    @media (max-width: 720px) { .list-page { padding: var(--df-space-4); } }
   `],
 })
 export class AdrListComponent {
@@ -633,18 +652,21 @@ export class AdrListComponent {
   readonly totalAdrs = computed(() => this.rows().length);
   readonly searchMatchCount = computed(() => this.searchFilteredRows().length);
   readonly activeFilterCount = computed(() => {
-    // Count the status facet once, even when every status is deselected: that
-    // is still an active filter, and an empty count would look collapsed.
-    const statusFacet = this.isDefaultStatuses(this.statuses()) ? 0 : 1;
+    // The default active-status selection is still a filter facet: show it on
+    // the Filters button so hidden superseded/rejected ADRs are never silent.
+    const statusFacet = this.isAllStatuses(this.statuses()) ? 0 : 1;
     return statusFacet + this.selectedLabels().length;
   });
   readonly hasActiveFilters = computed(() => this.activeFilterCount() > 0);
   /**
-   * The filter panel starts collapsed unless the initial URL already carries a
-   * non-default selection. It never auto-closes while the user interacts with
+   * The filter panel starts collapsed unless the initial URL already carries
+   * status or label filters. It never auto-closes while the user interacts with
    * it: collapsing a panel under a click would lose the user's place.
    */
-  readonly filtersOpen = signal(this.activeFilterCount() > 0);
+  readonly filtersOpen = signal(
+    this.route.snapshot.queryParamMap.get('status') !== null ||
+    this.route.snapshot.queryParamMap.get('labels') !== null,
+  );
 
   constructor() {
     effect(() => this.pageHeadline.setHeadline(this.listTitle()));
@@ -882,8 +904,17 @@ export class AdrListComponent {
   }
 
   clearFilters(): void {
-    this.statuses.set([...DEFAULT_ADR_STATUSES]);
+    this.statuses.set([...this.allStatuses]);
     this.selectedLabels.set([]);
+    this.updateQueryParams();
+    this.rerunSemanticForStatusChange();
+  }
+
+  selectAllStatuses(): void {
+    if (this.isAllStatuses(this.statuses())) {
+      return;
+    }
+    this.statuses.set([...this.allStatuses]);
     this.updateQueryParams();
     this.rerunSemanticForStatusChange();
   }
@@ -959,5 +990,12 @@ export class AdrListComponent {
 
   isDefaultStatuses(statuses: AdrStatus[]): boolean {
     return isDefaultStatusSelection(statuses);
+  }
+
+  isAllStatuses(statuses: AdrStatus[]): boolean {
+    return (
+      statuses.length === this.allStatuses.length &&
+      this.allStatuses.every((status) => statuses.includes(status))
+    );
   }
 }

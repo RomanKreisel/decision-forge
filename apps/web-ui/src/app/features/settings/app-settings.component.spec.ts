@@ -6,7 +6,9 @@ import { of } from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Title } from '@angular/platform-browser';
+import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { MatSelect } from '@angular/material/select';
 import { AppSettingsComponent } from './app-settings.component';
 // Preload the lazily imported dialog module: `editTemplate()` awaits a dynamic
 // import, and paying that transform inside the test's 5 s budget makes the test
@@ -275,6 +277,14 @@ describe('AppSettingsComponent', () => {
     fixture.detectChanges();
   }
 
+  function selectControl(selector: string): MatSelect {
+    const debug = fixture.debugElement.query(By.css(selector));
+    if (!debug) {
+      throw new Error(`Missing select ${selector}`);
+    }
+    return debug.injector.get(MatSelect);
+  }
+
   function stubDialog(result: unknown): ReturnType<typeof vi.spyOn> {
     const dialog = (component as unknown as { dialog: MatDialog }).dialog;
     return vi.spyOn(dialog, 'open').mockReturnValue({ afterClosed: () => of(result) } as unknown as ReturnType<MatDialog['open']>);
@@ -292,12 +302,13 @@ describe('AppSettingsComponent', () => {
     component.aiEnabled.set(true);
     fixture.detectChanges();
 
-    expect(query<HTMLSelectElement>('#aiProvider').value).toBe('openrouter');
-    expect(query<HTMLSelectElement>('#aiProvider').disabled).toBe(false);
-    expect(query<HTMLSelectElement>('#aiProvider').options.length).toBe(3);
+    expect(component.aiProvider()).toBe('openrouter');
+    expect(selectControl('#aiProvider').value).toBe('openrouter');
+    expect(selectControl('#aiProvider').disabled).toBe(false);
     expect(query<HTMLInputElement>('#embeddingModel').value).toBe('openai/text-embedding-3-small');
     expect(query<HTMLInputElement>('#chatModel').value).toBe('openai/gpt-6-luna');
-    expect(query<HTMLSelectElement>('#webSearchProvider').value).toBe('wikipedia');
+    expect(component.aiWebSearchProvider()).toBe('wikipedia');
+    expect(selectControl('#webSearchProvider').value).toBe('wikipedia');
   });
 
   it('shows saved non-default values in dropdowns built from @for options', () => {
@@ -306,8 +317,9 @@ describe('AppSettingsComponent', () => {
     fixture.detectChanges();
 
     expect(component.aiProvider()).toBe('opencode');
-    expect(query<HTMLSelectElement>('#aiProvider').value).toBe('opencode');
-    expect(query<HTMLSelectElement>('#webSearchProvider').value).toBe('tavily');
+    expect(selectControl('#aiProvider').value).toBe('opencode');
+    expect(component.aiWebSearchProvider()).toBe('tavily');
+    expect(selectControl('#webSearchProvider').value).toBe('tavily');
   });
 
   it('disables the model and prompt controls until a key is stored when AI is enabled', () => {
@@ -319,7 +331,7 @@ describe('AppSettingsComponent', () => {
     expect(query<HTMLInputElement>('#embeddingModel').disabled).toBe(true);
     expect(query<HTMLInputElement>('#chatModel').disabled).toBe(true);
     expect(query<HTMLInputElement>('#summaryModel').disabled).toBe(true);
-    expect(query<HTMLSelectElement>('#webSearchProvider').disabled).toBe(true);
+    expect(selectControl('#webSearchProvider').disabled).toBe(true);
 
     keyStatusResource.setValue({ provider: 'openrouter', scope: 'global', configured: true });
     fixture.detectChanges();
@@ -328,7 +340,7 @@ describe('AppSettingsComponent', () => {
     expect(query<HTMLInputElement>('#embeddingModel').disabled).toBe(false);
     expect(query<HTMLInputElement>('#chatModel').disabled).toBe(false);
     expect(query<HTMLInputElement>('#summaryModel').disabled).toBe(false);
-    expect(query<HTMLSelectElement>('#webSearchProvider').disabled).toBe(false);
+    expect(selectControl('#webSearchProvider').disabled).toBe(false);
   });
 
   it('shows the server message when loading fails with a validation error', () => {
@@ -637,7 +649,7 @@ describe('AppSettingsComponent', () => {
     await vi.waitFor(() => expect(component.chatModelState()).toBe('ok'));
 
     configService.listAiModels.mockClear();
-    component.setProvider({ target: { value: 'opencode' } } as unknown as Event);
+    component.setProvider('opencode');
     await vi.waitFor(() => expect(configService.listAiModels).toHaveBeenCalledWith(
       'embedding',
       { provider: 'opencode', plan: 'go' },
@@ -645,7 +657,7 @@ describe('AppSettingsComponent', () => {
     expect(configService.listAiModels).toHaveBeenCalledWith('chat', { provider: 'opencode', plan: 'go' });
 
     configService.listAiModels.mockClear();
-    component.setProvider({ target: { value: 'openrouter' } } as unknown as Event);
+    component.setProvider('openrouter');
     await vi.waitFor(() => expect(configService.listAiModels).toHaveBeenCalledWith(
       'embedding',
       { provider: 'openrouter', plan: 'go' },
@@ -886,14 +898,14 @@ describe('AppSettingsComponent', () => {
     component.aiEnabled.set(true);
     component.aiChatModel.set('custom/chat');
 
-    component.setProvider({ target: { value: 'opencode' } } as never);
+    component.setProvider('opencode');
 
     expect(component.aiChatModel()).toBe('custom/chat');
     expect(component.aiEmbeddingModel()).toBe('text-embedding-3-small');
     expect(component.aiSummaryModel()).toBe('gpt-6-luna');
     expect(component.aiSearchModel()).toBe('gpt-6-luna');
 
-    component.setProvider({ target: { value: 'openrouter' } } as never);
+    component.setProvider('openrouter');
 
     expect(component.aiChatModel()).toBe('custom/chat');
     expect(component.aiEmbeddingModel()).toBe('openai/text-embedding-3-small');
@@ -901,8 +913,8 @@ describe('AppSettingsComponent', () => {
 
   it('switches the OpenCode plan and allows a key for the staged provider', async () => {
     component.aiEnabled.set(true);
-    component.setProvider({ target: { value: 'opencode' } } as never);
-    component.setOpencodePlan({ target: { value: 'payg' } } as never);
+    component.setProvider('opencode');
+    component.setOpencodePlan('payg');
     fixture.detectChanges();
     await vi.waitFor(() => expect(configService.loadKeyStatus).toHaveBeenCalledWith('opencode', 'global'));
 

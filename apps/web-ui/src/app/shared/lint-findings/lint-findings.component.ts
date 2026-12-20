@@ -10,6 +10,7 @@ import type { Finding } from '../../core/model/adr.model';
     @for (finding of findings(); track finding) {
       <div
         class="lint-finding"
+        tabindex="-1"
         [class.lint-error]="finding.severity === 'error'"
         [class.lint-warning]="finding.severity === 'warning'"
         [attr.role]="finding.severity === 'error' ? 'alert' : undefined"

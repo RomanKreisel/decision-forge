@@ -47,8 +47,9 @@ import { ADR_ROLES } from '../../../core/model/adr.model';
   templateUrl: './adr-detail.component.html',
   styles: [
     `
-      :host { display: block; padding: var(--df-space-6); }
-      .detail-page { max-width: var(--df-content-max); margin: 0 auto; }
+      :host { display: block; width: 100%; max-width: var(--df-content-max); margin: 0 auto; padding: var(--df-space-6); box-sizing: border-box; }
+      @media (max-width: 720px) { :host { padding: var(--df-space-4); } }
+      .detail-page { margin: 0 auto; }
       .detail-state { display: flex; flex-direction: column; align-items: center; gap: var(--df-space-3); padding: 64px var(--df-space-4); color: var(--mat-sys-on-surface-variant); }
       .detail-state.error { color: var(--mat-sys-error); }
       .skeleton { align-items: stretch; max-width: 820px; margin: 0 auto; }

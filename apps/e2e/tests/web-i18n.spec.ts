@@ -55,6 +55,8 @@ test.describe('German locale rendering', () => {
       );
       await page.reload();
       await page.locator('.advanced-panel mat-expansion-panel-header').click();
+      await expect(page.locator('.advanced-panel mat-panel-title')).toHaveText(tDe('settings.advancedPanel'));
+      await expect(page.locator('.key-visibility')).toHaveAttribute('aria-label', tDe('settings.showKey'));
       await expect(page.locator('mat-hint', { hasText: 'Erzeugt die zwischengespeicherten ADR-Zusammenfassungen' })).toBeVisible();
       const spacing = await page.evaluate(() => {
         const field = (selector: string): DOMRect | null =>

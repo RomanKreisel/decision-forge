@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { Title } from '@angular/platform-browser';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { TranslocoPipe, translateSignal } from '@jsverse/transloco';
 import { MatButtonModule } from '@angular/material/button';
@@ -37,12 +38,21 @@ import {
   imports: [TranslocoPipe, MatButtonModule, MatIconModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="changes-page" data-testid="changes-page">
+    <section class="changes-page df-page" data-testid="changes-page">
+      <header class="page-header">
+        <h1>{{ 'changes.title' | transloco }}</h1>
+      </header>
       @if (changes.error(); as error) {
         <p class="error" role="alert" data-testid="changes-error">{{ error | transloco }}</p>
       }
       @if (!changes.loading() && changes.groups().length === 0) {
-        <p class="empty" data-testid="changes-empty">{{ 'changes.empty' | transloco }}</p>
+        <div class="empty-panel" data-testid="changes-empty">
+          <mat-icon aria-hidden="true">rate_review</mat-icon>
+          <div>
+            <h2>{{ 'changes.emptyTitle' | transloco }}</h2>
+            <p>{{ 'changes.empty' | transloco }}</p>
+          </div>
+        </div>
       } @else {
         <div class="bulk-bar" data-testid="changes-bulk-actions">
           <span class="bulk-count">{{ 'changes.pendingCount' | transloco: { count: changes.pendingCount() } }}</span>
@@ -219,7 +229,12 @@ import {
   styles: [
     `
       :host { display: block; height: 100%; min-height: 0; }
-      .changes-page { padding: var(--df-space-4); display: flex; flex-direction: column; gap: var(--df-space-3); height: 100%; min-height: 0; box-sizing: border-box; }
+      .changes-page { display: flex; flex-direction: column; gap: var(--df-space-3); height: 100%; min-height: 0; box-sizing: border-box; }
+      .page-header h1 { margin: 0; font: var(--mat-sys-headline-small); color: var(--mat-sys-on-surface); }
+      .empty-panel { display: flex; align-items: flex-start; gap: var(--df-space-3); padding: var(--df-space-5); border: 1px dashed var(--mat-sys-outline-variant); border-radius: var(--df-radius-md); }
+      .empty-panel mat-icon { flex: 0 0 auto; color: var(--mat-sys-primary); }
+      .empty-panel h2 { margin: 0 0 var(--df-space-1); font: var(--mat-sys-title-medium); }
+      .empty-panel p { margin: 0; color: var(--mat-sys-on-surface-variant); }
       .bulk-bar { display: flex; align-items: center; gap: var(--df-space-2); flex-wrap: wrap; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-md); padding: 4px var(--df-space-3); background: var(--mat-sys-surface-container-lowest); }
       .bulk-count { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
       .changes-layout { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(260px, 0.4fr) minmax(0, 1fr); gap: var(--df-space-3); align-items: stretch; }
@@ -275,8 +290,10 @@ export class ChangesPageComponent {
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
   private readonly headline = inject(PageHeadlineService);
+  private readonly title = inject(Title);
   private readonly prefs = inject(UiPreferencesService);
   private readonly tHeadline = translateSignal('changes.title');
+  private readonly tPageTitle = translateSignal('changes.pageTitle');
 
   readonly selectedRecordId = signal<string | undefined>(undefined);
   /** The persisted review surface: per-block diffs or the complete file. */
@@ -328,6 +345,7 @@ export class ChangesPageComponent {
 
   constructor() {
     effect(() => this.headline.setHeadline(this.tHeadline()));
+    effect(() => this.title.setTitle(this.tPageTitle()));
 
     effect(() => {
       const changeId = this.queryParams().get('change');

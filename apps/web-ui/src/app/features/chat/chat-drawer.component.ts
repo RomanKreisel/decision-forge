@@ -102,7 +102,14 @@ function formatContextTokens(value: number): string {
           >
             <mat-icon>{{ chat.maximized() ? 'close_fullscreen' : 'open_in_full' }}</mat-icon>
           </button>
-          <button mat-icon-button type="button" class="clear-chat" (click)="clearConversation()" [matTooltip]="'chat.clear' | transloco">
+          <button
+            mat-icon-button
+            type="button"
+            class="clear-chat"
+            (click)="clearConversation()"
+            [matTooltip]="'chat.clear' | transloco"
+            [attr.aria-label]="'chat.clear' | transloco"
+          >
             <mat-icon>delete_sweep</mat-icon>
           </button>
           <button mat-icon-button type="button" class="close-drawer" (click)="chat.close()" [attr.aria-label]="'chat.close' | transloco">
@@ -404,19 +411,22 @@ function formatContextTokens(value: number): string {
       .queue-item { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--mat-sys-surface-container-high); color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-small); }
       .queue-item > mat-icon { font-size: 14px; width: 14px; height: 14px; }
       .queue-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
-      .queue-remove { display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: inherit; padding: 2px; cursor: pointer; border-radius: 999px; }
+      .queue-remove { display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: inherit; padding: 4px; min-width: 32px; min-height: 32px; cursor: pointer; border-radius: 999px; }
       .queue-remove:hover { background: var(--mat-sys-surface-container-highest); }
       .queue-remove mat-icon { font-size: 16px; width: 16px; height: 16px; }
       .composer-hint { margin: 0; padding: 2px var(--df-space-3) var(--df-space-2); color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-small); text-align: right; }
       .composer { display: flex; align-items: flex-end; gap: var(--df-space-2); padding: var(--df-space-2) var(--df-space-3); border-top: 1px solid var(--mat-sys-outline-variant); flex-wrap: wrap; }
       .composer-mode { display: inline-flex; border: 1px solid var(--mat-sys-outline-variant); border-radius: 999px; overflow: hidden; flex: 0 0 auto; }
-      .composer-mode button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; background: transparent; color: var(--mat-sys-on-surface-variant); padding: 0; cursor: pointer; }
+      .composer-mode button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; background: transparent; color: var(--mat-sys-on-surface-variant); padding: 0; cursor: pointer; }
       .composer-mode button + button { border-left: 1px solid var(--mat-sys-outline-variant); }
       .composer-mode button.selected { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
       .composer-mode mat-icon { font-size: 18px; width: 18px; height: 18px; }
       .send-button { width: 40px; height: 40px; min-width: 40px; flex: 0 0 auto; }
       .composer textarea { flex: 1 1 220px; resize: none; min-height: 48px; max-height: 140px; padding: 10px 12px; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-md); background: var(--mat-sys-surface-container-lowest); color: var(--mat-sys-on-surface); font: var(--mat-sys-body-medium); }
       .composer textarea:focus-visible { outline: var(--df-focus-ring); }
+      @media (max-width: 720px), (pointer: coarse) {
+        .composer-mode button, .send-button, .queue-remove { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+      }
     `,
   ],
 })

@@ -283,6 +283,10 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
   private readonly tMermaidError = translateSignal('adr.markdown.mermaidError');
   private readonly tMermaidDiagram = translateSignal('adr.markdown.mermaidDiagram');
   private readonly tMermaidLoading = translateSignal('adr.markdown.mermaidLoading');
+  private readonly tEditorLabel = translateSignal('adr.markdown.editorLabel');
+  private readonly tEditorPlaceholder = translateSignal('adr.form.editorPlaceholder');
+  private readonly tAddRow = translateSignal('adr.form.addRow');
+  private readonly tAddColumn = translateSignal('adr.form.addColumn');
   private readonly darkScheme =
     typeof window === 'undefined' ? null : window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
   private readonly wideScheme =
@@ -357,6 +361,20 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
           this.renderPreview(this.current);
         }
       }
+    });
+
+    effect(() => {
+      // Language changes update the editor's accessible labels in place.
+      this.tEditorLabel();
+      this.tEditorPlaceholder();
+      this.tAddRow();
+      this.tAddColumn();
+      const wysiwyg = this.wysiwygHost()?.nativeElement;
+      if (wysiwyg !== undefined && this.crepe !== null) {
+        this.applyCrepeA11y(wysiwyg);
+      }
+      const source = this.sourceHost()?.nativeElement.querySelector<HTMLElement>('.cm-content');
+      source?.setAttribute('aria-label', this.tEditorLabel());
     });
 
     this.destroyRef.onDestroy(() => {
@@ -651,6 +669,9 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
       const { codeBlockConfig } = await import('@milkdown/kit/component/code-block');
       const { listenerCtx } = await import('@milkdown/kit/plugin/listener');
       const { editorViewCtx } = await import('@milkdown/kit/core');
+      const { $prose } = await import('@milkdown/kit/utils');
+      const { Plugin, PluginKey } = await import('@milkdown/kit/prose/state');
+      const { Decoration, DecorationSet } = await import('@milkdown/kit/prose/view');
       if (!this.isAlive || token !== this.rebuildToken) {
         return;
       }
@@ -658,7 +679,12 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
       const crepe = new Crepe({
         root: host,
         defaultValue: this.current,
+        // Milkdown's custom list-item view wraps each <li> in a <div>, which
+        // breaks list semantics for assistive technology; the preset view
+        // renders valid native <ul><li> markup instead.
+        features: { [CrepeFeature.ListItem]: false },
         featureConfigs: {
+          [CrepeFeature.Placeholder]: { text: this.tEditorPlaceholder() },
           [CrepeFeature.ImageBlock]: {
             onUpload: file => this.uploadAndResolve(file),
             inlineOnUpload: file => this.uploadAndResolve(file),
@@ -667,6 +693,43 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
           },
         },
       });
+      // Decoration-managed heading attributes stay in sync with ProseMirror
+      // without mutating its content DOM from outside (which would make the
+      // editor fight the observer). The page's sr-only H1 is the outline root,
+      // so document headings sit one level below it; an empty heading is only
+      // the placeholder and is hidden until the user types a title.
+      const headingA11y = $prose(
+        () =>
+          new Plugin({
+            key: new PluginKey('DF_HEADING_A11Y'),
+            props: {
+              decorations: (state) => {
+                const decorations: ReturnType<typeof Decoration.node>[] = [];
+                state.doc.descendants((node, pos) => {
+                  if (node.type.name !== 'heading') {
+                    return true;
+                  }
+                  const rawLevel = (node.attrs as Record<string, unknown>)['level'];
+                  const level = typeof rawLevel === 'number' ? rawLevel : 1;
+                  // Only the document title (Markdown H1) sits below the
+                  // page's sr-only H1; section headings keep their native H2+
+                  // levels so the outline never skips a level.
+                  if (level !== 1) {
+                    return true;
+                  }
+                  const attrs: Record<string, string> = { role: 'heading', 'aria-level': '2' };
+                  if (node.content.size === 0) {
+                    attrs['aria-hidden'] = 'true';
+                  }
+                  decorations.push(Decoration.node(pos, pos + node.nodeSize, attrs));
+                  return true;
+                });
+                return DecorationSet.create(state.doc, decorations);
+              },
+            },
+          }),
+      );
+      crepe.editor.use(headingA11y);
       crepe.editor.config(ctx => {
         ctx.get(listenerCtx).markdownUpdated((_ctx, markdown) => this.emitChange(markdown));
         ctx.update(codeBlockConfig.key, previous => ({
@@ -690,6 +753,7 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
       crepe.setReadonly(this.disabled);
       // The initial render normalizes the document; that is not an edit.
       this.lastEmitted = crepe.getMarkdown();
+      this.applyCrepeA11y(host);
       this.initializedSurface.set('wysiwyg');
     } catch (err) {
       this.log.error('Failed to initialize Crepe', err);
@@ -759,6 +823,12 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
       }
       this.codeView = view;
       (host as HTMLElement & { __cmView?: EditorView }).__cmView = view;
+      const cmContent = host.querySelector<HTMLElement>('.cm-content');
+      cmContent?.setAttribute('aria-label', this.tEditorLabel());
+      cmContent?.setAttribute('aria-multiline', 'true');
+      // CodeMirror intentionally leaves its scroll and content nodes out of
+      // the tab order; make the editor reachable for keyboard and switch users.
+      cmContent?.setAttribute('tabindex', '0');
       this.sourceHostElement = host;
       view.scrollDOM.addEventListener('scroll', this.onSourceScroll, { passive: true });
       host.addEventListener('paste', this.onSourcePaste);
@@ -821,8 +891,47 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
       return;
     }
     host.innerHTML = renderMarkdown(markdown, { stripFrontMatter: this.frontMatter() });
+    this.demoteEditorHeadings(host);
     void this.attachmentScope.hydrate(host);
     void renderMermaidIn(host, this.mermaidOptions());
+  }
+
+  /**
+   * The page contributes the single H1 while editing; document headings in
+   * the WYSIWYG surface and preview sit one level below it in the outline.
+   */
+  private demoteEditorHeadings(root: HTMLElement): void {
+    for (const heading of root.querySelectorAll<HTMLElement>('h1')) {
+      if (heading.getAttribute('role') !== 'heading') {
+        heading.setAttribute('role', 'heading');
+      }
+      if (heading.getAttribute('aria-level') !== '2') {
+        heading.setAttribute('aria-level', '2');
+      }
+    }
+  }
+
+  private applyCrepeA11y(host: HTMLElement): void {
+    const editor = host.querySelector<HTMLElement>('.ProseMirror');
+    if (editor !== null) {
+      if (editor.getAttribute('aria-label') !== this.tEditorLabel()) {
+        editor.setAttribute('aria-label', this.tEditorLabel());
+      }
+      if (editor.getAttribute('aria-multiline') !== 'true') {
+        editor.setAttribute('aria-multiline', 'true');
+      }
+    }
+    for (const handle of host.querySelectorAll<HTMLElement>('.handle.line-handle')) {
+      const button = handle.querySelector<HTMLButtonElement>('button.add-button');
+      if (button === null) {
+        continue;
+      }
+      const label =
+        handle.getAttribute('data-role') === 'x-line-drag-handle' ? this.tAddRow() : this.tAddColumn();
+      if (button.getAttribute('aria-label') !== label) {
+        button.setAttribute('aria-label', label);
+      }
+    }
   }
 
   private renderViewer(): void {

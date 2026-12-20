@@ -8,7 +8,7 @@
   </div>
 } @else if (config(); as cfg) {
   <form class="settings" [attr.inert]="saving() ? '' : null" [attr.aria-busy]="saving()" (submit)="save($event)">
-    <h2>{{ 'settings.title' | transloco }}</h2>
+    <h1>{{ 'settings.title' | transloco }}</h1>
     <p class="hint intro">{{ 'settings.hint' | transloco }}</p>
 
     <mat-card appearance="outlined" class="section">
@@ -74,20 +74,26 @@
           @for (template of templates(); track $index) {
             <div class="template-row">
               <div class="template-fields">
-                <input
-                  type="text"
-                  [value]="template.name"
-                  [attr.aria-label]="'settings.templateNameLabel' | transloco"
-                  [placeholder]="'settings.templateNameLabel' | transloco"
-                  (input)="setTemplateName($index, $event)"
-                />
-                <input
-                  type="text"
-                  [value]="template.path"
-                  [attr.aria-label]="'settings.templatePathLabel' | transloco"
-                  [placeholder]="'settings.templatePathLabel' | transloco"
-                  (input)="setTemplatePath($index, $event)"
-                />
+                <mat-form-field appearance="outline" subscriptSizing="dynamic" class="template-field">
+                  <mat-label>{{ 'settings.templateNameLabel' | transloco }}</mat-label>
+                  <input
+                    matInput
+                    type="text"
+                    [value]="template.name"
+                    [attr.aria-label]="'settings.templateNameLabel' | transloco"
+                    (input)="setTemplateName($index, $event)"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic" class="template-field">
+                  <mat-label>{{ 'settings.templatePathLabel' | transloco }}</mat-label>
+                  <input
+                    matInput
+                    type="text"
+                    [value]="template.path"
+                    [attr.aria-label]="'settings.templatePathLabel' | transloco"
+                    (input)="setTemplatePath($index, $event)"
+                  />
+                </mat-form-field>
               </div>
               <div class="template-actions">
                 <button
@@ -162,14 +168,17 @@
             }
           </div>
           <div class="label-add">
-            <input
-              type="text"
-              [value]="newLabel()"
-              (input)="setNewLabel($event)"
-              [placeholder]="'settings.labelPlaceholder' | transloco"
-              [attr.aria-label]="'settings.labelPlaceholder' | transloco"
-              (keydown.enter)="addLabel(); $event.preventDefault()"
-            />
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="label-add-field">
+              <mat-label>{{ 'settings.labelPlaceholder' | transloco }}</mat-label>
+              <input
+                matInput
+                type="text"
+                [value]="newLabel()"
+                [attr.aria-label]="'settings.labelPlaceholder' | transloco"
+                (input)="setNewLabel($event)"
+                (keydown.enter)="addLabel(); $event.preventDefault()"
+              />
+            </mat-form-field>
             <button type="button" mat-stroked-button (click)="addLabel()">
               {{ 'settings.addLabel' | transloco }}
             </button>
@@ -210,40 +219,43 @@
         </div>
 
         @if (aiEnabled()) {
-          <div class="field">
-            <label for="aiProvider">{{ 'settings.aiProviderLabel' | transloco }}</label>
-            <select
+          <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+            <mat-label>{{ 'settings.aiProviderLabel' | transloco }}</mat-label>
+            <mat-select
               id="aiProvider"
               [value]="aiProvider()"
               [attr.aria-label]="'settings.aiProviderLabel' | transloco"
-              (change)="setProvider($event)"
+              (selectionChange)="setProvider($event.value)"
             >
-              <option value="" disabled [selected]="aiProvider() === ''">{{ 'settings.providerPlaceholder' | transloco }}</option>
+              <mat-option value="" disabled>{{ 'settings.providerPlaceholder' | transloco }}</mat-option>
               @for (provider of providerOptions(); track provider) {
-                <option [value]="provider" [selected]="provider === aiProvider()">{{ providerLabel(provider) }}</option>
+                <mat-option [value]="provider">{{ providerLabel(provider) }}</mat-option>
               }
-            </select>
-            @if (providerInvalid()) {
-              <p class="hint warn" role="alert">{{ 'settings.providerRequired' | transloco }}</p>
-            }
-            <p class="hint">{{ 'settings.aiProviderHint' | transloco }}</p>
-          </div>
+            </mat-select>
+            <mat-hint>
+              @if (providerInvalid()) {
+                <span class="warn" role="alert">{{ 'settings.providerRequired' | transloco }}</span>
+              } @else {
+                {{ 'settings.aiProviderHint' | transloco }}
+              }
+            </mat-hint>
+          </mat-form-field>
 
           @if (activeProviderPlans().length > 0) {
-            <div class="field">
-              <label for="aiOpencodePlan">{{ 'settings.opencodePlanLabel' | transloco }}</label>
-              <select
+            <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+              <mat-label>{{ 'settings.opencodePlanLabel' | transloco }}</mat-label>
+              <mat-select
                 id="aiOpencodePlan"
                 [value]="aiOpencodePlan()"
                 [attr.aria-label]="'settings.opencodePlanLabel' | transloco"
-                (change)="setOpencodePlan($event)"
+                (selectionChange)="setOpencodePlan($event.value)"
               >
                 @for (plan of activeProviderPlans(); track plan) {
-                  <option [value]="plan" [selected]="plan === aiOpencodePlan()">{{ planLabel(plan) }}</option>
+                  <mat-option [value]="plan">{{ planLabel(plan) }}</mat-option>
                 }
-              </select>
-              <p class="hint">{{ 'settings.opencodePlanHint' | transloco }}</p>
-            </div>
+              </mat-select>
+              <mat-hint>{{ 'settings.opencodePlanHint' | transloco }}</mat-hint>
+            </mat-form-field>
           }
 
           @if (!aiControlsEnabled()) {
@@ -253,21 +265,21 @@
           }
 
           <fieldset class="ai-options">
-          <div class="field">
-            <label for="webSearchProvider">{{ 'settings.webSearchProviderLabel' | transloco }}</label>
-            <select
+          <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+            <mat-label>{{ 'settings.webSearchProviderLabel' | transloco }}</mat-label>
+            <mat-select
               id="webSearchProvider"
               [value]="aiWebSearchProvider()"
               [disabled]="!aiControlsEnabled()"
               [attr.aria-label]="'settings.webSearchProviderLabel' | transloco"
-              (change)="setWebSearchProvider($event)"
+              (selectionChange)="setWebSearchProvider($event.value)"
             >
               @for (provider of cfg.webSearchProviders; track provider) {
-                <option [value]="provider" [selected]="provider === aiWebSearchProvider()">{{ 'settings.webSearchProvider.' + provider | transloco }}</option>
+                <mat-option [value]="provider">{{ 'settings.webSearchProvider.' + provider | transloco }}</mat-option>
               }
-            </select>
-            <p class="hint">{{ 'settings.webSearchProviderHint' | transloco }}</p>
-          </div>
+            </mat-select>
+            <mat-hint>{{ 'settings.webSearchProviderHint' | transloco }}</mat-hint>
+          </mat-form-field>
 
           <mat-expansion-panel
             class="advanced-panel"
@@ -276,7 +288,7 @@
             (closed)="advancedExpanded.set(false)"
           >
             <mat-expansion-panel-header>
-              <mat-panel-title>Advanced</mat-panel-title>
+              <mat-panel-title>{{ 'settings.advancedPanel' | transloco }}</mat-panel-title>
               <mat-panel-description>{{ 'settings.advancedDescription' | transloco }}</mat-panel-description>
             </mat-expansion-panel-header>
             <mat-form-field appearance="outline" class="full-width" [class.model-invalid]="embeddingModelState() !== 'ok'" subscriptSizing="dynamic">
@@ -526,6 +538,7 @@
           <section class="key-section">
             <h3>{{ 'settings.apiKeyLabel' | transloco: { provider: providerLabel(aiProvider()) } }}</h3>
             <p class="hint">{{ 'settings.apiKeyHint' | transloco }}</p>
+            <p class="hint">{{ 'settings.apiKeySaveSeparate' | transloco }}</p>
 
             <div class="field">
               <span class="field-label">{{ 'settings.apiKeyScopeLabel' | transloco }}</span>
@@ -545,21 +558,24 @@
                 <p class="hint warn" role="alert">{{ 'settings.apiKeyProjectMissing' | transloco }}</p>
               }
               @if (projectId()) {
-                <span class="field-label">{{ 'settings.projectIdLabel' | transloco }}</span>
-                <input
-                  class="project-id"
-                  readonly
-                  [value]="projectId()"
-                  [attr.aria-label]="'settings.projectIdLabel' | transloco"
-                />
-                <p class="hint">{{ 'settings.projectIdHint' | transloco }}</p>
+                <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+                  <mat-label>{{ 'settings.projectIdLabel' | transloco }}</mat-label>
+                  <input
+                    matInput
+                    class="project-id"
+                    readonly
+                    [value]="projectId()"
+                    [attr.aria-label]="'settings.projectIdLabel' | transloco"
+                  />
+                  <mat-hint>{{ 'settings.projectIdHint' | transloco }}</mat-hint>
+                </mat-form-field>
               }
             </div>
 
             @if (keyStatusError()) {
               <p class="hint warn" role="alert">{{ 'errors.config.keyStatusFailed' | transloco }}</p>
             } @else if (keyStatus(); as status) {
-              <mat-chip-set class="key-status-chips" aria-label="API key status">
+              <mat-chip-set class="key-status-chips" [attr.aria-label]="'settings.apiKeyStatusAria' | transloco">
                 <mat-chip [highlighted]="status.configured">{{ (status.configured ? 'settings.apiKeyConfigured' : 'settings.apiKeyNotConfigured') | transloco }}</mat-chip>
               </mat-chip-set>
               <span class="key-status df-sr-only">{{ (status.configured ? 'settings.apiKeyConfigured' : 'settings.apiKeyNotConfigured') | transloco }}</span>
@@ -576,7 +592,14 @@
                   autocomplete="new-password"
                   [attr.aria-label]="'settings.apiKeyLabel' | transloco: { provider: providerLabel(aiProvider()) }"
                 />
-                <button mat-icon-button matSuffix type="button" class="key-visibility" (click)="toggleKeyVisible()" [attr.aria-label]="keyVisible() ? 'Hide key' : 'Show key'">
+                <button
+                  mat-icon-button
+                  matSuffix
+                  type="button"
+                  class="key-visibility"
+                  (click)="toggleKeyVisible()"
+                  [attr.aria-label]="(keyVisible() ? 'settings.hideKey' : 'settings.showKey') | transloco"
+                >
                   <mat-icon>{{ keyVisible() ? 'visibility_off' : 'visibility' }}</mat-icon>
                 </button>
               </mat-form-field>

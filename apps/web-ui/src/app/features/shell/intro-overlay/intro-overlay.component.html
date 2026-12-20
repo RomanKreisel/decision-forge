@@ -1,4 +1,4 @@
-<div class="intro-overlay" [class.intro-overlay--leaving]="leaving()" aria-hidden="true">
+<div class="intro-overlay" [class.intro-overlay--leaving]="leaving()" aria-hidden="true" (click)="dismiss()">
   <div class="intro-backdrop" [class.intro-backdrop--hidden]="leaving()"></div>
   <div class="intro-content" [class.intro-content--leaving]="leaving()" [style.transform]="transform()">
     <img ngSrc="/decision-forge.png" priority alt="" class="intro-logo" width="256" height="256" />

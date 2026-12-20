@@ -235,7 +235,12 @@
     "testDetailLatency": "Latenz",
     "testDetailNoDetails": "Der Anbieter hat keine weiteren Details zurückgegeben.",
     "testDetailsClose": "Schließen",
-    "unsavedChanges": "Ungespeicherte Änderungen"
+    "unsavedChanges": "Ungespeicherte Änderungen",
+    "advancedPanel": "Erweitert",
+    "apiKeyStatusAria": "API-Schlüsselstatus",
+    "showKey": "Schlüssel anzeigen",
+    "hideKey": "Schlüssel verbergen",
+    "apiKeySaveSeparate": "Mit „Schlüssel speichern“ wird der Schlüssel sofort gespeichert; „Einstellungen speichern“ speichert den Rest des Formulars."
   },
   "adr": {
     "list": {
@@ -261,7 +266,10 @@
       "filters": "Filter",
       "filterLabelLabels": "Labels",
       "filterAllLabels": "Alle Labels",
-      "searchAction": "Suchen"
+      "searchAction": "Suchen",
+      "searchLabel": "ADRs durchsuchen",
+      "loadingLabel": "ADRs werden geladen",
+      "filterAllStatuses": "Alle Status"
     },
     "link": {
       "targetNotFound": "Die verlinkte Entscheidung wurde nicht gefunden."
@@ -334,7 +342,8 @@
       "tableOfContents": "Auf dieser Seite",
       "mermaidDiagram": "Mermaid-Diagramm",
       "mermaidError": "Das Diagramm konnte nicht gerendert werden.",
-      "mermaidLoading": "Diagramm wird gerendert…"
+      "mermaidLoading": "Diagramm wird gerendert…",
+      "editorLabel": "ADR-Inhalt"
     },
     "form": {
       "titleCreate": "Neue ADR",
@@ -443,13 +452,21 @@
         "templateMissingDatePlaceholder": "Die Vorlage enthält den Platzhalter <YYYY-MM-DD> nicht; neue ADRs würden das literale Datum übernehmen.",
         "filenameTitleMismatch": "Der Dateiname passt nicht mehr zum Titel. Die Auto-Korrektur benennt die Datei um und aktualisiert ihre Links.",
         "filenameUuidMismatch": "Die UUID im Dateinamen widerspricht der ADR-ID. Löse das manuell; sie wird nie automatisch geändert.",
-        "filenamePending": "Beim Speichern bleibt der aktuelle Dateiname. Die Auto-Korrektur benennt die Datei danach um."
+        "filenamePending": "Beim Speichern bleibt der aktuelle Dateiname. Die Auto-Korrektur benennt die Datei danach um.",
+        "filenameConvention": "Der Dateiname muss der Konvention <slug>_<uuid>.md folgen.",
+        "supersededByFormat": "„Ersetzt durch“ muss ein relativer Dateiname im Format <slug>_<uuid>.md sein."
       },
       "conflictDiscardedVersion": "Die aktuell auf der Platte liegende Version ({{version}}) wird verworfen und kann nicht wiederhergestellt werden.",
       "conflictOverwriteLabel": "Zum Bestätigen OVERWRITE eingeben",
       "conflictOverwrite": "Mit meiner Version überschreiben",
       "agentEditing": "Der Assistent bearbeitet diese ADR …",
-      "externalChangeBanner": "Diese ADR wurde auf der Platte geändert. Neu laden oder weiterbearbeiten und beim Speichern überschreiben."
+      "externalChangeBanner": "Diese ADR wurde auf der Platte geändert. Neu laden oder weiterbearbeiten und beim Speichern überschreiben.",
+      "detailsButtonWithErrors": "Details ({{count}} Fehler)",
+      "validationSummary": "Behebe {{count}} Validierungsfehler vor dem Speichern.",
+      "reviewErrors": "Fehler prüfen",
+      "editorPlaceholder": "Hier eingeben…",
+      "addRow": "Tabellenzeile hinzufügen",
+      "addColumn": "Tabellenspalte hinzufügen"
     }
   },
   "errors": {
@@ -587,7 +604,8 @@
       "withObject": "{{verb}}: „{{object}}“",
       "group": "{{count}} Werkzeugaufrufe",
       "groupOne": "{{count}} Werkzeugaufruf",
-      "details": "Details"
+      "details": "Details",
+      "failed": "Fehlgeschlagen"
     },
     "change": {
       "clearKeepsConfirm": "Das Leeren der Konversation behält {{count}} ausstehende Änderung(en). Die Inhalte bleiben, das Rückgängigmachen wird verworfen."
@@ -641,7 +659,14 @@
     "errorLoad": "Anhänge konnten nicht geladen werden.",
     "errorTooLarge": "Die Datei überschreitet das konfigurierte Limit.",
     "errorNotFound": "Der Anhang existiert nicht mehr.",
-    "errorFailed": "Die Anhang-Aktion ist fehlgeschlagen."
+    "errorFailed": "Die Anhang-Aktion ist fehlgeschlagen.",
+    "renameTitle": "Anhang umbenennen",
+    "renameLabel": "Neuer Name",
+    "altTextTitle": "Bild einfügen",
+    "altTextLabel": "Alternativtext",
+    "altTextHint": "Beschreibe das Bild für Screenreader.",
+    "deleteTitle": "Anhang löschen",
+    "deleteConfirm": "{{filename}} löschen? Ein Link im Text bricht, wenn er die Datei noch referenziert."
   },
   "lint": {
     "title": "ADR-Qualitätschecks",
@@ -663,7 +688,13 @@
     "fixReport": {
       "renamed": "{{from}} → {{to}} umbenannt",
       "rewritten": "Referenzen in {{path}} umgeschrieben"
-    }
+    },
+    "pageTitle": "Qualitätsprüfung — DecisionForge",
+    "deleteAttachmentTitle": "Anhang löschen",
+    "deleteAttachmentConfirm": "{{filename}} löschen? Links im ADR-Text darauf werden ungültig.",
+    "severityError": "Fehler",
+    "severityWarning": "Warnung",
+    "emptyTitle": "Keine Qualitätsbefunde"
   },
   "changes": {
     "title": "Angewendete Änderungen",
@@ -709,7 +740,9 @@
     "showWholeFile": "Ganze Datei anzeigen",
     "showBlocks": "Blöcke anzeigen",
     "newlineAdded": "Abschließender Zeilenumbruch hinzugefügt",
-    "newlineRemoved": "Abschließender Zeilenumbruch entfernt"
+    "newlineRemoved": "Abschließender Zeilenumbruch entfernt",
+    "pageTitle": "Angewendete Änderungen — DecisionForge",
+    "emptyTitle": "Noch keine Änderungen angewendet"
   },
   "search": {
     "title": "Suche",
@@ -743,7 +776,8 @@
       "strong": "Stark",
       "possible": "Möglich",
       "weak": "Schwach"
-    }
+    },
+    "technicalDetails": "Technische Details"
   },
   "export": {
     "title": "Export",
