@@ -36,7 +36,13 @@ npm run dev         # backend watcher + Angular dev server with HMR
   only gofmt, `go vet` and ESLint. Per-stage logs land in
   `.cache/check/<stage>.log`; `.cache/check/summary.json` has the timings. Run
   the full `check` before opening the pull request. CI runs the same stages as
-  parallel jobs (`web`, `go`, `e2e`) plus a Windows validation job.
+  parallel jobs (`web`, `go`, `e2e`) plus a Windows validation job on pull
+  requests; pushes to `main` do not re-run CI because the merged content was
+  checked on the pull request. Changes that touch only documentation
+  (`README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE.txt`,
+  `marketing.html`, or `docs/**`) skip `web`, `e2e`, and the Windows job; ADR
+  corpus changes under `docs/adr/` still run the `go` job so ADR lint stays
+  enforced.
 
 - Run `npm run build` as well when you change build inputs, the OpenAPI surface,
   generated files, embedded assets, or the Angular bundle.

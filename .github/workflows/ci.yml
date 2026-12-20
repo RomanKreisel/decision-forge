@@ -1,9 +1,10 @@
 name: CI
 
+# Pull requests are the only automated trigger: pushes to main after a merge
+# do not re-run CI. `workflow_dispatch` forces a full manual run.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +14,73 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_web: ${{ steps.classify.outputs.run_web }}
+      run_go: ${{ steps.classify.outputs.run_go }}
+      run_e2e: ${{ steps.classify.outputs.run_e2e }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: classify
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            echo "run_web=true" >> "$GITHUB_OUTPUT"
+            echo "run_go=true" >> "$GITHUB_OUTPUT"
+            echo "run_e2e=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base_sha="$PR_BASE_SHA"
+          head_sha="$PR_HEAD_SHA"
+          for sha in "$base_sha" "$head_sha"; do
+            if ! git cat-file -e "${sha}^{commit}" 2>/dev/null; then
+              git fetch --no-tags origin "$sha"
+            fi
+          done
+          merge_base="$(git merge-base "$base_sha" "$head_sha")"
+          mapfile -t files < <(git diff --name-only "$merge_base" "$head_sha")
+          run_web=false
+          run_go=false
+          run_e2e=false
+          for file in "${files[@]}"; do
+            is_doc=false
+            case "$file" in
+              README.md|CONTRIBUTING.md|SECURITY.md|LICENSE.txt|marketing.html|docs/*)
+                is_doc=true
+                ;;
+            esac
+            if [[ "$is_doc" != "true" ]]; then
+              run_web=true
+              run_e2e=true
+              run_go=true
+            elif [[ "$file" == docs/adr/* ]]; then
+              # ADR corpus changes still need the Go job's ADR lint.
+              run_go=true
+            fi
+          done
+          if [[ "${#files[@]}" -eq 0 ]]; then
+            run_web=true
+            run_go=true
+            run_e2e=true
+          fi
+          echo "run_web=$run_web" >> "$GITHUB_OUTPUT"
+          echo "run_go=$run_go" >> "$GITHUB_OUTPUT"
+          echo "run_e2e=$run_e2e" >> "$GITHUB_OUTPUT"
+
   web:
+    needs: changes
+    if: needs.changes.outputs.run_web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -48,6 +115,8 @@ jobs:
         run: npm run check:web-ui
 
   go:
+    needs: changes
+    if: needs.changes.outputs.run_go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -84,6 +153,8 @@ jobs:
         run: npm run test:cli
 
   windows:
+    needs: changes
+    if: needs.changes.outputs.run_go == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     env:
@@ -117,6 +188,9 @@ jobs:
         run: go test ./apps/launcher/...
 
   e2e:
+    needs: changes
+    # Docs-only changes skip E2E; code pull requests run it before merge.
+    if: needs.changes.outputs.run_e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -175,10 +249,43 @@ jobs:
 
   # Single summary status consumed by the main branch protection ruleset.
   gate:
-    needs: [web, go, e2e, windows]
+    needs: [changes, web, go, windows, e2e]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Require every job to succeed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
-        run: exit 1
+      - name: Require every expected job to succeed
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUN_WEB: ${{ needs.changes.outputs.run_web }}
+          RUN_GO: ${{ needs.changes.outputs.run_go }}
+          RUN_E2E: ${{ needs.changes.outputs.run_e2e }}
+          WEB_RESULT: ${{ needs.web.result }}
+          GO_RESULT: ${{ needs.go.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            echo "changes job did not succeed: $CHANGES_RESULT"
+            exit 1
+          fi
+          fail=0
+          check_job() {
+            local name="$1" expected="$2" actual="$3"
+            if [[ "$expected" == "true" ]]; then
+              if [[ "$actual" != "success" ]]; then
+                echo "$name was expected to succeed, but its result is '$actual'."
+                fail=1
+              fi
+            elif [[ "$actual" != "skipped" ]]; then
+              echo "$name was expected to be skipped, but its result is '$actual'."
+              fail=1
+            fi
+          }
+          check_job web "$RUN_WEB" "$WEB_RESULT"
+          check_job go "$RUN_GO" "$GO_RESULT"
+          check_job windows "$RUN_GO" "$WINDOWS_RESULT"
+          check_job e2e "$RUN_E2E" "$E2E_RESULT"
+          exit "$fail"

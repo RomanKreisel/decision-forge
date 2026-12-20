@@ -9,7 +9,8 @@ behavior; accepted ADRs are implementation contracts, not background reading.
 1. Run `npm run check` from the repository root after every non-trivial change
    and before reporting the task as complete. It is the only gate (CI runs the
    same stages in parallel jobs: `web`, `go`, `e2e`, plus a Windows validation
-   job) and covers:
+   job, on pull requests; docs-only changes skip `web`/`e2e`/`windows` while
+   `docs/adr/` changes still run `go`) and covers:
    - `build:specgen` (OpenAPI generation)
    - web UI lint, unit tests, and generated-client consistency
    - `go vet`, `gofmt`, `revive`, ADR lint, and all Go tests
