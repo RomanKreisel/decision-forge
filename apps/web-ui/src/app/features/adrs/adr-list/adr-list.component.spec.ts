@@ -169,11 +169,13 @@ describe('AdrListComponent', () => {
     expect(component.rows().map(r => r.id)).toEqual([UUID_A]);
   });
 
-  it('shows every status by default', () => {
+  it('shows only proposed and accepted ADRs by default', () => {
     rows.set([...items, ...inactiveItems]);
     const { component } = create();
-    expect(component.statuses()).toEqual(['proposed', 'accepted', 'deprecated', 'superseded', 'rejected']);
-    expect(component.rows().map(r => r.id)).toEqual([UUID_A, UUID_B, UUID_C, UUID_D]);
+    expect(component.statuses()).toEqual(['proposed', 'accepted']);
+    expect(component.rows().map(r => r.id)).toEqual([UUID_A, UUID_B]);
+    // The default selection is still surfaced as an active status filter.
+    expect(component.activeFilterCount()).toBe(1);
   });
 
   it('honours an explicit status query parameter', () => {
@@ -210,7 +212,7 @@ describe('AdrListComponent', () => {
   it('shows the number of ADRs currently displayed', () => {
     rows.set([...items, ...inactiveItems]);
     const { element } = create();
-    expect(element.querySelector('.result-count')?.textContent).toContain('Showing 4 of 4');
+    expect(element.querySelector('.result-count')?.textContent).toContain('Showing 2 of 4');
   });
 
   it('filters rows by the search term across title, status, and date', () => {
@@ -281,7 +283,7 @@ describe('AdrListComponent', () => {
     component.toggleStatus('accepted');
     await vi.waitFor(() => expect(aiSearch.search).toHaveBeenCalledTimes(2));
     expect(component.rows()).toHaveLength(0);
-    expect(aiSearch.search).toHaveBeenLastCalledWith('alpha', ['proposed', 'deprecated', 'superseded', 'rejected']);
+    expect(aiSearch.search).toHaveBeenLastCalledWith('alpha', ['proposed']);
   });
 
   it('falls back to keyword rows with a notice when the semantic call fails', async () => {
@@ -361,7 +363,7 @@ describe('AdrListComponent', () => {
 
     component.toggleLabel('Technology');
     expect(component.rows().map((row) => row.id)).toEqual([UUID_B]);
-    expect(component.activeFilterCount()).toBe(1);
+    expect(component.activeFilterCount()).toBe(2);
 
     component.clearLabelFilter();
     expect(component.rows()).toHaveLength(2);

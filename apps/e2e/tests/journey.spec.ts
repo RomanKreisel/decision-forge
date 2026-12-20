@@ -287,7 +287,7 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await expect(page.locator('.row-link')).toHaveCount(0);
     await expect(page.locator('.empty-state')).toBeVisible();
     await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 0, total: 2 }));
-    expect(new URL(page.url()).searchParams.get('status')).toBe('accepted,deprecated,superseded,rejected');
+    expect(new URL(page.url()).searchParams.get('status')).toBe('accepted');
 
     await page.locator('.status-chip', { hasText: 'Proposed' }).click();
     await expect(page.locator('.row-link')).toHaveCount(2);
@@ -663,22 +663,31 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     expect(stored.body.supersededBy).toBe(`adr://${uuidSqlite}/use-sqlite-for-local-storage.md`);
   });
 
-  test('09 all statuses appear by default and the status chip filters them', async ({ page }) => {
+  test('09 the superseded ADR is hidden by default and appears through its status chip', async ({ page }) => {
     await gotoApp(page, '/');
+    await expect(page.locator('.row-link')).toHaveCount(1);
+    await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 1, total: 2 }));
+    await expect(page.getByTestId('filter-count')).toHaveText('1');
+    await searchPage.openFilters(page);
+    const allStatuses = page.getByTestId('status-all');
+    await expect(allStatuses).toHaveAttribute('aria-pressed', 'false');
+
+    await page.locator('.status-chip', { hasText: 'Superseded' }).click();
     await expect(page.locator('.row-link')).toHaveCount(2);
     await expect(page.locator('.row-link', { hasText: titlePostgres })).toBeVisible();
     await expect(page.locator('.status-tag', { hasText: t('adr.status.superseded') })).toBeVisible();
     await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 2, total: 2 }));
-    await searchPage.openFilters(page);
-    await expect(page.getByTestId('status-all')).toHaveAttribute('aria-pressed', 'true');
+
+    // All statuses is an explicit shortcut; Clear filters also reveals all.
+    await allStatuses.click();
+    await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.row-link')).toHaveCount(2);
     await page.locator('.status-chip', { hasText: 'Superseded' }).click();
-    await expect(page.locator('.row-link')).toHaveCount(1);
-    await expect(page.locator('.row-link', { hasText: titlePostgres })).toHaveCount(0);
     await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 1, total: 2 }));
-    // Clear filters restores every status, including the superseded ADR.
     await page.locator('.clear-filters').click();
     await expect(page.locator('.row-link')).toHaveCount(2);
-    await expect(page.getByTestId('status-all')).toHaveAttribute('aria-pressed', 'true');
+    await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('filter-count')).toHaveCount(0);
   });
 
   test('10 the ADR link button inserts an adr:// link that navigates', async ({ page }) => {
@@ -944,8 +953,8 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await expect(createdRow.locator('.status-tag')).toHaveText(t('adr.status.proposed'));
     const storedNats = await getAdr(uuidNats);
     await expect(createdRow.locator('td.date-cell')).toHaveText(storedNats.body.date);
-    // Every status is visible by default, including the superseded ADR.
-    await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 3, total: 3 }));
+    // Default active-status filter (proposed+accepted) hides the superseded ADR.
+    await expect(page.locator('.result-count')).toHaveText(t('adr.list.showingCount', { shown: 2, total: 3 }));
 
     const listed = dfcliOk(['adr', 'list']);
     expect(listed.stdout).toContain(titleNats);

@@ -37,13 +37,13 @@ test.describe.serial('seeded demo corpus', () => {
       await expect(chip(t('adr.status.deprecated'))).toContainText('(3)');
       await expect(chip(t('adr.status.proposed'))).toContainText('(2)');
 
-      // Every status is visible by default; hiding accepted leaves the rest.
-      await expect(searchPage.resultRows(page)).toHaveCount(50);
+      // The default filter shows proposed and accepted ADRs only.
+      await expect(searchPage.resultRows(page)).toHaveCount(36);
       await chip(t('adr.status.accepted')).click();
-      await expect(searchPage.resultRows(page)).toHaveCount(16);
+      await expect(searchPage.resultRows(page)).toHaveCount(2);
 
       await gotoServer(page, server, '/');
-      await expect(searchPage.resultRows(page)).toHaveCount(50);
+      await expect(searchPage.resultRows(page)).toHaveCount(36);
       await searchPage.input(page).fill('two-second latency');
       await expect(searchPage.hit(page, 'Promise a two-second latency SLO')).toBeVisible();
       await expect(searchPage.resultRows(page)).not.toHaveCount(0);

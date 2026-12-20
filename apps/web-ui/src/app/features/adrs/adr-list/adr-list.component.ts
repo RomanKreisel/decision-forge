@@ -173,12 +173,12 @@ type SortDir = 'asc' | 'desc';
               <button
                 type="button"
                 class="status-chip all-statuses-chip"
-                [class.selected]="isDefaultStatuses(statuses())"
-                [attr.aria-pressed]="isDefaultStatuses(statuses())"
+                [class.selected]="isAllStatuses(statuses())"
+                [attr.aria-pressed]="isAllStatuses(statuses())"
                 data-testid="status-all"
                 (click)="selectAllStatuses()"
               >
-                <mat-icon class="chip-check" aria-hidden="true">{{ isDefaultStatuses(statuses()) ? 'check' : '' }}</mat-icon>
+                <mat-icon class="chip-check" aria-hidden="true">{{ isAllStatuses(statuses()) ? 'check' : '' }}</mat-icon>
                 <span class="status-name">{{ 'adr.list.filterAllStatuses' | transloco }}</span>
               </button>
               @for (status of allStatuses; track status) {
@@ -652,18 +652,21 @@ export class AdrListComponent {
   readonly totalAdrs = computed(() => this.rows().length);
   readonly searchMatchCount = computed(() => this.searchFilteredRows().length);
   readonly activeFilterCount = computed(() => {
-    // Count the status facet once, even when every status is deselected: that
-    // is still an active filter, and an empty count would look collapsed.
-    const statusFacet = this.isDefaultStatuses(this.statuses()) ? 0 : 1;
+    // The default active-status selection is still a filter facet: show it on
+    // the Filters button so hidden superseded/rejected ADRs are never silent.
+    const statusFacet = this.isAllStatuses(this.statuses()) ? 0 : 1;
     return statusFacet + this.selectedLabels().length;
   });
   readonly hasActiveFilters = computed(() => this.activeFilterCount() > 0);
   /**
-   * The filter panel starts collapsed unless the initial URL already carries a
-   * non-default selection. It never auto-closes while the user interacts with
+   * The filter panel starts collapsed unless the initial URL already carries
+   * status or label filters. It never auto-closes while the user interacts with
    * it: collapsing a panel under a click would lose the user's place.
    */
-  readonly filtersOpen = signal(this.activeFilterCount() > 0);
+  readonly filtersOpen = signal(
+    this.route.snapshot.queryParamMap.get('status') !== null ||
+    this.route.snapshot.queryParamMap.get('labels') !== null,
+  );
 
   constructor() {
     effect(() => this.pageHeadline.setHeadline(this.listTitle()));
@@ -901,17 +904,17 @@ export class AdrListComponent {
   }
 
   clearFilters(): void {
-    this.statuses.set([...DEFAULT_ADR_STATUSES]);
+    this.statuses.set([...this.allStatuses]);
     this.selectedLabels.set([]);
     this.updateQueryParams();
     this.rerunSemanticForStatusChange();
   }
 
   selectAllStatuses(): void {
-    if (this.isDefaultStatuses(this.statuses())) {
+    if (this.isAllStatuses(this.statuses())) {
       return;
     }
-    this.statuses.set([...DEFAULT_ADR_STATUSES]);
+    this.statuses.set([...this.allStatuses]);
     this.updateQueryParams();
     this.rerunSemanticForStatusChange();
   }
@@ -987,5 +990,12 @@ export class AdrListComponent {
 
   isDefaultStatuses(statuses: AdrStatus[]): boolean {
     return isDefaultStatusSelection(statuses);
+  }
+
+  isAllStatuses(statuses: AdrStatus[]): boolean {
+    return (
+      statuses.length === this.allStatuses.length &&
+      this.allStatuses.every((status) => statuses.includes(status))
+    );
   }
 }

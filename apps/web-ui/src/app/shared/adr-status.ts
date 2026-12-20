@@ -26,17 +26,11 @@ export const ADR_STATUS_PALETTE: Record<AdrStatus, StatusPaletteEntry> = {
 };
 
 /**
- * Statuses selected by default on every ADR browse/search surface. Every
- * status is visible until the user narrows the list, so superseded and
- * rejected history never disappears silently.
+ * Statuses selected by default on every ADR browse/search surface: the active
+ * decisions. The filter bar badge makes this active filter visible, and the
+ * "All statuses" chip or Clear filters reveal superseded/rejected history.
  */
-export const DEFAULT_ADR_STATUSES: readonly AdrStatus[] = [
-  'proposed',
-  'accepted',
-  'deprecated',
-  'superseded',
-  'rejected',
-];
+export const DEFAULT_ADR_STATUSES: readonly AdrStatus[] = ['proposed', 'accepted'];
 
 /** True when the selection is exactly the default set (order-independent). */
 export function isDefaultStatusSelection(statuses: readonly AdrStatus[]): boolean {
