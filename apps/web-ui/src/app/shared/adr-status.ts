@@ -26,11 +26,17 @@ export const ADR_STATUS_PALETTE: Record<AdrStatus, StatusPaletteEntry> = {
 };
 
 /**
- * Statuses selected by default on every ADR browse/search surface. The main
- * list and the dedicated `/search` page must agree, otherwise the same corpus
- * shows different rows in keyword and semantic mode.
+ * Statuses selected by default on every ADR browse/search surface. Every
+ * status is visible until the user narrows the list, so superseded and
+ * rejected history never disappears silently.
  */
-export const DEFAULT_ADR_STATUSES: readonly AdrStatus[] = ['proposed', 'accepted'];
+export const DEFAULT_ADR_STATUSES: readonly AdrStatus[] = [
+  'proposed',
+  'accepted',
+  'deprecated',
+  'superseded',
+  'rejected',
+];
 
 /** True when the selection is exactly the default set (order-independent). */
 export function isDefaultStatusSelection(statuses: readonly AdrStatus[]): boolean {

@@ -17,6 +17,18 @@ describe('IntroStateService', () => {
     expect(svc.done()).toBe(false);
   });
 
+  it('skips the intro and marks it seen when the first route is a deep link', () => {
+    sessionStorage.removeItem('df.intro.seen');
+    window.history.replaceState({}, '', '/adrs/00000000-0000-4000-8000-000000000000/edit');
+    try {
+      const svc = TestBed.inject(IntroStateService);
+      expect(svc.done()).toBe(true);
+      expect(sessionStorage.getItem('df.intro.seen')).toBe('1');
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
   it('marks done and persists the session flag', () => {
     const svc = TestBed.inject(IntroStateService);
     svc.markDone();

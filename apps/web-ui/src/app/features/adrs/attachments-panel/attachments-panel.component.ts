@@ -10,11 +10,18 @@ import {
   type ElementRef,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoPipe } from '@jsverse/transloco';
+import { firstValueFrom } from 'rxjs';
 import { AttachmentError, AttachmentService } from '../../../core/attachment.service';
 import type { AttachmentInfo } from '../../../core/attachment.service';
+import { ConfirmDialogComponent } from '../../../shared/confirm-dialog/confirm-dialog.component';
+import {
+  TextInputDialogComponent,
+  type TextInputDialogData,
+} from '../../../shared/text-input-dialog/text-input-dialog.component';
 
 const HTTP_TOO_LARGE = 413;
 const HTTP_NOT_FOUND = 404;
@@ -189,6 +196,7 @@ export class AttachmentsPanelComponent {
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
+  private readonly dialog = inject(MatDialog);
   private replaceTarget: AttachmentInfo | null = null;
 
   constructor() {
@@ -261,10 +269,19 @@ export class AttachmentsPanelComponent {
     }
   }
 
-  insert(item: AttachmentInfo): void {
+  async insert(item: AttachmentInfo): Promise<void> {
     if (item.inline) {
       const fallback = item.filename.replace(/\.[^.]+$/, '');
-      const alt = globalThis.prompt?.('Alt text', fallback) ?? fallback;
+      const alt = await this.promptText({
+        titleKey: 'attachments.altTextTitle',
+        labelKey: 'attachments.altTextLabel',
+        hintKey: 'attachments.altTextHint',
+        confirmKey: 'attachments.insert',
+        initialValue: fallback,
+      });
+      if (alt === undefined) {
+        return;
+      }
       this.insertMarkdown.emit(`![${alt}](${item.path})`);
       return;
     }
@@ -272,14 +289,19 @@ export class AttachmentsPanelComponent {
   }
 
   async rename(item: AttachmentInfo): Promise<void> {
-    const name = globalThis.prompt?.('New name', item.filename);
-    if (name === undefined || name === null || name.trim() === '' || name === item.filename) {
+    const name = await this.promptText({
+      titleKey: 'attachments.renameTitle',
+      labelKey: 'attachments.renameLabel',
+      confirmKey: 'attachments.rename',
+      initialValue: item.filename,
+    });
+    if (name === undefined || name === item.filename) {
       return;
     }
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.attachments.rename(this.adrUuid(), item.filename, name.trim());
+      await this.attachments.rename(this.adrUuid(), item.filename, name);
       await this.load();
       this.changed.emit();
     } catch (err) {
@@ -290,8 +312,18 @@ export class AttachmentsPanelComponent {
   }
 
   async remove(item: AttachmentInfo): Promise<void> {
-    const ok = globalThis.confirm?.(`Delete ${item.filename}? A body link will break if it still references the file.`);
-    if (ok !== true) {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        titleKey: 'attachments.deleteTitle',
+        messageKey: 'attachments.deleteConfirm',
+        messageParams: { filename: item.filename },
+        confirmKey: 'attachments.delete',
+        confirmColor: 'warn',
+      },
+    });
+    const confirmed = (await firstValueFrom(dialogRef.afterClosed())) as boolean | undefined;
+    if (confirmed !== true) {
       return;
     }
     this.busy.set(true);
@@ -305,6 +337,14 @@ export class AttachmentsPanelComponent {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private async promptText(data: TextInputDialogData): Promise<string | undefined> {
+    const dialogRef = this.dialog.open(TextInputDialogComponent, {
+      width: '420px',
+      data,
+    });
+    return (await firstValueFrom(dialogRef.afterClosed())) as string | undefined;
   }
 
   private errorKey(err: unknown): string {

@@ -14,6 +14,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatRadioModule } from '@angular/material/radio';
+import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import type { MatSlideToggleChange } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -70,6 +71,7 @@ function utf8ByteLength(value: string): number {
     MatInputModule,
     MatProgressBarModule,
     MatRadioModule,
+    MatSelectModule,
     MatSlideToggleModule,
     MatTooltipModule,
     TranslocoPipe,
@@ -79,8 +81,8 @@ function utf8ByteLength(value: string): number {
   templateUrl: './app-settings.component.html',
   styles: [
     `
-      :host { display: block; padding: 24px; max-width: 980px; margin: 0 auto; }
-      h2 { margin: 0 0 4px; }
+      :host { display: block; width: 100%; max-width: var(--df-content-max); margin: 0 auto; padding: var(--df-space-6); box-sizing: border-box; }
+      h1 { margin: 0 0 4px; font: var(--mat-sys-headline-small); color: var(--mat-sys-on-surface); }
       .intro { margin: 0 0 20px; }
       .section { margin-bottom: 20px; }
       .section mat-card-content { padding-top: 8px; }
@@ -106,16 +108,17 @@ function utf8ByteLength(value: string): number {
       .labels { margin: 8px 0 16px; }
       .label-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
       .label-count { color: var(--mat-sys-on-surface-variant); }
-      .label-chips .remove-label { width: 24px; height: 24px; padding: 2px; }
+      .label-chips .remove-label { width: 32px; height: 32px; padding: 4px; }
       /* The Material icon glyph sits below the optical centre; lift only the
          glyph so the button's hover/ripple target stays centred. */
       .label-chips .remove-label mat-icon { font-size: 16px; width: 16px; height: 16px; transform: translateY(-3px); }
-      .label-add { display: flex; gap: 8px; align-items: center; }
-      .label-add input { flex: 1 1 200px; min-width: 0; padding: 8px; font: inherit; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-sm); background: var(--mat-sys-surface); color: var(--mat-sys-on-surface); }
-      .template-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+      .label-add { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+      .label-add > button { margin-top: 8px; }
+      .label-add-field { flex: 1 1 200px; min-width: 0; }
+      .template-row { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; flex-wrap: wrap; }
       .template-fields { display: flex; flex: 1 1 280px; gap: 8px; min-width: 0; flex-wrap: wrap; }
-      .template-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-      .template-row input { flex: 1 1 140px; min-width: 0; padding: 8px; font: inherit; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-sm); background: var(--mat-sys-surface); color: var(--mat-sys-on-surface); }
+      .template-field { flex: 1 1 160px; min-width: 0; }
+      .template-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: wrap; padding-top: 8px; }
       .toggle-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
       .toggle-row .hint { margin: 0; }
       .ai-options { border: 0; padding: 0; margin: 8px 0 0; min-width: 0; }
@@ -134,7 +137,7 @@ function utf8ByteLength(value: string): number {
       .key-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
       .settings { padding-bottom: 96px; }
       .settings-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
-      .floating-save { position: fixed; left: calc((100% - var(--df-chat-drawer-width, 0px)) / 2); bottom: var(--df-space-4); transform: translateX(-50%); z-index: 10; width: min(calc(100% - var(--df-chat-drawer-width, 0px) - 2 * var(--df-space-6)), 980px); align-items: center; margin: 0; padding: var(--df-space-3) var(--df-space-4); border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-md); background: color-mix(in srgb, var(--mat-sys-surface-container-low) 96%, transparent); box-shadow: 0 8px 24px color-mix(in srgb, var(--mat-sys-shadow, #000) 18%, transparent); backdrop-filter: blur(8px); }
+      .floating-save { position: fixed; left: calc((100% - var(--df-chat-drawer-width, 0px)) / 2); bottom: var(--df-space-4); transform: translateX(-50%); z-index: 10; width: min(calc(100% - var(--df-chat-drawer-width, 0px) - 2 * var(--df-space-6)), var(--df-content-max)); align-items: center; margin: 0; padding: var(--df-space-3) var(--df-space-4); border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-md); background: color-mix(in srgb, var(--mat-sys-surface-container-low) 96%, transparent); box-shadow: 0 8px 24px color-mix(in srgb, var(--mat-sys-shadow, #000) 18%, transparent); backdrop-filter: blur(8px); }
       .floating-save .spacer { flex: 1 1 auto; }
       .app-version { margin: var(--df-space-6) 0 0; text-align: center; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
       .dirty-indicator { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
@@ -168,7 +171,11 @@ function utf8ByteLength(value: string): number {
       .error-state button { margin: 8px; }
       .error-detail { font-family: ui-monospace, monospace; font-size: 13px; }
       @media (prefers-reduced-motion: reduce) { .floating-save { backdrop-filter: none; } }
+      @media (max-width: 720px), (pointer: coarse) {
+        .label-chips .remove-label { width: 44px; height: 44px; }
+      }
       @media (max-width: 720px) {
+        :host { padding: var(--df-space-4); }
         .floating-save { left: var(--df-space-4); right: var(--df-space-4); bottom: var(--df-space-3); width: auto; transform: none; }
         .settings { padding-bottom: 112px; }
         .template-fields { flex-basis: 100%; }
@@ -682,8 +689,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     }
   }
 
-  setProvider(event: Event): void {
-    const next = (event.target as HTMLSelectElement).value;
+  setProvider(next: string): void {
     if (next === this.aiProvider()) {
       return;
     }
@@ -697,8 +703,8 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     this.reloadModelCatalogs();
   }
 
-  setOpencodePlan(event: Event): void {
-    this.aiOpencodePlan.set((event.target as HTMLSelectElement).value);
+  setOpencodePlan(plan: string): void {
+    this.aiOpencodePlan.set(plan);
     this.connectionTestResult.set(null);
     this.reloadModelCatalogs();
   }
@@ -849,8 +855,8 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     if (value !== undefined) this.aiSearchAnswerPrompt.set(value);
   }
 
-  setWebSearchProvider(event: Event): void {
-    this.aiWebSearchProvider.set((event.target as HTMLSelectElement).value);
+  setWebSearchProvider(provider: string): void {
+    this.aiWebSearchProvider.set(provider);
   }
 
   /** Numbers below the accepted minimum fall back to 0 ("use the default"). */

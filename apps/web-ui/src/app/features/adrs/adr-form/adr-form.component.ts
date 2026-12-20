@@ -9,6 +9,7 @@ import {
   signal,
   untracked,
   viewChild,
+  ElementRef,
   type OnInit,
 } from '@angular/core';
 import { form, FormField } from '@angular/forms/signals';
@@ -72,6 +73,8 @@ export const ISO_DATE_FORMATS: MatDateFormats = {
 const VALIDATE_DEBOUNCE_MS = 3000;
 const LABEL_SUGGEST_DEBOUNCE_MS = 1500;
 const MIN_LABEL_SUGGEST_BODY_CHARS = 20;
+/** Let the drawer open and its findings render before moving focus. */
+const META_FOCUS_DELAY_MS = 150;
 
 export type ConflictDialogResult = 'cancel' | 'reload' | 'overwrite';
 export type TemplateChangeDialogResult = 'change' | 'stay';
@@ -222,7 +225,7 @@ interface AdrFormModel {
         min-height: 0;
         gap: var(--df-space-2);
         padding: var(--df-space-3) var(--df-space-6) var(--df-space-6);
-        max-width: 1680px;
+        max-width: var(--df-content-max);
         margin: 0 auto;
       }
       .schema-rejection {
@@ -233,6 +236,33 @@ interface AdrFormModel {
         background: var(--mat-sys-error-container);
         color: var(--mat-sys-on-error-container);
         font-size: 13px;
+      }
+      .validation-summary {
+        display: flex;
+        align-items: center;
+        gap: var(--df-space-2);
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+        padding: 6px 12px;
+        border: 1px solid color-mix(in srgb, var(--mat-sys-error) 35%, transparent);
+        border-radius: var(--df-radius-sm);
+        background: var(--mat-sys-error-container);
+        color: var(--mat-sys-on-error-container);
+        font: var(--mat-sys-body-small);
+      }
+      .validation-summary mat-icon { font-size: 18px; width: 18px; height: 18px; }
+      .details-button.has-errors { border-color: var(--mat-sys-error); color: var(--mat-sys-error); }
+      .details-error-count {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--mat-sys-error);
+        color: var(--mat-sys-on-error);
+        font: var(--mat-sys-label-small);
       }
       .filename-banner {
         display: flex;
@@ -366,8 +396,8 @@ interface AdrFormModel {
       .role-actions { margin: 4px 0 0; }
       .error-state { text-align: center; padding: 48px; color: var(--mat-sys-error); }
       @media (max-width: 900px) {
-        .editor-page { padding: var(--df-space-2) var(--df-space-3) var(--df-space-4); }
-        .refresh-banner { margin: 0 var(--df-space-3); }
+        .editor-page { padding: var(--df-space-4); }
+        .refresh-banner { margin: 0 var(--df-space-4); }
         .surface-toggle button { padding: 6px 8px; }
         .template-field { width: 100%; }
         .toolbar-actions { width: 100%; margin-left: 0; }
@@ -406,6 +436,7 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
   private readonly tAttachmentUploadFailed = translateSignal('adr.form.attachmentUploadFailed');
   private readonly templateSelect = viewChild<MatSelect>('templateSelect');
   private readonly metaDrawer = viewChild<MatSidenav>('metaDrawer');
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   private readonly tUpdateFailed = translateSignal('adr.form.updateFailed');
   private readonly tCreateFailed = translateSignal('adr.form.createFailed');
@@ -576,6 +607,26 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
   });
 
   readonly findings = signal<Finding[]>([]);
+  /** Fields rendered inside the metadata drawer rather than the main form. */
+  private static readonly META_FIELDS = new Set([
+    'status',
+    'date',
+    'supersededBy',
+    'notes',
+    'labels',
+    'decision-makers',
+    'consulted',
+    'informed',
+  ]);
+  readonly blockingErrorCount = computed(
+    () => this.findings().filter(finding => finding.severity === 'error' && finding.field !== 'filename').length,
+  );
+  readonly metaErrorCount = computed(
+    () =>
+      this.findings().filter(
+        finding => finding.severity === 'error' && AdrFormComponent.META_FIELDS.has(finding.field ?? ''),
+      ).length,
+  );
   /** Field-level detail when the draft does not satisfy the API schema (422). */
   readonly schemaRejection = signal<string | null>(null);
   readonly findingsByField = computed(() => {
@@ -881,6 +932,33 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
     return this.findingsByField().get(field) ?? [];
   }
 
+  /** Opens the metadata drawer and focuses its first blocking finding. */
+  openDetailsForErrors(): void {
+    const drawer = this.metaDrawer();
+    if (!drawer) {
+      return;
+    }
+    if (drawer.opened) {
+      this.scheduleMetaFocus();
+    } else {
+      void drawer.open();
+    }
+  }
+
+  /** On drawer open, focus the first error or the close button. */
+  onMetaDrawerOpened(): void {
+    this.scheduleMetaFocus();
+  }
+
+  /** Wait for the drawer and its rendered findings before focusing them. */
+  private scheduleMetaFocus(): void {
+    globalThis.setTimeout(() => {
+      const root = this.host.nativeElement.querySelector<HTMLElement>('.meta-sheet');
+      const firstError = root?.querySelector<HTMLElement>('.lint-finding.lint-error');
+      (firstError ?? root?.querySelector<HTMLElement>('.meta-sheet-head button'))?.focus();
+    }, META_FOCUS_DELAY_MS);
+  }
+
   async suggestLabels(): Promise<void> {
     if (!this.aiAvailable() || this.availableLabels().length === 0) {
       return;
@@ -1092,6 +1170,9 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
     // accepts the write, and the fixer repairs the filename afterwards. Only
     // real field errors block a save.
     if (findings.some(f => f.severity === 'error' && f.field !== 'filename')) {
+      if (findings.some(f => f.severity === 'error' && AdrFormComponent.META_FIELDS.has(f.field ?? ''))) {
+        this.openDetailsForErrors();
+      }
       this.snackBar.open(this.tValidationBlocked(), undefined, { duration: 4000 });
       return false;
     }

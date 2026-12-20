@@ -110,8 +110,8 @@ test.describe('Corpus lint surface', () => {
       const deleteButton = unreferenced.locator('[data-testid^="lint-delete-"]');
       await expect(deleteButton).toBeVisible();
 
-      page.once('dialog', dialog => void dialog.accept());
       await deleteButton.click();
+      await page.getByRole('dialog').getByRole('button', { name: t('lint.deleteAttachment') }).click();
       await expect(page.locator('.lint-file').filter({ hasText: 'attachmentUnreferenced' })).toHaveCount(0);
       expect((await listAttachments(seed.id)).body).toEqual([]);
     } finally {

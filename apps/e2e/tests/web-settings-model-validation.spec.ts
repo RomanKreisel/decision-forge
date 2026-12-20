@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { deleteAiKey, getConfig, setAiKey } from '../helpers/api';
 import { t } from '../helpers/i18n';
 import { loadState } from '../helpers/runtime';
-import { expectSnackbar, gotoApp } from '../helpers/ui';
+import { expectSnackbar, gotoApp, matSelect } from '../helpers/ui';
 
 /**
  * The Settings page must not persist a model that the selected provider no
@@ -43,7 +43,7 @@ test.describe.serial('settings model availability', () => {
       await setAiKey('e2e-dummy-key', 'openrouter');
 
       await gotoApp(page, '/settings');
-      await expect(page.locator('#aiProvider')).toHaveValue('opencode');
+      await expect(page.locator('#aiProvider')).toContainText('OpenCode');
 
       const stagedProviders: string[] = [];
       await page.route('**/api/ai/models**', async route => {
@@ -59,8 +59,8 @@ test.describe.serial('settings model availability', () => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(models) });
       });
 
-      await page.locator('#aiProvider').selectOption('openrouter');
-      await expect(page.locator('#aiProvider')).toHaveValue('openrouter');
+      await matSelect(page, page.locator('#aiProvider'), 'OpenRouter');
+      await expect(page.locator('#aiProvider')).toContainText('OpenRouter');
       await expect.poll(() => stagedProviders).toContain('openrouter');
       expect(stagedProviders).not.toContain('opencode');
 
@@ -102,7 +102,7 @@ test.describe.serial('settings model availability', () => {
 
       await gotoApp(page, '/settings');
       await expect(page.locator('#adrDir')).not.toHaveValue('');
-      await expect(page.locator('#aiProvider')).toHaveValue('openrouter');
+      await expect(page.locator('#aiProvider')).toContainText('OpenRouter');
 
       // Make the form dirty with a valid, visible field; the model error is
       // discovered on save, not while the advanced panel is still collapsed.

@@ -14,9 +14,25 @@ function wasSeen(): boolean {
   }
 }
 
+/** The intro belongs to the main ADR list only; deep links skip it. */
+function isMainEntryPath(): boolean {
+  try {
+    const path = globalThis.location?.pathname ?? '/';
+    return path === '' || path === '/';
+  } catch {
+    return true;
+  }
+}
+
 @Injectable({ providedIn: 'root' })
 export class IntroStateService {
   readonly done = signal(wasSeen());
+
+  constructor() {
+    if (!this.done() && !isMainEntryPath()) {
+      this.markDone();
+    }
+  }
 
   markDone(): void {
     try {

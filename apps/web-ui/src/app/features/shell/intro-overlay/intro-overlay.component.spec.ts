@@ -101,4 +101,12 @@ describe('IntroOverlayComponent', () => {
 
     expect(component.leaving()).toBe(true);
   });
+
+  it('dismisses immediately when the overlay is clicked', () => {
+    const fixture = TestBed.createComponent(IntroOverlayComponent);
+    fixture.detectChanges();
+    const overlay = fixture.nativeElement.querySelector('.intro-overlay') as HTMLElement;
+    overlay.click();
+    expect(introState.done()).toBe(true);
+  });
 });

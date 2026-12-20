@@ -87,6 +87,22 @@ samp {
   gap: var(--df-space-4);
 }
 
+/* Shared page shell: every route aligns to the same content width and
+   responsive page padding, while a route may keep a narrower reading column. */
+.df-page {
+  width: 100%;
+  max-width: var(--df-content-max);
+  margin: 0 auto;
+  padding: var(--df-space-6);
+  box-sizing: border-box;
+}
+
+@media (max-width: 720px) {
+  .df-page {
+    padding: var(--df-space-4);
+  }
+}
+
 .material-icons {
   font-family: 'Material Icons';
   font-weight: normal;
