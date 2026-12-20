@@ -71,5 +71,5 @@ docs/assets/decision-forge-demo-poster.png
 
 # Local-only planning notes
 plans/
-# Full code review reports (local only)
-/reviews/code-review-20261219/
+# Local-only code review reports
+reviews/

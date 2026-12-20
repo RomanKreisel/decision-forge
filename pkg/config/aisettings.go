@@ -393,6 +393,10 @@ func cleanDefaultAIPrompts(projectRoot string) error {
 	if err := yaml.Unmarshal(data, &settings); err != nil {
 		return fmt.Errorf("parse ai-settings: %w", err)
 	}
+	// Preserve the original YAML node tree (comments, unknown keys, key order)
+	// when removing default prompt keys; without raw the save would rewrite
+	// from the typed struct and drop hand-written content.
+	settings.raw = data
 	settings.ApplyDefaults()
 	return SaveAISettings(&settings, projectRoot)
 }

@@ -24,7 +24,6 @@ exclude_dir = [
   "docs",
   "node_modules",
   "plans",
-  "reboot",
   "reviews",
   "tmp",
 ]

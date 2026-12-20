@@ -1,11 +1,7 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import { getAdrPreview } from './api/generated';
+import { apiErrorDetail } from './api/transport';
 import { LogService } from './log.service';
-
-export interface AdrPreviewResponse {
-  preview: string;
-}
 
 /**
  * Short AI preview for the single-ADR reading surface. The server caches the
@@ -14,15 +10,18 @@ export interface AdrPreviewResponse {
  */
 @Injectable({ providedIn: 'root' })
 export class AdrPreviewService {
-  private readonly http = inject(HttpClient);
   private readonly log = inject(LogService).getInstance('AdrPreviewService');
 
   async preview(adrUuid: string): Promise<string> {
     try {
-      const body = await firstValueFrom(
-        this.http.get<AdrPreviewResponse>(`/api/adrs/${encodeURIComponent(adrUuid)}/preview`),
-      );
-      return typeof body?.preview === 'string' ? body.preview : '';
+      const result = await getAdrPreview({ path: { adrUuid } });
+      if (result.error || result.data === undefined) {
+        const detail = apiErrorDetail(result.error, result.response?.status);
+        throw new Error(detail === '' ? 'unknown error' : detail, {
+          cause: { status: result.response?.status },
+        });
+      }
+      return result.data.preview;
     } catch (err) {
       this.log.debug('loading ADR preview failed', err);
       throw err;

@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. The event names are part of the API contract; the exact JSON schema is defined in the contract step.
+  The event names are part of the API contract; the exact JSON schema is defined in the contract step.
 labels:
   - Technology
   - AI

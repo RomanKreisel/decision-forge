@@ -67,6 +67,9 @@ func updateAdrTool(deps Deps) *Tool {
 			if !patch.hasChanges() {
 				return agent.ToolResult{}, fmt.Errorf("update_adr needs at least one changed field; the call contained only the reference and summary. To replace or merge the body, send the complete Markdown body in \"body\"; omitting body keeps the current body")
 			}
+			if patch.Body != nil && strings.TrimSpace(*patch.Body) == "" {
+				return agent.ToolResult{}, fmt.Errorf("update_adr body must not be empty or whitespace-only; omit body to keep the current body or send the complete Markdown body to replace it")
+			}
 			return applyAdrChanges(ctx, deps, adrChangeSetArgs{
 				Changes: []adrChangeArg{{Operation: "update", Reference: patch.Reference, adrArgs: patch.toArgs()}},
 				Summary: patch.Summary,

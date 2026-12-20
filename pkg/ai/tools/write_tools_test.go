@@ -91,6 +91,37 @@ func TestUpdateAdrRejectsSummaryOnlyCall(t *testing.T) {
 	}
 }
 
+func TestUpdateAdrRejectsWhitespaceOnlyBodyWithoutWriting(t *testing.T) {
+	repo, _ := toolRepo(t)
+	tool, store := newEditTool(t, repo, "update_adr")
+	before, _, err := repo.GetByUUID("11111111-1111-4111-8111-111111111111")
+	if err != nil {
+		t.Fatalf("get current ADR: %v", err)
+	}
+	encoded, err := json.Marshal(map[string]any{
+		"reference": "11111111-1111-4111-8111-111111111111",
+		"body":      "  \n\t\n",
+		"summary":   "Attempt to wipe the body",
+	})
+	if err != nil {
+		t.Fatalf("marshal args: %v", err)
+	}
+	if _, err := tool.Run(context.Background(), string(encoded)); err == nil ||
+		!strings.Contains(err.Error(), "whitespace-only") {
+		t.Fatalf("update error = %v, want a whitespace-only body refusal", err)
+	}
+	after, _, err := repo.GetByUUID("11111111-1111-4111-8111-111111111111")
+	if err != nil {
+		t.Fatalf("get ADR after rejected update: %v", err)
+	}
+	if after.Body != before.Body {
+		t.Fatalf("body changed from %q to %q after rejected update", before.Body, after.Body)
+	}
+	if groups, listErr := store.ListGroups(); listErr != nil || len(groups) != 0 {
+		t.Fatalf("groups = %+v, err = %v; want no recorded change", groups, listErr)
+	}
+}
+
 func TestUpdateAdrRejectsUnchangedBody(t *testing.T) {
 	repo, _ := toolRepo(t)
 	tool, store := newEditTool(t, repo, "update_adr")

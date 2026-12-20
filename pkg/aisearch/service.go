@@ -144,10 +144,7 @@ func (s *Service) FallbackWithOptions(ctx context.Context, query string, entries
 		for _, hit := range selected {
 			ids = append(ids, hit.ID)
 		}
-		if setter, ok := s.completer.(provider.SessionSetter); ok {
-			setter.SetSessionID(sessionid.ADRs(ids))
-		}
-		result.Answer = s.answer(ctx, query, selected)
+		result.Answer = s.answer(provider.WithSessionID(ctx, sessionid.ADRs(ids)), query, selected)
 	}
 	return result, nil
 }
@@ -190,10 +187,8 @@ func (s *Service) selectCatalogBatch(ctx context.Context, query string, batch []
 	if err != nil {
 		return nil, errors.New("could not encode the summary catalog request")
 	}
-	if setter, ok := s.completer.(provider.SessionSetter); ok {
-		setter.SetSessionID(sessionid.ADRs(ids))
-	}
-	text, _, err := s.completer.CompleteChat(ctx, s.model, []provider.Message{
+	requestCtx := provider.WithSessionID(ctx, sessionid.ADRs(ids))
+	text, _, err := s.completer.CompleteChat(requestCtx, s.model, []provider.Message{
 		{Role: provider.RoleSystem, Content: s.rerankPrompt + "\n\n" + summaryCatalogRule},
 		{Role: provider.RoleUser, Content: string(payload)},
 	}, true)
@@ -266,17 +261,16 @@ func (s *Service) OrganizeWithOptions(ctx context.Context, query string, candida
 		return result
 	}
 
-	// Rerank and answer for one search share a session derived from the
-	// candidate ADR IDs, so retries of the same candidate set stay coherent.
-	if setter, ok := s.completer.(provider.SessionSetter); ok {
-		ids := make([]string, 0, len(hits))
-		for _, hit := range hits {
-			ids = append(ids, hit.ID)
-		}
-		setter.SetSessionID(sessionid.ADRs(ids))
+	// Rerank and answer for one search share a request-scoped session derived
+	// from the candidate ADR IDs, so retries of the same candidate set stay
+	// coherent without mutating adapter state shared by other requests.
+	ids := make([]string, 0, len(hits))
+	for _, hit := range hits {
+		ids = append(ids, hit.ID)
 	}
+	requestCtx := provider.WithSessionID(ctx, sessionid.ADRs(ids))
 
-	reranked, ok, reason := s.rerank(ctx, query, hits)
+	reranked, ok, reason := s.rerank(requestCtx, query, hits)
 	if !ok {
 		result.Hits = hits
 		result.Fallback = true
@@ -285,7 +279,7 @@ func (s *Service) OrganizeWithOptions(ctx context.Context, query string, candida
 	}
 	result.Hits = reranked
 	if s.answerPrompt != "" && (opts.ForceAnswer || IsQuestion(query)) {
-		result.Answer = s.answer(ctx, query, reranked)
+		result.Answer = s.answer(requestCtx, query, reranked)
 	}
 	return result
 }

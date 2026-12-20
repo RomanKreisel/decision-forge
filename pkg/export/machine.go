@@ -31,6 +31,8 @@ type indexADR struct {
 	Consulted      []indexRoleMember `json:"consulted,omitempty"`
 	Informed       []indexRoleMember `json:"informed,omitempty"`
 	Summary        string            `json:"summary,omitempty"`
+	SummaryIsAI    bool              `json:"summaryIsAIGenerated,omitempty"`
+	SummaryLabel   string            `json:"summaryLabel,omitempty"`
 	Labels         []string          `json:"labels,omitempty"`
 	URL            string            `json:"url"`
 	MarkdownURL    string            `json:"markdownUrl"`
@@ -46,6 +48,13 @@ type indexDocument struct {
 	} `json:"site"`
 	GeneratedAt string     `json:"generatedAt"`
 	ADRs        []indexADR `json:"adrs"`
+}
+
+func summaryLabel(hasSummary bool, language string) string {
+	if !hasSummary {
+		return ""
+	}
+	return labels(language)["aiBadge"]
 }
 
 func indexRoleMembers(members []adr.RoleMember) []indexRoleMember {
@@ -67,7 +76,9 @@ func (g *generator) writeMachine(pages []*adrPage, pageNames map[string]string) 
 	for _, p := range pages {
 		item := indexADR{
 			ID: p.ID, Title: p.Title, Status: p.Status, Date: p.Date,
-			Notes: p.Notes, Summary: p.Summary, Labels: labelNames(p.Labels),
+			Notes: p.Notes, Summary: p.Summary,
+			SummaryIsAI: p.HasSummary, SummaryLabel: summaryLabel(p.HasSummary, g.opts.Language),
+			Labels:         labelNames(p.Labels),
 			DecisionMakers: indexRoleMembers(p.DecisionMakers),
 			Consulted:      indexRoleMembers(p.Consulted),
 			Informed:       indexRoleMembers(p.Informed),
@@ -105,7 +116,7 @@ func (g *generator) writeMachine(pages []*adrPage, pageNames map[string]string) 
 		source := g.sourcePath(p.ID)
 		data, err := os.ReadFile(source)
 		if err != nil {
-			g.warnings = append(g.warnings, Warning{Code: "missingSource", ADRID: p.ID, Message: fmt.Sprintf("read source for llms-full: %v", err)})
+			g.warnings = append(g.warnings, Warning{Code: "missingSource", ADRID: p.ID, Message: fmt.Sprintf("read source for llms-full: %s", sourceErrorDetail(err))})
 			continue
 		}
 		full.WriteString("---\n\n")

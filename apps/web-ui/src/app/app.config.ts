@@ -19,6 +19,7 @@ import { routes } from './app.routes';
 import { translocoProviders } from './core/transloco.config';
 import { UiPreferencesService } from './core/ui-preferences.service';
 import { WebLifecycleService } from './core/web-lifecycle.service';
+import { ApiTransportService } from './core/api-transport.service';
 
 /**
  * Runs before the first render: authenticates (exchanging a one-time
@@ -29,8 +30,10 @@ import { WebLifecycleService } from './core/web-lifecycle.service';
  * start, answer 401, and always show the "defaults used" warning.
  */
 export async function initializeApp(): Promise<void> {
-  // Resolve both services before the first await; `inject()` is only valid in
-  // the synchronous initialization context.
+  // Resolve all services before the first await; `inject()` is only valid in
+  // the synchronous initialization context. The transport configures the
+  // generated client before the lifecycle probe issues any request.
+  inject(ApiTransportService);
   const lifecycle = inject(WebLifecycleService);
   const preferences = inject(UiPreferencesService);
   try {

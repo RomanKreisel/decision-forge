@@ -16,7 +16,7 @@ labels:
 
 ## Context
 
-The reference format for ADR linking (same-org and cross-org) is defined in the [ADR Structure Definition](adr-structure-definition-pre-reboot_39322cbe-0537-4d4d-a1c4-87ea97e3e0b7.md). This ADR covers additional rules that build on that foundation.
+The reference format for ADR linking (same-org and cross-org) is defined in the [ADR Structure Definition (legacy)](adr-structure-definition-legacy_39322cbe-0537-4d4d-a1c4-87ea97e3e0b7.md). This ADR covers additional rules that build on that foundation.
 
 ## Decision
 
@@ -65,5 +65,5 @@ When an ADR's title is edited, its filename changes (the kebab-case portion upda
 
 ## Relations
 
-- [ADR Structure Definition](adr-structure-definition-pre-reboot_39322cbe-0537-4d4d-a1c4-87ea97e3e0b7.md) – Defines the reference format this ADR builds upon
+- [ADR Structure Definition (legacy)](adr-structure-definition-legacy_39322cbe-0537-4d4d-a1c4-87ea97e3e0b7.md) – Defines the reference format this ADR builds upon
 - [organization-based-isolation-for-adr-workspaces](organization-based-isolation-for-adr-workspaces_390c7640-c057-409e-b5d8-94404aee87a2.md) – Defines organization isolation and parent-org relationships that enable cross-org references

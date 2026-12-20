@@ -1077,10 +1077,10 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
       '/api/config',
       '/api/adr-template',
     ]));
-    // The SSE chat endpoint is the documented generated-client exception and
-    // stays outside the OpenAPI contract; the retired search version is gone.
+    // The SSE chat endpoint is the generated-client transport exception, but
+    // it is part of the published contract; the retired search version is gone.
     expect(Object.keys(parsed.paths).some(route => route.startsWith('/api/adrs/search'))).toBe(false);
-    expect(Object.keys(parsed.paths).some(route => route === '/api/ai/chat')).toBe(false);
+    expect(Object.keys(parsed.paths).some(route => route === '/api/ai/chat')).toBe(true);
     expect(Object.keys(parsed.paths).some(route => route.includes('orgs'))).toBe(false);
   });
 

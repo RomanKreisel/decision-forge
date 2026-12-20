@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // ExportMode controls summary resolution for an export.
@@ -42,6 +44,9 @@ type ExportResolution struct {
 // Cached returns current cached summaries for ids and the ids that need
 // generation. It never calls a model and never writes.
 func (s *Service) Cached(ids []string) (map[string]Summary, []string, error) {
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return nil, nil, err
+	}
 	documents, err := s.documentsFor(ids)
 	if err != nil {
 		return nil, nil, err
@@ -49,7 +54,7 @@ func (s *Service) Cached(ids []string) (map[string]Summary, []string, error) {
 	out := make(map[string]Summary, len(documents))
 	missing := make([]string, 0)
 	for _, doc := range documents {
-		if cached, ok := readSidecar(doc.path, s.model, doc.hash); ok {
+		if cached, ok := readSidecar(s.adrDir, doc.path, s.model, doc.hash); ok {
 			out[doc.adr.Frontmatter.ID] = cached
 		} else {
 			missing = append(missing, doc.adr.Frontmatter.ID)
@@ -66,6 +71,9 @@ func (s *Service) GenerateIDs(ctx context.Context, ids []string, writeCache bool
 	if s.completer == nil {
 		return nil, errors.New("summary provider client is unavailable")
 	}
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return nil, err
+	}
 	documents, err := s.documentsFor(ids)
 	if err != nil {
 		return nil, err
@@ -73,7 +81,7 @@ func (s *Service) GenerateIDs(ctx context.Context, ids []string, writeCache bool
 	out := make(map[string]Summary, len(documents))
 	missing := make([]*document, 0)
 	for _, doc := range documents {
-		if cached, ok := readSidecar(doc.path, s.model, doc.hash); ok {
+		if cached, ok := readSidecar(s.adrDir, doc.path, s.model, doc.hash); ok {
 			out[doc.adr.Frontmatter.ID] = cached
 		} else {
 			missing = append(missing, doc)
@@ -102,8 +110,11 @@ func (s *Service) GenerateIDs(ctx context.Context, ids []string, writeCache bool
 			if !cacheWritable {
 				continue
 			}
-			if writeErr := writeSidecar(doc.path, s.model, doc.hash, summary); writeErr != nil {
+			if writeErr := writeSidecar(s.adrDir, doc.path, s.model, doc.hash, summary); writeErr != nil {
 				cacheWritable = false
+				if errors.Is(writeErr, fsutil.ErrUnsafePath) && firstErr == nil {
+					firstErr = fmt.Errorf("write summary sidecar: %w", writeErr)
+				}
 			}
 		}
 		if ctx.Err() != nil {
@@ -119,6 +130,41 @@ func (s *Service) GenerateIDs(ctx context.Context, ids []string, writeCache bool
 		}
 	}
 	return out, nil
+}
+
+// EnrichLimited resolves cached summaries for the whole corpus and generates
+// at most maxDocuments missing or stale ones in one call. It never sends more
+// than maxDocuments documents to the provider; partial results are returned
+// together with the error. It is the bounded path for tool-triggered listing
+// enrichment, where regenerating the whole corpus would be unbounded work.
+func (s *Service) EnrichLimited(ctx context.Context, maxDocuments int) (map[string]Summary, error) {
+	if maxDocuments < 1 {
+		maxDocuments = 1
+	}
+	cached, missing, err := s.Cached(nil)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Summary, len(cached)+maxDocuments)
+	for id, summary := range cached {
+		out[id] = summary
+	}
+	if len(missing) == 0 || s.completer == nil {
+		return out, nil
+	}
+	if len(missing) > maxDocuments {
+		missing = missing[:maxDocuments]
+	}
+	ids := make([]string, 0, len(cached)+len(missing))
+	for id := range cached {
+		ids = append(ids, id)
+	}
+	ids = append(ids, missing...)
+	generated, genErr := s.GenerateIDs(ctx, ids, true)
+	for id, summary := range generated {
+		out[id] = summary
+	}
+	return out, genErr
 }
 
 // ResolveForExport applies the off/auto/require policy. Generation only covers

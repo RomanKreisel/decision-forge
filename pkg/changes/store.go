@@ -299,6 +299,7 @@ func (s *Store) AppendRecordWithPolicy(record Record, autoKeep bool) (AppendResu
 			ADRUUID:         record.ADRUUID,
 			TemplateName:    record.TemplateName,
 			Path:            record.Path,
+			OriginOperation: record.Operation,
 			BaseContent:     record.PreContent,
 			AcceptedContent: record.PreContent,
 			LayoutVersion:   ChangeSetLayoutVersion,
@@ -316,8 +317,17 @@ func (s *Store) AppendRecordWithPolicy(record Record, autoKeep bool) (AppendResu
 		// concurrent writer; reconcile before accepting another write.
 		return result, ErrConflict
 	}
+	if chain.OriginOperation == "" && len(chain.Records) > 0 {
+		chain.OriginOperation = chain.Records[0].Operation
+	}
 	accepted := chain.AcceptedContent
-	if accepted == "" && len(chain.Records) == 0 && record.PreContent != "" {
+	if accepted == "" && len(chain.Records) == 0 && record.PreContent != "" && record.Operation != OpCreate && !chain.isCreateOrigin(&record) {
+		accepted = record.PreContent
+	}
+	if record.Operation == OpDelete && chain.isCreateOrigin(&record) && accepted == "" && record.PreContent != "" {
+		// A delete right after a pending create would cancel out to an empty
+		// block diff and lose the delete's undo. Keep the created content as
+		// the accepted baseline so reverting the delete recreates the file.
 		accepted = record.PreContent
 	}
 	blocks, blockErr := ComputeBlocks(record.Path, accepted, record.PostContent)
@@ -410,6 +420,9 @@ func (s *Store) MarkApplied(recordID string) error {
 			record := *chain.PendingRecord
 			record.Applied = true
 			chain.PendingRecord = nil
+			if chain.OriginOperation == "" {
+				chain.OriginOperation = record.Operation
+			}
 			if len(record.Blocks) == 0 {
 				// The write left no undecided differences: nothing to review.
 				return s.deleteChainLocked(chain.ID)

@@ -8,7 +8,6 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Implemented with the plan at plans/20261129-mermaid-diagrams-in-adrs.md.
   The browser uses the official Mermaid package; the static exporter uses a
   pure Go renderer so exported sites stay JavaScript-free.
 labels:

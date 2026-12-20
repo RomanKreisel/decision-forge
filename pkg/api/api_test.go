@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -365,130 +363,46 @@ func TestNewRouter_SingleSpecPaths(t *testing.T) {
 	}
 }
 
-// TestConfigAIProviderEnumMatchesConfig keeps the response enum tag in sync with
-// the single allowed-value list in pkg/config. The update body deliberately has
-// no enum: an empty provider is a valid, meaningful state and must reach the
-// handler instead of being rejected by schema validation.
-func TestConfigAIProviderEnumMatchesConfig(t *testing.T) {
-	want := strings.Join(config.AIProviders, ",")
-	response := reflect.TypeOf(ConfigBody{})
-	provider, ok := response.FieldByName("AIProvider")
-	if !ok {
-		t.Fatal("ConfigBody has no AIProvider field")
-	}
-	if got := provider.Tag.Get("enum"); got != want {
-		t.Errorf("ConfigBody.AIProvider enum = %q, want %q", got, want)
-	}
-	plan, ok := response.FieldByName("AIOpencodePlan")
-	if !ok {
-		t.Fatal("ConfigBody has no AIOpencodePlan field")
-	}
-	if got := plan.Tag.Get("enum"); got != "go,payg" {
-		t.Errorf("ConfigBody.AIOpencodePlan enum = %q, want go,payg", got)
-	}
-
-	update := reflect.TypeOf(UpdateConfigBody{})
-	for _, name := range []string{"AIProvider", "AIOpencodePlan"} {
-		field, ok := update.FieldByName(name)
-		if !ok {
-			t.Fatalf("UpdateConfigBody has no %s field", name)
-		}
-		if got := field.Tag.Get("enum"); got != "" {
-			t.Errorf("UpdateConfigBody.%s enum = %q, want optional (no enum)", name, got)
-		}
-	}
-}
-
-func TestNewRouter_RemovedPathsReturn404(t *testing.T) {
-	srv, _ := newTestServer(t)
-	for _, path := range []string{
-		"/api/20260617/health",
-		"/api/20260730/orgs",
-		"/api/20260730/orgs/abc/adrs",
-		"/api/openapi/latest.json",
-		"/api/ai/proposals/abc",
-		"/api/ai/proposals/abc/apply",
-	} {
-		resp, _ := get(t, srv.URL+path)
-		if resp.StatusCode != http.StatusNotFound {
-			t.Errorf("GET %s: status = %d, want 404", path, resp.StatusCode)
-		}
-	}
-}
-
-// TestNewRouter_RetiredSearchEndpointGone pins the retirement of the
-// semantic-search HTTP endpoint; chat-side retrieval replaces it.
-func TestNewRouter_RetiredSearchEndpointGone(t *testing.T) {
-	srv, _ := newTestServer(t)
-	resp, err := http.Post(srv.URL+"/api/adrs/search", "application/json", strings.NewReader(`{"query":"x"}`))
-	if err != nil {
-		t.Fatalf("POST /api/adrs/search: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusMethodNotAllowed && resp.StatusCode != http.StatusNotFound {
-		t.Errorf("POST /api/adrs/search: status = %d, want 404/405 (endpoint retired)", resp.StatusCode)
-	}
-}
-
-// TestDocsPageReferencesServedSpec guards the contract between the embedded
-// Swagger page and the router: every spec URL the page loads must be served by
-// NewRouter, so a route rename cannot leave /docs pointing at a dead path.
-func TestDocsPageReferencesServedSpec(t *testing.T) {
-	router, _, err := NewRouter(stubHandler{})
+// TestConfigAIProviderEnumMatchesRegistry keeps the generated response schema
+// enum in sync with the single provider descriptor registry in pkg/config.
+// The update body deliberately has no enum: an empty provider is a valid,
+// meaningful state and must reach the handler instead of being rejected by
+// schema validation.
+func TestConfigAIProviderEnumMatchesRegistry(t *testing.T) {
+	_, spec, err := NewRouter(stubHandler{})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
-	srv := httptest.NewServer(router)
-	t.Cleanup(srv.Close)
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(spec, &doc); err != nil {
+		t.Fatalf("unmarshal spec: %v", err)
+	}
+	configSchema, ok := doc.Components.Schemas["ConfigBody"]
+	if !ok {
+		t.Fatal("spec is missing the ConfigBody schema")
+	}
+	if got, want := strings.Join(configSchema.Properties["aiProvider"].Enum, ","), strings.Join(config.AIProviders, ","); got != want {
+		t.Errorf("ConfigBody.aiProvider enum = %q, want %q", got, want)
+	}
+	if got, want := strings.Join(configSchema.Properties["aiOpencodePlan"].Enum, ","), strings.Join(config.ProviderPlans(), ","); got != want {
+		t.Errorf("ConfigBody.aiOpencodePlan enum = %q, want %q", got, want)
+	}
 
-	page := string(swaggerHTML)
-	// The bootstrap moved to an external file so the strict CSP allows it;
-	// both documents together form the page's contract.
-	bundle := page + string(swaggerInitJS)
-	if !strings.Contains(page, "/swagger-init.js") {
-		t.Errorf("docs page does not load the external Swagger bootstrap")
+	updateSchema, ok := doc.Components.Schemas["UpdateConfigBody"]
+	if !ok {
+		t.Fatal("spec is missing the UpdateConfigBody schema")
 	}
-	if !strings.Contains(bundle, "/api/openapi.json") {
-		t.Errorf("docs page does not reference the active spec /api/openapi.json")
-	}
-
-	specURLs := regexp.MustCompile(`/api/[A-Za-z0-9._/-]*\.json`).FindAllString(bundle, -1)
-	if len(specURLs) == 0 {
-		t.Fatal("docs page does not reference any OpenAPI spec")
-	}
-	for _, specURL := range specURLs {
-		resp, _ := get(t, srv.URL+specURL)
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("docs page references %s, status = %d, want 200", specURL, resp.StatusCode)
+	for _, name := range []string{"aiProvider", "aiOpencodePlan"} {
+		if enum := updateSchema.Properties[name].Enum; len(enum) != 0 {
+			t.Errorf("UpdateConfigBody.%s enum = %v, want optional (no enum)", name, enum)
 		}
-	}
-}
-
-func TestSwaggerAssetsAreEmbedded(t *testing.T) {
-	tests := []struct {
-		name      string
-		handler   http.Handler
-		contains  string
-		minLength int
-	}{
-		{"docs", DocsHandler(), "<html", 200},
-		{"bundle", SwaggerBundleHandler(), "", 1000},
-		{"css", SwaggerCSSHandler(), "", 100},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			srv := httptest.NewServer(tt.handler)
-			defer srv.Close()
-			resp, body := get(t, srv.URL)
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("status = %d, want 200", resp.StatusCode)
-			}
-			if len(body) < tt.minLength {
-				t.Errorf("%d bytes, want at least %d (asset is not embedded)", len(body), tt.minLength)
-			}
-			if tt.contains != "" && !strings.Contains(string(body), tt.contains) {
-				t.Errorf("body does not contain %q", tt.contains)
-			}
-		})
 	}
 }

@@ -49,8 +49,8 @@ func TestInsertPinnedMessageAfterSystemPrompt(t *testing.T) {
 	if index != 1 {
 		t.Fatalf("index = %d, want 1", index)
 	}
-	if out[0].Content != "system" || out[1].Role != provider.RoleSystem || out[2].Content != "hello" {
-		t.Fatalf("pinned insertion changed the message order: %+v", out)
+	if out[0].Content != "system" || out[1].Role != provider.RoleUser || out[2].Content != "hello" {
+		t.Fatalf("pinned insertion changed the message order/role: %+v", out)
 	}
 }
 

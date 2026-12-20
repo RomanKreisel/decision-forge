@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. RAG is gated by its outcome metric; the evaluation below records the measured result.
+  RAG is gated by its outcome metric; the evaluation below records the measured result.
 labels:
   - Data
   - Performance

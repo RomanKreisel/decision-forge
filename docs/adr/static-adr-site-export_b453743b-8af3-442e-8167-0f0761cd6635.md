@@ -8,8 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Accepted 2026-11-23 with the implementation plan at
-  plans/20261123-static-adr-site-exporter.md.
+  Accepted 2026-11-23.
 labels:
   - Data
   - UX

@@ -92,6 +92,19 @@ describe('createAdrLinkClickHandler', () => {
     remove();
   });
 
+  it('leaves attachment links for the viewer download handler', () => {
+    const navigate = vi.fn();
+    const notify = vi.fn();
+    const remove = install(createAdrLinkClickHandler({ navigate, notify }));
+
+    const { prevented } = clickOn(`attachments/${UUID}/notes.md`);
+
+    expect(prevented).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+    remove();
+  });
+
   it('leaves table-of-contents links to their component handler', () => {
     const navigate = vi.fn();
     const remove = install(createAdrLinkClickHandler({ navigate, notify: vi.fn() }));

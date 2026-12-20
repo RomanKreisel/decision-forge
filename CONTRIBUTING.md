@@ -18,9 +18,10 @@ npm run dev         # backend watcher + Angular dev server with HMR
 
 ## Before opening a pull request
 
-- Read `AGENTS.md` and the active plans in `plans/`. Active plans are
-  implementation contracts, not background reading.
-- If behavior changes, update the governing plan and ADR in the same change.
+- Read `AGENTS.md` and the Architecture Decision Records in `docs/adr/`.
+  Accepted ADRs are implementation contracts, not background reading.
+- If behavior changes, update or supersede the governing ADR in the same
+  change.
 - Run the full gate:
 
   ```bash
@@ -35,7 +36,7 @@ npm run dev         # backend watcher + Angular dev server with HMR
   only gofmt, `go vet` and ESLint. Per-stage logs land in
   `.cache/check/<stage>.log`; `.cache/check/summary.json` has the timings. Run
   the full `check` before opening the pull request. CI runs the same stages as
-  three parallel jobs (`web`, `go`, `e2e`).
+  parallel jobs (`web`, `go`, `e2e`) plus a Windows validation job.
 
 - Run `npm run build` as well when you change build inputs, the OpenAPI surface,
   generated files, embedded assets, or the Angular bundle.
@@ -94,9 +95,11 @@ exists in `microsoft/winget-pkgs`:
   package; fine-grained tokens are not supported by `wingetcreate`.
 - `.github/workflows/winget.yml` runs after a successful Release workflow and
   opens a manifest update PR with the new version, asset URL, and SHA-256.
-  Prerelease tags are skipped. Use the workflow's manual dispatch with a tag to
-  retry a failed submission. The PR still needs WinGet validation and merge
-  before users see the update.
+  It downloads a pinned `wingetcreate` release, verifies its SHA-256 before
+  execution, and runs it from an isolated temporary directory. Prerelease tags
+  are skipped. Use the workflow's manual dispatch with a tag to retry a failed
+  submission. The PR still needs WinGet validation and merge before users see
+  the update.
 
 ### Homebrew
 

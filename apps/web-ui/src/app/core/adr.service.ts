@@ -10,26 +10,12 @@ import type {
   LabelSuggestionResultBody,
 } from './model/adr.model';
 import { AdrSchemaRejectedError, AdrValidationRejectedError, PreconditionFailedError } from './errors';
+import { apiValidationDetail } from './api/transport';
 import { LogService } from './log.service';
 import { SettingsService } from './settings.service';
 import { NetworkStatusService, isNetworkLevelError } from './network-status.service';
 import { DataRefreshService } from './data-refresh.service';
 import { HTTP_BAD_REQUEST, HTTP_PRECONDITION_FAILED, HTTP_UNPROCESSABLE_ENTITY } from './http-status';
-
-/** Formats a schema-rejection (422) response into a readable field message. */
-function schemaRejectionDetail(error: unknown): string {
-  const model = error as
-    | { detail?: string; errors?: { location?: string; message?: string }[] }
-    | null
-    | undefined;
-  const parts = (model?.errors ?? [])
-    .map(entry => [entry.location, entry.message].filter(part => typeof part === 'string' && part !== '').join(': '))
-    .filter(part => part !== '');
-  if (parts.length > 0) {
-    return parts.join('; ');
-  }
-  return typeof model?.detail === 'string' ? model.detail : '';
-}
 
 export interface AdrDetailResource {
   detail: AdrDetail;
@@ -136,7 +122,7 @@ export class AdrServiceImpl extends AdrService {
         throw new AdrValidationRejectedError();
       }
       if (result.response?.status === HTTP_UNPROCESSABLE_ENTITY) {
-        throw new AdrSchemaRejectedError(schemaRejectionDetail(result.error));
+        throw new AdrSchemaRejectedError(apiValidationDetail(result.error));
       }
       throw new Error('errors.adr.createFailed', {
         cause: { status: result.response?.status },
@@ -171,7 +157,7 @@ export class AdrServiceImpl extends AdrService {
         throw new AdrValidationRejectedError();
       }
       if (result.response?.status === HTTP_UNPROCESSABLE_ENTITY) {
-        throw new AdrSchemaRejectedError(schemaRejectionDetail(result.error));
+        throw new AdrSchemaRejectedError(apiValidationDetail(result.error));
       }
       throw new Error('errors.adr.updateFailed', {
         cause: { adrUuid, status: result.response?.status },
@@ -188,7 +174,7 @@ export class AdrServiceImpl extends AdrService {
     const result = await validateAdr({ body: payload });
     if (result.error) {
       if (result.response?.status === HTTP_UNPROCESSABLE_ENTITY) {
-        throw new AdrSchemaRejectedError(schemaRejectionDetail(result.error));
+        throw new AdrSchemaRejectedError(apiValidationDetail(result.error));
       }
       throw new Error('errors.adr.validateFailed', {
         cause: { status: result.response?.status },
@@ -201,7 +187,7 @@ export class AdrServiceImpl extends AdrService {
     const result = await validateAdrEdit({ path: { adrUuid }, body: payload });
     if (result.error) {
       if (result.response?.status === HTTP_UNPROCESSABLE_ENTITY) {
-        throw new AdrSchemaRejectedError(schemaRejectionDetail(result.error));
+        throw new AdrSchemaRejectedError(apiValidationDetail(result.error));
       }
       throw new Error('errors.adr.validateFailed', {
         cause: { adrUuid, status: result.response?.status },

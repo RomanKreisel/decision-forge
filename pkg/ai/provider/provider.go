@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 )
 
 // Message roles as used by OpenAI-compatible chat APIs.
@@ -48,6 +49,10 @@ type ChatRequest struct {
 	Model    string           `json:"model"`
 	Messages []Message        `json:"messages"`
 	Tools    []ToolDefinition `json:"tools,omitempty"`
+	// SessionID is an optional request-scoped conversation session. Providers
+	// that route or cache by conversation use it for this request only; it
+	// overrides any legacy SetSessionID value without mutating shared state.
+	SessionID string `json:"sessionId,omitempty"`
 }
 
 // StreamEventKind discriminates normalized stream events.
@@ -129,9 +134,17 @@ type Provider interface {
 }
 
 // Pricer reports per-token USD prices for cost accounting. ok is false when
-// the price is unknown and the caller should skip cost enforcement.
+// the price is unknown; callers with a cost cap must fail closed instead of
+// silently running unpriced. Failed lookups must not be cached.
 type Pricer interface {
 	PricePerToken(model string) (inputPerToken, outputPerToken float64, ok bool)
+}
+
+// ContextPricer is an optional provider capability: a price lookup that honors
+// the caller's context so a cancelled run does not leave a catalog request
+// running. Providers implementing it are preferred by the agent loop.
+type ContextPricer interface {
+	PricePerTokenContext(ctx context.Context, model string) (inputPerToken, outputPerToken float64, ok bool)
 }
 
 // ContextLengther is an optional provider capability: the model's token
@@ -174,10 +187,70 @@ type Catalog interface {
 	Models(ctx context.Context, role CatalogRole, query string) ([]CatalogModel, error)
 }
 
-// SessionSetter is an optional provider capability: providers that route or
-// cache by conversation set a stable session ID before a chat or compaction
-// request. Embeddings omit it. Providers without the capability simply do not
-// implement the interface.
+// SessionSetter is the legacy optional provider capability for callers outside
+// the chat/aisearch paths (adrsummary, labels). Chat requests use
+// ChatRequest.SessionID and context-scoped CompleteChat session IDs instead;
+// providers that implement SessionSetter remain compatible with legacy callers.
 type SessionSetter interface {
 	SetSessionID(string)
+}
+
+type sessionIDContextKey struct{}
+
+// WithSessionID attaches a request-scoped conversation session ID to ctx for
+// non-streaming completions (compaction, search rerank/answer, previews).
+// Embeddings ignore it.
+func WithSessionID(ctx context.Context, id string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionIDContextKey{}, id)
+}
+
+// SessionIDFromContext returns the request-scoped session ID attached by
+// WithSessionID, or "" when none is present.
+func SessionIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(sessionIDContextKey{}).(string)
+	return id
+}
+
+type completionCallBudgetKey struct{}
+
+type completionCallBudget struct {
+	remaining atomic.Int64
+}
+
+// WithCompletionCallLimit attaches a request-scoped cap on non-streaming
+// CompleteChat calls. Tools that trigger expensive side work (list_adrs
+// enrichment) use it to bound provider calls regardless of internal retries.
+// Contexts without a budget allow unlimited calls.
+func WithCompletionCallLimit(ctx context.Context, maxCalls int) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if maxCalls < 0 {
+		maxCalls = 0
+	}
+	budget := &completionCallBudget{}
+	budget.remaining.Store(int64(maxCalls))
+	return context.WithValue(ctx, completionCallBudgetKey{}, budget)
+}
+
+// AllowCompletionCall consumes one unit of the request-scoped completion call
+// budget. It returns true when no budget is attached.
+func AllowCompletionCall(ctx context.Context) bool {
+	if ctx == nil {
+		return true
+	}
+	budget, ok := ctx.Value(completionCallBudgetKey{}).(*completionCallBudget)
+	if !ok || budget == nil {
+		return true
+	}
+	return budget.remaining.Add(-1) >= 0
 }

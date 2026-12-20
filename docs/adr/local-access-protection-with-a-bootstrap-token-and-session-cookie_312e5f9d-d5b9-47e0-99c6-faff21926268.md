@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. Supersedes the pre-reboot authentication strategy and the OIDC/BFF record. There is no user directory and no login in v1; the threat is a local process or a browser tab, not an anonymous internet user.
+  Supersedes the legacy authentication strategy and the OIDC/BFF record. There is no user directory and no login in v1; the threat is a local process or a browser tab, not an anonymous internet user.
 labels:
   - Security
   - Technology

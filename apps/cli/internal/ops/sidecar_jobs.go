@@ -151,6 +151,7 @@ type sidecarJobManager struct {
 	now  func() time.Time
 	stop chan struct{}
 	once sync.Once
+	wg   sync.WaitGroup
 }
 
 func newSidecarJobManager(ttl time.Duration, max int) *sidecarJobManager {
@@ -179,6 +180,28 @@ func apiSidecarJobManager() *sidecarJobManager {
 
 func (m *sidecarJobManager) Stop() {
 	m.once.Do(func() { close(m.stop) })
+}
+
+// Shutdown cancels every running sidecar job and stops the sweeper. Active
+// passes stop writing sidecars before the server drains on shutdown.
+func (m *sidecarJobManager) Shutdown() {
+	m.Stop()
+	m.mu.Lock()
+	jobs := make([]*sidecarJob, 0, len(m.jobs))
+	for id, job := range m.jobs {
+		jobs = append(jobs, job)
+		delete(m.jobs, id)
+	}
+	m.mu.Unlock()
+	for _, job := range jobs {
+		job.mu.Lock()
+		cancel := job.cancel
+		job.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+	}
+	m.wg.Wait()
 }
 
 func (m *sidecarJobManager) sweepLoop() {
@@ -247,7 +270,9 @@ func (m *sidecarJobManager) start(sessionID string, run func(ctx context.Context
 	m.jobs[job.id] = job
 	m.mu.Unlock()
 
+	m.wg.Add(1)
 	go func() {
+		defer m.wg.Done()
 		job.mu.Lock()
 		if job.state != sidecarJobQueued {
 			job.mu.Unlock()

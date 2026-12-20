@@ -8,9 +8,9 @@ import { loadState } from '../helpers/runtime';
 
 /**
  * The SPA auto-detects the browser locale (de for German, en otherwise; there
- * is no switcher — see plans/archived single-project plan D10). This spec
- * pins the context to German and asserts the rendered surface against the
- * German translation file; English is asserted throughout the other specs.
+ * is no switcher). This spec pins the context to German and asserts the
+ * rendered surface against the German translation file; English is asserted
+ * throughout the other specs.
  */
 test.use({ locale: 'de-DE' });
 

@@ -13,14 +13,31 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = join(root, 'apps', 'cli', 'web-ui', 'dist', 'browser');
 const specFile = join(root, 'dist', 'openapi.json');
 
+function npmRunCommand(script) {
+  if (process.platform === 'win32') {
+    return {
+      command: process.env.ComSpec ?? 'cmd.exe',
+      args: ['/d', '/s', '/c', `npm run ${script}`],
+    };
+  }
+  return { command: 'npm', args: ['run', script] };
+}
+
 function run(script) {
   console.log(`[dev] building missing prerequisite: npm run ${script}`);
-  const result = spawnSync('npm', ['run', script], {
+  const { command, args } = npmRunCommand(script);
+  const result = spawnSync(command, args, {
     cwd: root,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
   });
+  if (result.error !== undefined) {
+    console.error(`[dev] could not run npm run ${script}: ${result.error.message}`);
+    process.exit(1);
+  }
   if (result.status !== 0) {
+    const reason =
+      result.signal !== null ? `signal ${result.signal}` : `status ${String(result.status)}`;
+    console.error(`[dev] npm run ${script} failed (${reason})`);
     process.exit(result.status ?? 1);
   }
 }
@@ -28,13 +45,25 @@ function run(script) {
 // A placeholder index.html is tracked so a fresh clone can compile. It is not
 // a built app, so look for Angular's hashed entry bundle instead of merely
 // checking whether the directory is non-empty.
-const hasBuiltAssets =
-  existsSync(distDir) && readdirSync(distDir).some(name => /^main-.*\.js$/.test(name));
-if (hasBuiltAssets) {
+function hasBuiltAssets() {
+  return existsSync(distDir) && readdirSync(distDir).some(name => /^main-.*\.js$/.test(name));
+}
+
+if (hasBuiltAssets()) {
   process.exit(0);
 }
 
 if (!existsSync(specFile)) {
   run('build:specgen');
+  if (!existsSync(specFile)) {
+    console.error(`[dev] build:specgen finished but ${specFile} is still missing.`);
+    process.exit(1);
+  }
 }
 run('build:web-ui');
+if (!hasBuiltAssets()) {
+  console.error(
+    `[dev] build:web-ui finished but ${distDir} has no built Angular entry bundle (main-*.js).`,
+  );
+  process.exit(1);
+}

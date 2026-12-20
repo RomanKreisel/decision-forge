@@ -416,7 +416,11 @@ func signalRunningInstance() bool {
 	// window procedure answers it through DefWindowProc, so success means the
 	// message loop is dispatching. A plain PostMessage would be silently queued
 	// by a wedged loop, which is exactly the failure we must detect.
-	if windowResponds(windows.HWND(hwnd), uiProbeTimeout) {
+	// A launcher in the middle of its synchronous `dfcli init` can be busy for
+	// up to initTimeout before its message loop dispatches again. Give the
+	// probe enough headroom to include that startup window so a healthy
+	// launcher is not misclassified as hung and offered for termination.
+	if windowResponds(windows.HWND(hwnd), initTimeout+uiProbeTimeout) {
 		procPostMessageW.Call(hwnd, uintptr(showMenuMsg), 0, 0)
 		return false
 	}

@@ -1,5 +1,10 @@
 package api
 
+import (
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/romankreisel/decision-forge/pkg/config"
+)
+
 // ConfigTemplateRefBody is one configured ADR template reference.
 type ConfigTemplateRefBody struct {
 	Name string `json:"name" doc:"Configured template name"`
@@ -41,6 +46,20 @@ type AIProviderDefaultsBody struct {
 	EmbeddingModel string `json:"embeddingModel" doc:"Default embedding model for this provider"`
 }
 
+// AIProviderDescriptorBody is read-only provider metadata used by the
+// Settings provider picker so adding a provider does not require editing a
+// hardcoded client list.
+type AIProviderDescriptorBody struct {
+	ID            string                 `json:"id" doc:"Stable provider identifier"`
+	LabelKey      string                 `json:"labelKey,omitempty" doc:"UI translation key for the provider label"`
+	Defaults      AIProviderDefaultsBody `json:"defaults" doc:"Default models for this provider"`
+	DefaultPlan   string                 `json:"defaultPlan,omitempty" doc:"Default plan for providers with selectable plans"`
+	Plans         []string               `json:"plans,omitempty" doc:"Supported plans for this provider"`
+	PlanLabelKeys map[string]string      `json:"planLabelKeys,omitempty" doc:"UI translation keys for each supported plan"`
+	Selectable    bool                   `json:"selectable" doc:"Whether the provider is offered in the Settings picker"`
+	Keyless       bool                   `json:"keyless,omitempty" doc:"Whether the provider needs no API key (tests/demo only)"`
+}
+
 // ConfigBody is the project configuration editable from the web UI.
 type ConfigBody struct {
 	Version                 int                               `json:"version" doc:"Config schema version (read-only metadata)"`
@@ -48,8 +67,8 @@ type ConfigBody struct {
 	AdrDir                  string                            `json:"adrDir" doc:"ADR directory relative to the project root"`
 	Templates               []ConfigTemplateRefBody           `json:"templates" doc:"Configured ADR templates"`
 	Labels                  []string                          `json:"labels" doc:"Project label taxonomy; an empty list disables labels"`
-	AIProvider              string                            `json:"aiProvider" enum:"openrouter,opencode,fake" doc:"Selected AI provider; empty until the user chooses one"`
-	AIOpencodePlan          string                            `json:"aiOpencodePlan" enum:"go,payg" doc:"OpenCode plan used when aiProvider is opencode"`
+	AIProvider              string                            `json:"aiProvider" doc:"Selected AI provider; empty until the user chooses one"`
+	AIOpencodePlan          string                            `json:"aiOpencodePlan" doc:"OpenCode plan used when aiProvider is opencode"`
 	AIKeyScope              string                            `json:"aiKeyScope" enum:"global,project" doc:"Keychain account scope for the selected provider (global or project)"`
 	AIProviderDefaults      map[string]AIProviderDefaultsBody `json:"aiProviderDefaults" required:"false" doc:"Read-only per-provider model defaults"`
 	AIEnabled               bool                              `json:"aiEnabled" doc:"Whether project AI features are enabled"`
@@ -75,6 +94,30 @@ type ConfigBody struct {
 	ServerPrompts           []AIPromptBody                    `json:"serverPrompts" doc:"Read-only built-in and fixed AI prompts"`
 	WebSearchProviders      []string                          `json:"webSearchProviders" doc:"Web-search providers supported by this build (read-only metadata)"`
 	SupportedAIProviders    []string                          `json:"supportedAiProviders" doc:"AI providers supported by this build (read-only metadata)"`
+	AIProviderDescriptors   []AIProviderDescriptorBody        `json:"aiProviderDescriptors" required:"false" doc:"Provider metadata for the Settings picker (read-only)"`
+}
+
+// TransformSchema fills the provider and plan enum values from the provider
+// descriptor registry so adding a provider metadata entry updates the OpenAPI
+// contract and generated client without hand-editing a provider union here.
+func (ConfigBody) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	if s == nil {
+		return nil
+	}
+	setEnum := func(property string, values []string) {
+		field, ok := s.Properties[property]
+		if !ok || field == nil {
+			return
+		}
+		enum := make([]any, len(values))
+		for i, value := range values {
+			enum[i] = value
+		}
+		field.Enum = enum
+	}
+	setEnum("aiProvider", config.AIProviders)
+	setEnum("aiOpencodePlan", config.ProviderPlans())
+	return s
 }
 
 // GetConfigInput is the request for reading the project configuration.

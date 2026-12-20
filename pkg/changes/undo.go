@@ -426,7 +426,7 @@ func (s *Store) writeCurrent(chain *Chain, record *Record, content string, targe
 		if !exists && record.PostContent != "" {
 			return ErrStale
 		}
-		if content == "" && record.Operation == OpCreate && chain.AcceptedContent == "" {
+		if content == "" && chain.isCreateOrigin(record) && chain.AcceptedContent == "" {
 			if exists {
 				if err := targets.DeleteADR(chain.ADRUUID, etag); err != nil {
 					return err
@@ -452,7 +452,7 @@ func (s *Store) writeCurrent(chain *Chain, record *Record, content string, targe
 		if !exists && record.PostContent != "" {
 			return ErrStale
 		}
-		if content == "" && record.Operation == OpCreate && chain.AcceptedContent == "" {
+		if content == "" && chain.isCreateOrigin(record) && chain.AcceptedContent == "" {
 			if exists {
 				if err := targets.DeleteTemplate(chain.TemplateName, etag); err != nil {
 					return err
@@ -478,7 +478,7 @@ func (s *Store) writeCurrent(chain *Chain, record *Record, content string, targe
 		if !exists && record.PostContent != "" {
 			return ErrStale
 		}
-		if content == "" && record.Operation == OpCreate && chain.AcceptedContent == "" {
+		if content == "" && chain.isCreateOrigin(record) && chain.AcceptedContent == "" {
 			if exists {
 				if err := targets.DeleteAttachment(chain.Path, etag); err != nil {
 					return err

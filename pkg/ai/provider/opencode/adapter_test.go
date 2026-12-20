@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/ai/opencode"
@@ -109,6 +110,120 @@ func TestStreamChatClassifiesAuthAsNonRetryable(t *testing.T) {
 	}
 	if streamErr.StatusCode != http.StatusUnauthorized || streamErr.Retryable {
 		t.Errorf("error = %+v, want non-retryable 401", streamErr)
+	}
+}
+
+func TestStreamChatQueuesParallelToolsUsageAndFinish(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"look\",\"tool_calls\":[{\"index\":0,\"id\":\"call-0\",\"function\":{\"name\":\"read_adr\",\"arguments\":\"{}\"}},{\"index\":1,\"id\":\"call-1\",\"function\":{\"name\":\"lint_adr\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2,\"total_tokens\":9}}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+	client := opencode.New(opencode.PlanGo, opencode.WithBaseURL(server.URL), opencode.WithHTTPClient(server.Client()), opencode.WithAPIKey("key"))
+	stream, err := New(client).StreamChat(context.Background(), provider.ChatRequest{Model: "gpt-6-luna", Messages: []provider.Message{{Role: provider.RoleUser, Content: "go"}}})
+	if err != nil {
+		t.Fatalf("StreamChat: %v", err)
+	}
+	defer stream.Close()
+	var events []provider.StreamEvent
+	for {
+		event, err := stream.Next()
+		if errors.Is(err, provider.ErrStreamEnd) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("Next: %v", err)
+		}
+		events = append(events, event)
+	}
+	wantKinds := []provider.StreamEventKind{provider.EventTextDelta, provider.EventToolCall, provider.EventToolCall, provider.EventUsage, provider.EventFinish}
+	if len(events) != len(wantKinds) {
+		t.Fatalf("events = %+v, want %v", events, wantKinds)
+	}
+	for i := range wantKinds {
+		if events[i].Kind != wantKinds[i] {
+			t.Fatalf("event %d = %q, want %q", i, events[i].Kind, wantKinds[i])
+		}
+	}
+	if events[1].ToolCall.Name != "read_adr" || events[2].ToolCall.Name != "lint_adr" {
+		t.Errorf("parallel tool calls = %+v / %+v", events[1].ToolCall, events[2].ToolCall)
+	}
+	if events[3].Usage.TotalTokens != 9 || events[4].FinishReason != provider.FinishToolCall {
+		t.Errorf("usage/finish = %+v / %q", events[3].Usage, events[4].FinishReason)
+	}
+}
+
+func TestRequestScopedSessionOverridesMutableSetter(t *testing.T) {
+	var streamSession, completeSession string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/openai/v1/chat/completions" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+			return
+		}
+		if r.Header.Get("x-opencode-session") == "ses_stream" {
+			streamSession = "ses_stream"
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+			return
+		}
+		completeSession = r.Header.Get("x-opencode-session")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"OK"}}]}`))
+	}))
+	defer server.Close()
+	client := opencode.New(opencode.PlanGo, opencode.WithBaseURL(server.URL), opencode.WithHTTPClient(server.Client()), opencode.WithAPIKey("key"))
+	adapter := New(client)
+	adapter.SetSessionID("ses_legacy")
+
+	stream, err := adapter.StreamChat(context.Background(), provider.ChatRequest{
+		Model: "gpt-6-luna", SessionID: "ses_stream",
+		Messages: []provider.Message{{Role: provider.RoleUser, Content: "hi"}},
+	})
+	if err != nil {
+		t.Fatalf("StreamChat: %v", err)
+	}
+	_ = stream.Close()
+	if streamSession != "ses_stream" {
+		t.Errorf("stream session = %q, want request-scoped override", streamSession)
+	}
+
+	ctx := provider.WithSessionID(context.Background(), "ses_context")
+	if _, _, err := adapter.CompleteChat(ctx, "gpt-6-luna", []provider.Message{{Role: provider.RoleUser, Content: "hi"}}, false); err != nil {
+		t.Fatalf("CompleteChat: %v", err)
+	}
+	if completeSession != "ses_context" {
+		t.Errorf("complete session = %q, want context-scoped override", completeSession)
+	}
+}
+
+func TestPriceLookupFailureIsNotCachedAndContextIsHonored(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		default:
+		}
+		if requests.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-6-luna","name":"Luna","type":"chat","limit":{"context":128000},"cost":{"text":{"input":{"price":2.5},"output":{"price":10}}}}]}`))
+	}))
+	defer server.Close()
+	client := opencode.New(opencode.PlanGo, opencode.WithBaseURL(server.URL), opencode.WithHTTPClient(server.Client()))
+	adapter := New(client)
+	if _, _, ok := adapter.PricePerTokenContext(context.Background(), "gpt-6-luna"); ok {
+		t.Fatal("price lookup succeeded after a catalog error")
+	}
+	in, out, ok := adapter.PricePerTokenContext(context.Background(), "gpt-6-luna")
+	if !ok || in <= 0 || out <= 0 {
+		t.Fatalf("retry price = %v, %v, %v", in, out, ok)
+	}
+	if requests.Load() < 2 {
+		t.Fatalf("catalog requests = %d, want a retry", requests.Load())
 	}
 }
 

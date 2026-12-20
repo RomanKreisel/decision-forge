@@ -131,6 +131,19 @@ const projectConfig: ProjectConfig = {
   aiRunTimeoutSeconds: 600,
   aiWebSearchProvider: 'wikipedia',
   serverPrompts: [],
+  aiProviderDescriptors: [
+    {
+      id: 'openrouter',
+      labelKey: 'settings.providerOpenrouter',
+      selectable: true,
+      defaults: {
+        chatModel: 'openai/gpt-6-luna',
+        summaryModel: 'openai/gpt-6-luna',
+        searchModel: 'openai/gpt-6-luna',
+        embeddingModel: 'openai/text-embedding-3-small',
+      },
+    },
+  ],
   supportedAiProviders: ['openrouter'],
   webSearchProviders: ['wikipedia', 'tavily'],
 };
@@ -532,6 +545,60 @@ describe('AdrFormComponent', () => {
     );
     expect(adrResource.set).toHaveBeenCalled();
     expect(routerMock.navigate).toHaveBeenCalledWith(['/adrs/adr-a_alpha-renamed']);
+  });
+
+  it('prompts before unload only while the ADR has unsaved changes', async () => {
+    adrResource.setValue({ detail: adrA, etag: '"etag-a"' });
+    mount('adr-a_alpha-decision');
+    await waitFor(() => {
+      expect(component.form.body().value()).toBe(joinAdrDocument(adrA.title, adrA.body));
+    });
+
+    const cleanEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(cleanEvent);
+    expect(cleanEvent.defaultPrevented).toBe(false);
+
+    component.form.body().value.set(joinAdrDocument('Alpha Renamed', adrA.body));
+    const dirtyEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(dirtyEvent);
+    expect(dirtyEvent.defaultPrevented).toBe(true);
+    fixture.destroy();
+  });
+
+  it('keeps edits made while save is in flight and does not navigate or mark clean', async () => {
+    adrResource.setValue({ detail: adrA, etag: '"etag-a"' });
+    mount('adr-a_alpha-decision');
+    await waitFor(() => {
+      expect(component.form.body().value()).toBe(joinAdrDocument(adrA.title, adrA.body));
+    });
+    component.form.body().value.set(joinAdrDocument('Alpha Renamed', adrA.body));
+    let resolveUpdate: (value: AdrDetailResource) => void = () => undefined;
+    serviceMock.updateAdr.mockReturnValueOnce(new Promise((resolve) => {
+      resolveUpdate = resolve;
+    }));
+
+    const saving = component.save();
+    await waitFor(() => expect(serviceMock.updateAdr).toHaveBeenCalled());
+    fixture.detectChanges();
+
+    expect(component.isSaving()).toBe(true);
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    expect(form.hasAttribute('inert')).toBe(true);
+    expect(form.getAttribute('aria-busy')).toBe('true');
+    expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBe(true);
+
+    component.form.body().value.set(joinAdrDocument('Alpha Renamed Again', adrA.body));
+    resolveUpdate({
+      detail: { ...adrA, title: 'Alpha Renamed', body: adrA.body },
+      etag: '"etag-next"',
+    });
+    await saving;
+    fixture.detectChanges();
+
+    expect(component.isSaving()).toBe(false);
+    expect(component.isDirty()).toBe(true);
+    expect(routerMock.navigate).not.toHaveBeenCalled();
+    expect(component.form.body().value()).toContain('Alpha Renamed Again');
   });
 
   it('saves a title change even when validation reports a filename finding', async () => {

@@ -42,6 +42,21 @@ const (
 
 var modelSlugInvalid = regexp.MustCompile(`[^a-z0-9]+`)
 
+// The cache identity includes the full prompt text hash: changing the
+// server-owned prompt must invalidate every cached sidecar, not only a model
+// change.
+var (
+	summarySystemPrompt = prompts.ADRSummary + "\n\nTask marker: " + taskMarker
+	previewSystemPrompt = prompts.ADRPreview + "\n\nTask marker: decision-forge:adr-preview"
+	summaryPromptHash   = promptFingerprint(summarySystemPrompt)
+	previewPromptHash   = promptFingerprint(previewSystemPrompt)
+)
+
+func promptFingerprint(prompt string) string {
+	sum := sha256.Sum256([]byte(prompt))
+	return hex.EncodeToString(sum[:])
+}
+
 // Summary is the cached LLM enrichment of one ADR.
 type Summary struct {
 	Summary string `json:"summary"`
@@ -103,6 +118,9 @@ type SidecarStatus struct {
 // model. It reads files only and never calls the provider.
 func (s *Service) SidecarStatus() (SidecarStatus, error) {
 	status := SidecarStatus{Configured: strings.TrimSpace(s.model) != ""}
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return status, err
+	}
 	documents, err := readDocuments(s.adrDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -115,7 +133,7 @@ func (s *Service) SidecarStatus() (SidecarStatus, error) {
 		return status, nil
 	}
 	for _, doc := range documents {
-		if _, ok := readSidecar(doc.path, s.model, doc.hash); ok {
+		if _, ok := readSidecar(s.adrDir, doc.path, s.model, doc.hash); ok {
 			status.UpToDate++
 		}
 	}
@@ -137,6 +155,7 @@ type document struct {
 type sidecar struct {
 	SchemaVersion int       `json:"schemaVersion"`
 	Model         string    `json:"model"`
+	PromptHash    string    `json:"promptHash"`
 	SHA256        string    `json:"sha256"`
 	GeneratedAt   time.Time `json:"generatedAt"`
 	Summary       string    `json:"summary"`
@@ -145,6 +164,7 @@ type sidecar struct {
 type previewSidecar struct {
 	SchemaVersion int       `json:"schemaVersion"`
 	Model         string    `json:"model"`
+	PromptHash    string    `json:"promptHash"`
 	SHA256        string    `json:"sha256"`
 	GeneratedAt   time.Time `json:"generatedAt"`
 	Preview       string    `json:"preview"`
@@ -216,6 +236,9 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) (Summary, 
 	if s.completer == nil {
 		return Summary{}, errors.New("summary provider client is unavailable")
 	}
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return Summary{}, err
+	}
 	if err := EnsureGitignore(s.adrDir); err != nil {
 		return Summary{}, fmt.Errorf("prepare summary sidecars: %w", err)
 	}
@@ -240,7 +263,7 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) (Summary, 
 	if !ok || len(pending) > 0 {
 		return Summary{}, errors.New("summary provider returned no usable ADR summary")
 	}
-	if err := writeSidecar(adrPath, s.model, doc.hash, summary); err != nil {
+	if err := writeSidecar(s.adrDir, adrPath, s.model, doc.hash, summary); err != nil {
 		return Summary{}, fmt.Errorf("write summary sidecar: %w", err)
 	}
 	return summary, nil
@@ -257,6 +280,9 @@ func (s *Service) enrichScope(ctx context.Context, force bool, progress Progress
 	}
 	if s.completer == nil {
 		return nil, 0, errors.New("summary provider client is unavailable")
+	}
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return nil, 0, err
 	}
 	documents, err := readDocuments(s.adrDir)
 	if err != nil {
@@ -275,7 +301,7 @@ func (s *Service) enrichScope(ctx context.Context, force bool, progress Progress
 	missing := make([]*document, 0, len(documents))
 	for _, doc := range documents {
 		if !force {
-			cached, ok := readSidecar(doc.path, s.model, doc.hash)
+			cached, ok := readSidecar(s.adrDir, doc.path, s.model, doc.hash)
 			if ok {
 				summaries[doc.adr.Frontmatter.ID] = cached
 				continue
@@ -373,9 +399,9 @@ func (s *Service) enrichScope(ctx context.Context, force bool, progress Progress
 					if !cacheWritable {
 						continue
 					}
-					if writeErr := writeSidecar(doc.path, s.model, doc.hash, summary); writeErr != nil {
+					if writeErr := writeSidecar(s.adrDir, doc.path, s.model, doc.hash, summary); writeErr != nil {
 						cacheWritable = false
-						if force && firstErr == nil {
+						if firstErr == nil && (force || errors.Is(writeErr, fsutil.ErrUnsafePath)) {
 							firstErr = fmt.Errorf("write summary sidecar: %w", writeErr)
 						}
 					} else {
@@ -437,6 +463,9 @@ func (s *Service) Preview(ctx context.Context, adrID string) (string, error) {
 	if s.completer == nil {
 		return "", errors.New("summary provider client is unavailable")
 	}
+	if err := validateCacheRoot(s.adrDir); err != nil {
+		return "", err
+	}
 	documents, err := readDocuments(s.adrDir)
 	if err != nil {
 		return "", err
@@ -451,7 +480,7 @@ func (s *Service) Preview(ctx context.Context, adrID string) (string, error) {
 	if target == nil {
 		return "", adr.ErrNotFound
 	}
-	if cached, ok := readPreviewSidecar(target.path, s.model, target.hash); ok {
+	if cached, ok := readPreviewSidecar(s.adrDir, target.path, s.model, target.hash); ok {
 		return cached, nil
 	}
 	fm := target.adr.Frontmatter
@@ -464,7 +493,7 @@ func (s *Service) Preview(ctx context.Context, adrID string) (string, error) {
 		return "", fmt.Errorf("encode ADR preview input: %w", err)
 	}
 	messages := []provider.Message{
-		{Role: provider.RoleSystem, Content: prompts.ADRPreview + "\n\nTask marker: decision-forge:adr-preview"},
+		{Role: provider.RoleSystem, Content: previewSystemPrompt},
 		{Role: provider.RoleUser, Content: string(encoded)},
 	}
 	setCompleterSession(s.completer, sessionid.ADR(adrID))
@@ -477,7 +506,9 @@ func (s *Service) Preview(ctx context.Context, adrID string) (string, error) {
 		return "", errors.New("summary provider returned an empty ADR preview")
 	}
 	if EnsureGitignore(s.adrDir) == nil {
-		_ = writePreviewSidecar(target.path, s.model, target.hash, preview)
+		if writeErr := writePreviewSidecar(s.adrDir, target.path, s.model, target.hash, preview); writeErr != nil && errors.Is(writeErr, fsutil.ErrUnsafePath) {
+			return "", fmt.Errorf("write ADR preview sidecar: %w", writeErr)
+		}
 	}
 	return preview, nil
 }
@@ -498,7 +529,7 @@ func (s *Service) generate(ctx context.Context, batch []*document) (map[string]S
 		return nil, fmt.Errorf("encode ADR summary input: %w", err)
 	}
 	messages := []provider.Message{
-		{Role: provider.RoleSystem, Content: prompts.ADRSummary + "\n\nTask marker: " + taskMarker},
+		{Role: provider.RoleSystem, Content: summarySystemPrompt},
 		{Role: provider.RoleUser, Content: string(encoded)},
 	}
 	if !s.sharedSession {
@@ -715,6 +746,9 @@ func batchDocuments(documents []*document) [][]*document {
 }
 
 func readDocuments(dir string) ([]*document, error) {
+	if err := fsutil.ValidateDirNotLinked(dir); err != nil {
+		return nil, fmt.Errorf("ADR directory: %w", err)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read ADR directory: %w", err)
@@ -746,11 +780,27 @@ func readDocuments(dir string) ([]*document, error) {
 	return documents, nil
 }
 
+// validateCacheRoot rejects a linked ADR directory or a linked/junctioned
+// `.summaries` cache root before any cache read or write. A missing cache
+// directory is allowed and will be created on demand.
+func validateCacheRoot(adrDir string) error {
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return fmt.Errorf("ADR directory: %w", err)
+	}
+	if _, _, err := fsutil.ResolveDirWithinRoot(adrDir, filepath.Join(adrDir, DirName)); err != nil {
+		return fmt.Errorf("summary sidecar directory: %w", err)
+	}
+	return nil
+}
+
 // EnsureGitignore adds the summary-sidecar ignore rule to the configured ADR
 // directory's .gitignore without replacing existing rules.
 func EnsureGitignore(adrDir string) error {
 	if strings.TrimSpace(adrDir) == "" {
 		return errors.New("ADR directory is empty")
+	}
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return fmt.Errorf("ADR directory: %w", err)
 	}
 	info, err := os.Stat(adrDir)
 	if err != nil {
@@ -806,9 +856,44 @@ func previewSidecarPath(adrPath, model string) string {
 	return filepath.Join(filepath.Dir(adrPath), DirName, name)
 }
 
-func readPreviewSidecar(adrPath, model, contentHash string) (string, bool) {
+// ensureSidecarDir creates the sidecar directory if needed and re-validates
+// that it is a real directory inside the ADR directory, never a symlink or
+// Windows junction.
+func ensureSidecarDir(adrDir, adrPath string) (string, error) {
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return "", fmt.Errorf("ADR directory: %w", err)
+	}
+	dir := filepath.Join(filepath.Dir(adrPath), DirName)
+	resolved, exists, err := fsutil.ResolveDirWithinRoot(adrDir, dir)
+	if err != nil {
+		return "", fmt.Errorf("summary sidecar directory: %w", err)
+	}
+	if exists {
+		return resolved, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("create summary sidecar directory: %w", err)
+	}
+	resolved, exists, err = fsutil.ResolveDirWithinRoot(adrDir, dir)
+	if err != nil {
+		return "", fmt.Errorf("summary sidecar directory: %w", err)
+	}
+	if !exists {
+		return "", fmt.Errorf("summary sidecar directory was not created")
+	}
+	return resolved, nil
+}
+
+func readPreviewSidecar(adrDir, adrPath, model, contentHash string) (string, bool) {
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return "", false
+	}
 	path := previewSidecarPath(adrPath, model)
-	data, err := os.ReadFile(path)
+	resolved, err := fsutil.ResolveFileWithinRoot(adrDir, path)
+	if err != nil {
+		return "", false
+	}
+	data, err := os.ReadFile(resolved)
 	if err != nil {
 		return "", false
 	}
@@ -816,7 +901,8 @@ func readPreviewSidecar(adrPath, model, contentHash string) (string, bool) {
 	if err := json.Unmarshal(data, &cached); err != nil {
 		return "", false
 	}
-	if cached.SchemaVersion != schemaVersion || cached.Model != model || cached.SHA256 != contentHash {
+	if cached.SchemaVersion != schemaVersion || cached.Model != model ||
+		cached.PromptHash != previewPromptHash || cached.SHA256 != contentHash {
 		return "", false
 	}
 	preview := normalizePreview(cached.Preview)
@@ -826,30 +912,44 @@ func readPreviewSidecar(adrPath, model, contentHash string) (string, bool) {
 	return preview, true
 }
 
-func writePreviewSidecar(adrPath, model, contentHash, preview string) error {
+func writePreviewSidecar(adrDir, adrPath, model, contentHash, preview string) error {
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return fmt.Errorf("ADR directory: %w", err)
+	}
 	if strings.TrimSpace(preview) == "" {
 		return errors.New("ADR preview is empty")
 	}
 	cached := previewSidecar{
-		SchemaVersion: schemaVersion, Model: model, SHA256: contentHash,
-		GeneratedAt: time.Now().UTC(), Preview: normalizePreview(preview),
+		SchemaVersion: schemaVersion, Model: model, PromptHash: previewPromptHash,
+		SHA256: contentHash, GeneratedAt: time.Now().UTC(), Preview: normalizePreview(preview),
 	}
 	data, err := json.MarshalIndent(cached, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode ADR preview sidecar: %w", err)
 	}
 	data = append(data, '\n')
-	path := previewSidecarPath(adrPath, model)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create preview sidecar directory: %w", err)
+	if _, err := ensureSidecarDir(adrDir, adrPath); err != nil {
+		return err
 	}
-	fsutil.HidePath(filepath.Dir(path))
-	return fsutil.WriteFileAtomic(path, data, 0o644)
+	path := previewSidecarPath(adrPath, model)
+	target, err := fsutil.CheckPathWithinRoot(adrDir, path)
+	if err != nil {
+		return fmt.Errorf("summary sidecar path: %w", err)
+	}
+	fsutil.HidePath(filepath.Dir(target))
+	return fsutil.WriteFileAtomic(target, data, 0o644)
 }
 
-func readSidecar(adrPath, model, contentHash string) (Summary, bool) {
+func readSidecar(adrDir, adrPath, model, contentHash string) (Summary, bool) {
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return Summary{}, false
+	}
 	path := sidecarPath(adrPath, model)
-	data, err := os.ReadFile(path)
+	resolved, err := fsutil.ResolveFileWithinRoot(adrDir, path)
+	if err != nil {
+		return Summary{}, false
+	}
+	data, err := os.ReadFile(resolved)
 	if err != nil {
 		return Summary{}, false
 	}
@@ -857,7 +957,8 @@ func readSidecar(adrPath, model, contentHash string) (Summary, bool) {
 	if err := json.Unmarshal(data, &cached); err != nil {
 		return Summary{}, false
 	}
-	if cached.SchemaVersion != schemaVersion || cached.Model != model || cached.SHA256 != contentHash {
+	if cached.SchemaVersion != schemaVersion || cached.Model != model ||
+		cached.PromptHash != summaryPromptHash || cached.SHA256 != contentHash {
 		return Summary{}, false
 	}
 	summary := normalizeSummary(cached.Summary)
@@ -867,23 +968,30 @@ func readSidecar(adrPath, model, contentHash string) (Summary, bool) {
 	return Summary{Summary: summary}, true
 }
 
-func writeSidecar(adrPath, model, contentHash string, summary Summary) error {
+func writeSidecar(adrDir, adrPath, model, contentHash string, summary Summary) error {
+	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
+		return fmt.Errorf("ADR directory: %w", err)
+	}
 	if strings.TrimSpace(summary.Summary) == "" {
 		return errors.New("ADR summary is empty")
 	}
 	cached := sidecar{
-		SchemaVersion: schemaVersion, Model: model, SHA256: contentHash,
-		GeneratedAt: time.Now().UTC(), Summary: normalizeSummary(summary.Summary),
+		SchemaVersion: schemaVersion, Model: model, PromptHash: summaryPromptHash,
+		SHA256: contentHash, GeneratedAt: time.Now().UTC(), Summary: normalizeSummary(summary.Summary),
 	}
 	data, err := json.MarshalIndent(cached, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode ADR summary sidecar: %w", err)
 	}
 	data = append(data, '\n')
-	path := sidecarPath(adrPath, model)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create summary sidecar directory: %w", err)
+	if _, err := ensureSidecarDir(adrDir, adrPath); err != nil {
+		return err
 	}
-	fsutil.HidePath(filepath.Dir(path))
-	return fsutil.WriteFileAtomic(path, data, 0o644)
+	path := sidecarPath(adrPath, model)
+	target, err := fsutil.CheckPathWithinRoot(adrDir, path)
+	if err != nil {
+		return fmt.Errorf("summary sidecar path: %w", err)
+	}
+	fsutil.HidePath(filepath.Dir(target))
+	return fsutil.WriteFileAtomic(target, data, 0o644)
 }

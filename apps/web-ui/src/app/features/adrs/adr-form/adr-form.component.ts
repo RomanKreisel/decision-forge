@@ -32,7 +32,7 @@ import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/d
 import { MAT_DATE_FORMATS, type MatDateFormats } from '@angular/material/core';
 import { firstValueFrom } from 'rxjs';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { AdrService } from '../../../core/adr.service';
+import { AdrService, type AdrDetailResource } from '../../../core/adr.service';
 import { AttachmentService } from '../../../core/attachment.service';
 import { DataRefreshService } from '../../../core/data-refresh.service';
 import { ConfigService } from '../../../core/config.service';
@@ -47,6 +47,7 @@ import { summarizeRoles } from '../../../shared/role-summary';
 import { UiPreferencesService, type EditorModePreference } from '../../../core/ui-preferences.service';
 import { ChatStateService } from '../../chat/chat-state.service';
 import { EditorStateService } from '../../../core/editor-state.service';
+import { installBeforeUnloadPrompt } from '../../../core/before-unload';
 import { AdrSchemaRejectedError, AdrValidationRejectedError, PreconditionFailedError } from '../../../core/errors';
 import type { AdrLinkOption } from '../adr-link-option.model';
 import type { CanDeactivateComponent, UnsavedChangesDialogResult } from '../../../core/has-unsaved-changes.guard';
@@ -583,6 +584,9 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
   /** True while an existing ADR is (re)loading; the form is read-only then. */
   readonly isRefreshing = computed(() => this.mode() === 'edit' && this.adrRes.isLoading());
 
+  /** True while validation/save is in flight; editing is inert until it settles. */
+  readonly isSaving = signal(false);
+
   /** Unsaved changes, exposed on the form for tests and the chat guard. */
   readonly isDirty = computed(() => {
     this.snapshotRevision();
@@ -878,7 +882,9 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
       this.editorState.publish(this.mode() === 'edit' ? this.uuid() : '', dirty);
     });
     this.editorState.registerSaveHandler(() => this.saveForChat());
+    const removeBeforeUnload = installBeforeUnloadPrompt(() => this.isDirty());
     inject(DestroyRef).onDestroy(() => {
+      removeBeforeUnload();
       if (this.labelSuggestionTimer) {
         clearTimeout(this.labelSuggestionTimer);
       }
@@ -1152,41 +1158,75 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
   }
 
   private async persist(navigate: boolean): Promise<boolean> {
-    if (this.isRefreshing()) {
+    if (this.isRefreshing() || this.isSaving()) {
       return false;
     }
-    const payload = this.buildPayload();
-    let findings: Finding[];
+    this.isSaving.set(true);
     try {
-      findings =
-        this.mode() === 'edit'
-          ? await this.adrService.validateAdrEdit(this.uuid(), payload)
-          : await this.adrService.validateAdr(payload);
-    } catch {
-      findings = [];
-    }
-    this.findings.set(findings);
-    // Filename findings are the deferred-rename state: the server deliberately
-    // accepts the write, and the fixer repairs the filename afterwards. Only
-    // real field errors block a save.
-    if (findings.some(f => f.severity === 'error' && f.field !== 'filename')) {
-      if (findings.some(f => f.severity === 'error' && AdrFormComponent.META_FIELDS.has(f.field ?? ''))) {
-        this.openDetailsForErrors();
-      }
-      this.snackBar.open(this.tValidationBlocked(), undefined, { duration: 4000 });
-      return false;
-    }
-
-    if (this.mode() === 'edit') {
+      // Snapshot exactly what this save submits. The request may be slow (or
+      // validation may await first); any newer live edits stay dirty instead of
+      // being marked clean or navigated away.
+      const payload = this.buildPayload();
+      const submittedSnapshot = this.serializeForm();
+      let findings: Finding[];
       try {
-        const updated = await this.adrService.updateAdr(payload.id, payload, this.baseEtag());
-        this.baseEtag.set(updated.etag);
-        this.adrRes.set(updated);
-      } catch (error) {
-        if (error instanceof PreconditionFailedError) {
-          await this.handleConflict(this.buildPayload());
+        findings =
+          this.mode() === 'edit'
+            ? await this.adrService.validateAdrEdit(this.uuid(), payload)
+            : await this.adrService.validateAdr(payload);
+      } catch {
+        findings = [];
+      }
+      this.findings.set(findings);
+      // Filename findings are the deferred-rename state: the server deliberately
+      // accepts the write, and the fixer repairs the filename afterwards. Only
+      // real field errors block a save.
+      if (findings.some(f => f.severity === 'error' && f.field !== 'filename')) {
+        if (findings.some(f => f.severity === 'error' && AdrFormComponent.META_FIELDS.has(f.field ?? ''))) {
+          this.openDetailsForErrors();
+        }
+        this.snackBar.open(this.tValidationBlocked(), undefined, { duration: 4000 });
+        return false;
+      }
+
+      if (this.mode() === 'edit') {
+        try {
+          const updated = await this.adrService.updateAdr(payload.id, payload, this.baseEtag());
+          const stillSubmitted = this.applySavedSnapshot(submittedSnapshot, updated);
+          this.adrService.adrs.reload();
+          if (navigate && stillSubmitted) {
+            void this.router.navigate([adrReadPath(payload.id, payload.title)]);
+          }
+          return stillSubmitted;
+        } catch (error) {
+          if (error instanceof PreconditionFailedError) {
+            await this.handleConflict(payload, submittedSnapshot);
+            return false;
+          }
+          if (error instanceof AdrValidationRejectedError) {
+            void this.runValidate();
+            this.snackBar.open(this.tValidationRejected(), undefined, { duration: 4000 });
+            return false;
+          }
+          if (error instanceof AdrSchemaRejectedError) {
+            this.schemaRejection.set(error.detail);
+            this.snackBar.open(`${this.tSchemaRejected()}: ${error.detail}`, undefined, { duration: 6000 });
+            return false;
+          }
+          this.snackBar.open(this.tUpdateFailed(), undefined, { duration: 4000 });
           return false;
         }
+      }
+
+      try {
+        const created = await this.adrService.createAdr(payload);
+        const stillSubmitted = this.applySavedSnapshot(submittedSnapshot);
+        this.adrService.adrs.reload();
+        if (navigate && stillSubmitted) {
+          void this.router.navigate([adrReadPath(created.id, created.title)]);
+        }
+        return stillSubmitted;
+      } catch (error) {
         if (error instanceof AdrValidationRejectedError) {
           void this.runValidate();
           this.snackBar.open(this.tValidationRejected(), undefined, { duration: 4000 });
@@ -1197,39 +1237,29 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
           this.snackBar.open(`${this.tSchemaRejected()}: ${error.detail}`, undefined, { duration: 6000 });
           return false;
         }
-        this.snackBar.open(this.tUpdateFailed(), undefined, { duration: 4000 });
+        this.snackBar.open(this.tCreateFailed(), undefined, { duration: 4000 });
         return false;
       }
-      this.takeSnapshot();
-      this.adrService.adrs.reload();
-      if (navigate) {
-        void this.router.navigate([adrReadPath(payload.id, payload.title)]);
-      }
-      return true;
+    } finally {
+      this.isSaving.set(false);
     }
+  }
 
-    try {
-      const created = await this.adrService.createAdr(payload);
-      this.takeSnapshot();
-      this.adrService.adrs.reload();
-      if (navigate) {
-        void this.router.navigate([adrReadPath(created.id, created.title)]);
-      }
-      return true;
-    } catch (error) {
-      if (error instanceof AdrValidationRejectedError) {
-        void this.runValidate();
-        this.snackBar.open(this.tValidationRejected(), undefined, { duration: 4000 });
-        return false;
-      }
-      if (error instanceof AdrSchemaRejectedError) {
-        this.schemaRejection.set(error.detail);
-        this.snackBar.open(`${this.tSchemaRejected()}: ${error.detail}`, undefined, { duration: 6000 });
-        return false;
-      }
-      this.snackBar.open(this.tCreateFailed(), undefined, { duration: 4000 });
-      return false;
+  /**
+   * Records the submitted snapshot as the clean baseline. If the live form
+   * changed while the request was in flight, the form stays dirty against the
+   * submitted state so the newer edits are neither lost nor silently saved.
+   */
+  private applySavedSnapshot(submittedSnapshot: string, updated?: AdrDetailResource): boolean {
+    const stillSubmitted = this.serializeForm() === submittedSnapshot;
+    if (updated !== undefined) {
+      this.baseEtag.set(updated.etag);
+      this.adrRes.set(updated);
     }
+    this.initialSnapshot = submittedSnapshot;
+    this.snapshotReady.set(true);
+    this.snapshotRevision.update((value) => value + 1);
+    return stillSubmitted;
   }
 
   cancel(): void {
@@ -1372,7 +1402,7 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
     this.takeSnapshot();
   }
 
-  private async handleConflict(payload: AdrDetail): Promise<void> {
+  private async handleConflict(payload: AdrDetail, submittedSnapshot: string): Promise<void> {
     const version = this.detail()?.title ?? this.uuid();
     const dialogRef = this.dialog.open(ConflictDialogComponent, {
       width: '460px',
@@ -1389,9 +1419,7 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
       // confirmation above is the only gate, so fetch the fresh ETag and write.
       const fresh = await this.adrService.fetchAdr(this.uuid());
       const updated = await this.adrService.updateAdr(this.uuid(), payload, fresh.etag);
-      this.baseEtag.set(updated.etag);
-      this.adrRes.set(updated);
-      this.takeSnapshot();
+      this.applySavedSnapshot(submittedSnapshot, updated);
       this.adrService.adrs.reload();
     }
   }

@@ -1,29 +1,13 @@
-import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import { Injectable } from '@angular/core';
+import { searchAiAdrs } from './api/generated';
+import type { SearchAdrsBody, SearchHitBody } from './api/generated';
+import { apiErrorDetail } from './api/transport';
 
 /** Qualitative rerank label; the UI never shows a cosine percentage. */
-export type SearchMatchRating = 'high' | 'medium' | 'low';
+export type SearchMatchRating = NonNullable<SearchHitBody['rating']>;
 
-export interface AiSearchHit {
-  id: string;
-  reference: string;
-  title: string;
-  status: string;
-  date: string;
-  labels?: string[];
-  rating?: SearchMatchRating;
-}
-
-export interface AiSearchResponse {
-  answer?: string;
-  hits: AiSearchHit[];
-  eligibleCount: number;
-  statusCounts: Record<string, number>;
-  fallback?: boolean;
-  fallbackKind?: string;
-  fallbackReason?: string;
-}
+/** One ranked semantic hit from the generated contract. */
+export type AiSearchHit = SearchHitBody;
 
 /**
  * Explicit semantic search: `GET /api/ai/search` embeds the query, reranks the
@@ -32,25 +16,19 @@ export interface AiSearchResponse {
  */
 @Injectable({ providedIn: 'root' })
 export class AiSearchService {
-  private readonly http = inject(HttpClient);
-
-  async search(query: string, statuses: readonly string[]): Promise<AiSearchResponse> {
-    const params: Record<string, string> = { q: query };
-    if (statuses.length > 0) {
-      params['status'] = statuses.join(',');
+  async search(query: string, statuses: readonly string[]): Promise<SearchAdrsBody> {
+    const result = await searchAiAdrs({
+      query: {
+        q: query,
+        ...(statuses.length > 0 ? { status: [...statuses] } : {}),
+      },
+    });
+    if (result.error || result.data === undefined) {
+      const detail = apiErrorDetail(result.error, result.response?.status);
+      throw new Error(detail === '' ? 'search request failed' : detail, {
+        cause: { status: result.response?.status },
+      });
     }
-    const body = await firstValueFrom(this.http.get<AiSearchResponse>('/api/ai/search', { params }));
-    return {
-      answer: body?.answer,
-      hits: (body?.hits ?? []).map((hit) => ({
-        ...hit,
-        rating: hit.rating === 'high' || hit.rating === 'medium' || hit.rating === 'low' ? hit.rating : undefined,
-      })),
-      eligibleCount: body?.eligibleCount ?? 0,
-      statusCounts: body?.statusCounts ?? {},
-      fallback: body?.fallback === true,
-      fallbackKind: typeof body?.fallbackKind === 'string' ? body.fallbackKind : '',
-      fallbackReason: typeof body?.fallbackReason === 'string' ? body.fallbackReason : '',
-    };
+    return result.data;
   }
 }

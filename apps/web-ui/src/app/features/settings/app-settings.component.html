@@ -7,7 +7,7 @@
     <button mat-flat-button color="primary" (click)="retry()">{{ 'settings.retry' | transloco }}</button>
   </div>
 } @else if (config(); as cfg) {
-  <form class="settings" (submit)="save($event)">
+  <form class="settings" [attr.inert]="saving() ? '' : null" [attr.aria-busy]="saving()" (submit)="save($event)">
     <h1>{{ 'settings.title' | transloco }}</h1>
     <p class="hint intro">{{ 'settings.hint' | transloco }}</p>
 
@@ -241,7 +241,7 @@
             </mat-hint>
           </mat-form-field>
 
-          @if (aiProvider() === 'opencode') {
+          @if (activeProviderPlans().length > 0) {
             <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
               <mat-label>{{ 'settings.opencodePlanLabel' | transloco }}</mat-label>
               <mat-select
@@ -250,8 +250,9 @@
                 [attr.aria-label]="'settings.opencodePlanLabel' | transloco"
                 (selectionChange)="setOpencodePlan($event.value)"
               >
-                <mat-option value="go">{{ 'settings.opencodePlan.go' | transloco }}</mat-option>
-                <mat-option value="payg">{{ 'settings.opencodePlan.payg' | transloco }}</mat-option>
+                @for (plan of activeProviderPlans(); track plan) {
+                  <mat-option [value]="plan">{{ planLabel(plan) }}</mat-option>
+                }
               </mat-select>
               <mat-hint>{{ 'settings.opencodePlanHint' | transloco }}</mat-hint>
             </mat-form-field>
@@ -778,7 +779,7 @@
       }
       <span class="spacer"></span>
       <button type="button" mat-button (click)="cancel()">{{ 'adr.form.cancel' | transloco }}</button>
-      <button type="submit" class="settings-save" mat-flat-button color="primary" [disabled]="!dirty() || limitsInvalid()">
+      <button type="submit" class="settings-save" mat-flat-button color="primary" [disabled]="!dirty() || limitsInvalid() || saving()">
         {{ 'settings.save' | transloco }}
       </button>
     </div>

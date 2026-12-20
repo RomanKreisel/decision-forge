@@ -2,6 +2,7 @@ package adrsummary
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 )
@@ -123,5 +124,66 @@ func TestGenerateIDsWithoutCacheLeavesNoSidecars(t *testing.T) {
 	}
 	if _, err := os.Stat(dir + "/" + DirName); !os.IsNotExist(err) {
 		t.Fatalf("summary sidecar directory was created: %v", err)
+	}
+}
+
+func TestEnrichLimitedCapsGenerationButReturnsCachedSummaries(t *testing.T) {
+	dir := t.TempDir()
+	ids := make([]string, 0, 5)
+	for i := 0; i < 5; i++ {
+		_, id, _ := writeTestADR(t, dir, i, fmt.Sprintf("Decision %d", i), "Body.")
+		ids = append(ids, id)
+	}
+	completer := &fakeCompleter{}
+	service := NewService(dir, "test/model", completer)
+
+	summaries, err := service.EnrichLimited(context.Background(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summaries) != 2 {
+		t.Fatalf("generated summaries = %d, want capped at 2", len(summaries))
+	}
+	requested := 0
+	for _, batch := range completer.inputs {
+		requested += len(batch)
+	}
+	if requested != 2 {
+		t.Fatalf("provider received %d documents, want at most 2", requested)
+	}
+	if completer.calls != 1 {
+		t.Fatalf("provider calls = %d, want one bounded batch", completer.calls)
+	}
+	for _, id := range ids[:2] {
+		if summaries[id].Summary == "" {
+			t.Errorf("missing generated summary for %s", id)
+		}
+	}
+
+	// The next call reuses the cached sidecars and generates the next bounded
+	// batch; all cached summaries are returned alongside the generated ones.
+	completer.calls = 0
+	all, err := service.EnrichLimited(context.Background(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 4 || completer.calls != 1 {
+		t.Fatalf("second call summaries=%d calls=%d, want four cached/generated with one call", len(all), completer.calls)
+	}
+	completer.calls = 0
+	final, err := service.EnrichLimited(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(final) != 5 || completer.calls != 1 {
+		t.Fatalf("third call summaries=%d calls=%d, want all five with one call", len(final), completer.calls)
+	}
+	completer.calls = 0
+	cachedOnly, err := service.EnrichLimited(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cachedOnly) != 5 || completer.calls != 0 {
+		t.Fatalf("cached call summaries=%d calls=%d, want all five with no provider call", len(cachedOnly), completer.calls)
 	}
 }

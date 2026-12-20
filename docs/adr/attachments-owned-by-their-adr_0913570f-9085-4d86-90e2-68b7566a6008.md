@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Reboot decision. Details the attachment rules referenced by the structure definition: ownership, naming, limits, validation, serving, and cleanup.
+  Details the attachment rules referenced by the structure definition: ownership, naming, limits, validation, serving, and cleanup.
 labels:
   - Data
   - Technology

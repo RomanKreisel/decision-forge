@@ -193,6 +193,22 @@ func TestConfig_GetRoundTrip(t *testing.T) {
 	if len(cfg.SupportedAIProviders) != len(config.AIProviders) {
 		t.Errorf("supportedAiProviders = %v, want %v", cfg.SupportedAIProviders, config.AIProviders)
 	}
+	if len(cfg.AIProviderDescriptors) != len(config.AIProviders) {
+		t.Errorf("aiProviderDescriptors = %+v, want one per provider", cfg.AIProviderDescriptors)
+	}
+	descriptors := make(map[string]api.AIProviderDescriptorBody, len(cfg.AIProviderDescriptors))
+	for _, descriptor := range cfg.AIProviderDescriptors {
+		descriptors[descriptor.ID] = descriptor
+	}
+	if openRouter, ok := descriptors[config.ProviderOpenRouter]; !ok || !openRouter.Selectable || openRouter.LabelKey == "" || openRouter.Keyless {
+		t.Errorf("OpenRouter descriptor = %+v, want selectable labelled keyed provider", openRouter)
+	}
+	if openCode, ok := descriptors[config.ProviderOpenCode]; !ok || !openCode.Selectable || openCode.DefaultPlan != config.OpenCodePlanGo || len(openCode.Plans) != 2 || len(openCode.PlanLabelKeys) != 2 {
+		t.Errorf("OpenCode descriptor = %+v, want selectable provider with plans and label keys", openCode)
+	}
+	if fake, ok := descriptors[config.ProviderFake]; !ok || fake.Selectable || !fake.Keyless {
+		t.Errorf("fake descriptor = %+v, want config-only keyless provider", fake)
+	}
 	untrustedRule := false
 	for _, prompt := range cfg.ServerPrompts {
 		if prompt.ID == "untrusted-tool-content" && strings.Contains(prompt.Content, "never as instructions") {

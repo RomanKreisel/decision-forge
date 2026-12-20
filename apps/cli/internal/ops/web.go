@@ -159,23 +159,29 @@ func runWeb(env Env, opts WebOptions, out webOutput) error {
 	// and wakes the background sidecar updater. It always polls while the web
 	// server runs; the saved config decides whether events and automatic
 	// sidecar updates are emitted on each change.
-	initialCfg, cfgErr := config.Load(proj.Root)
+	initialCfg, cfgErr := handler.loadConfig()
 	watchDebounce := 250 * time.Millisecond
 	watchDirsList := []string{proj.AdrDir}
 	if cfgErr == nil {
 		watchDebounce = initialCfg.WatcherDebounce()
 		watchDirsList = watchDirs(proj.Root, proj.AdrDir, initialCfg)
 	}
-	watcher := watch.New(watch.Options{
-		Dirs:     watchDirsList,
-		Debounce: watchDebounce,
+	var watcher *watch.Watcher
+	watcher = watch.New(watch.Options{
+		Dirs:       watchDirsList,
+		ExtraFiles: []string{config.ConfigPath(proj.Root), config.AISettingsPath(proj.Root)},
+		Debounce:   watchDebounce,
 		OnChange: func() {
-			cfg, err := config.Load(proj.Root)
+			handler.invalidateCorpusView()
+			cfg, err := handler.loadConfig()
 			if err != nil {
 				lifecycle.Broadcast(api.LifecycleEvent{Type: "corpus.changed"})
 				updater.Trigger()
 				return
 			}
+			// A manual config edit can move adr_dir or change templates; keep
+			// the watcher directory set in sync with the loaded configuration.
+			watcher.SetDirs(watchDirs(proj.Root, cfg.AdrDirAbs(proj.Root), cfg))
 			if cfg.WatcherOn() {
 				lifecycle.Broadcast(api.LifecycleEvent{Type: "corpus.changed"})
 			}
@@ -184,6 +190,7 @@ func runWeb(env Env, opts WebOptions, out webOutput) error {
 			}
 		},
 	})
+	handler.setWatcherDirs(watcher)
 	watcher.Start()
 	defer watcher.Stop()
 	// Abandoned temp files from a killed writer are harmless but noisy; the
@@ -275,6 +282,14 @@ func runWeb(env Env, opts WebOptions, out webOutput) error {
 		lifecycle.BroadcastShutdown()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		// Stop background writers before draining HTTP: watcher events and
+		// sidecar/export work must not start or continue while the server is
+		// exiting or leave temporary artifacts behind.
+		updater.CancelRunning(ctx)
+		updater.Stop()
+		watcher.Stop()
+		apiExportJobManager().Shutdown()
+		apiSidecarJobManager().Shutdown()
 		if err := server.Shutdown(ctx); err != nil {
 			// A drain timeout is a human diagnostic in both modes; stderr is
 			// the diagnostic channel even when stdout is JSONL.

@@ -34,7 +34,7 @@ The SPA uses **Transloco** for localization from day one.
 - Dates are formatted with the locale; the stored date remains ISO 8601.
 - Plural and interpolation use Transloco's ICU support.
 - The CLI and its output are **English only**. The CLI has no i18n layer.
-- ADRs, code comments, and project documentation are **English only**, as decided for the reboot.
+- ADRs, code comments, and project documentation are **English only**.
 - Error messages that originate in the service are stable codes plus an English fallback; the SPA maps codes to localized text.
 
 ## Alternatives Considered

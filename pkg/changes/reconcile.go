@@ -28,6 +28,9 @@ func (s *Store) reconcileLocked(chainID string, current string, exists bool) (*C
 			record := *pending
 			record.Applied = true
 			chain.PendingRecord = nil
+			if chain.OriginOperation == "" {
+				chain.OriginOperation = record.Operation
+			}
 			if len(record.Blocks) == 0 {
 				if err := s.deleteChainLocked(chain.ID); err != nil {
 					return nil, err

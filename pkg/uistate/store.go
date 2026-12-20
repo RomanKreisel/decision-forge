@@ -11,10 +11,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"gopkg.in/yaml.v3"
 )
+
+// storeMu serializes read-modify-write cycles across all Store instances in
+// the process; the API creates a lightweight Store per request, so a mutex on
+// the Store struct alone would not protect concurrent PATCH calls.
+var storeMu sync.Mutex
 
 // Defaults are the preference values used when the file or a key is missing.
 const (
@@ -109,6 +115,8 @@ func NewStore(projectRoot string) *Store {
 // file returns the defaults; an invalid field falls back to that field's
 // default and is never written through by this call.
 func (s *Store) Load() (State, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
 	mapping, err := s.readMapping()
 	if err != nil {
 		return Defaults(), nil
@@ -123,6 +131,8 @@ func (s *Store) Patch(patch Patch) (State, error) {
 	if err := validatePatch(patch); err != nil {
 		return State{}, err
 	}
+	storeMu.Lock()
+	defer storeMu.Unlock()
 	mapping, err := s.readMapping()
 	if err != nil {
 		return State{}, err

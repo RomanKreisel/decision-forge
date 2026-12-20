@@ -3,18 +3,16 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialogModule, MatDialogRef, MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
-import { TranslocoPipe } from '@jsverse/transloco';
-
-export type AIProviderName = 'openrouter' | 'opencode';
-export type OpenCodePlanName = 'go' | 'payg';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import type { AiProviderDescriptor } from '../../../core/model/config.model';
 
 export interface ProviderPickerResult {
-  provider: AIProviderName;
-  plan: OpenCodePlanName;
+  provider: string;
+  plan: string;
 }
 
 export interface ProviderPickerData {
-  providers: string[];
+  providers: AiProviderDescriptor[];
 }
 
 /**
@@ -30,29 +28,32 @@ export interface ProviderPickerData {
     <mat-dialog-content>
       <p class="hint">{{ 'settings.providerPickerHint' | transloco }}</p>
       <div class="provider-options" role="radiogroup" [attr.aria-label]="'settings.aiProviderLabel' | transloco">
-        @for (provider of options(); track provider) {
+        @for (provider of options(); track provider.id) {
           <button
             type="button"
             class="provider-option"
-            [class.selected]="provider === selected()"
-            [attr.data-provider]="provider"
+            [class.selected]="provider.id === selected()"
+            [attr.data-provider]="provider.id"
             role="radio"
-            [attr.aria-checked]="provider === selected()"
-            (click)="selected.set(provider)"
+            [attr.aria-checked]="provider.id === selected()"
+            (click)="select(provider.id)"
           >
-            <strong>{{ (provider === 'opencode' ? 'settings.providerOpencode' : 'settings.providerOpenrouter') | transloco }}</strong>
+            <strong>{{ providerLabel(provider) }}</strong>
           </button>
         }
       </div>
-      @if (selected() === 'opencode') {
-        <mat-form-field appearance="outline" class="plan-field" subscriptSizing="dynamic">
-          <mat-label>{{ 'settings.opencodePlanLabel' | transloco }}</mat-label>
-          <mat-select class="opencode-plan" [value]="plan()" (selectionChange)="plan.set($event.value)">
-            <mat-option value="go">{{ 'settings.opencodePlan.go' | transloco }}</mat-option>
-            <mat-option value="payg">{{ 'settings.opencodePlan.payg' | transloco }}</mat-option>
-          </mat-select>
-          <mat-hint>{{ 'settings.opencodePlanHint' | transloco }}</mat-hint>
-        </mat-form-field>
+      @if (selectedDescriptor(); as descriptor) {
+        @if (plans().length > 0) {
+          <mat-form-field appearance="outline" class="plan-field" subscriptSizing="dynamic">
+            <mat-label>{{ 'settings.opencodePlanLabel' | transloco }}</mat-label>
+            <mat-select class="opencode-plan" [value]="plan()" (selectionChange)="plan.set($event.value)">
+              @for (option of plans(); track option) {
+                <mat-option [value]="option">{{ planLabel(descriptor, option) }}</mat-option>
+              }
+            </mat-select>
+            <mat-hint>{{ 'settings.opencodePlanHint' | transloco }}</mat-hint>
+          </mat-form-field>
+        }
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
@@ -75,13 +76,30 @@ export interface ProviderPickerData {
 })
 export class ProviderPickerDialogComponent {
   private readonly ref = inject(MatDialogRef) as MatDialogRef<ProviderPickerDialogComponent, ProviderPickerResult | undefined>;
+  private readonly transloco = inject(TranslocoService);
   readonly data = inject<ProviderPickerData>(MAT_DIALOG_DATA);
 
-  readonly options = computed(() =>
-    this.data.providers.filter((provider): provider is AIProviderName => provider === 'openrouter' || provider === 'opencode'),
+  readonly options = computed(() => this.data.providers.filter(provider => provider.selectable));
+  readonly selected = signal<string>(this.options()[0]?.id ?? '');
+  readonly selectedDescriptor = computed(() =>
+    this.options().find(provider => provider.id === this.selected()),
   );
-  readonly selected = signal<AIProviderName>(this.options()[0] ?? 'openrouter');
-  readonly plan = signal<OpenCodePlanName>('go');
+  readonly plans = computed(() => this.selectedDescriptor()?.plans ?? []);
+  readonly plan = signal<string>(this.defaultPlanFor(this.selected()));
+
+  select(providerID: string): void {
+    this.selected.set(providerID);
+    this.plan.set(this.defaultPlanFor(providerID));
+  }
+
+  providerLabel(provider: AiProviderDescriptor): string {
+    return provider.labelKey ? this.transloco.translate(provider.labelKey) : provider.id;
+  }
+
+  planLabel(descriptor: AiProviderDescriptor, plan: string): string {
+    const key = descriptor.planLabelKeys?.[plan];
+    return key ? this.transloco.translate(key) : plan;
+  }
 
   confirm(): void {
     this.ref.close({ provider: this.selected(), plan: this.plan() });
@@ -89,5 +107,17 @@ export class ProviderPickerDialogComponent {
 
   cancel(): void {
     this.ref.close(undefined);
+  }
+
+  private defaultPlanFor(providerID: string): string {
+    const descriptor = this.options().find(provider => provider.id === providerID);
+    if (!descriptor) {
+      return '';
+    }
+    const plans = descriptor.plans ?? [];
+    if (descriptor.defaultPlan && plans.includes(descriptor.defaultPlan)) {
+      return descriptor.defaultPlan;
+    }
+    return plans[0] ?? '';
   }
 }

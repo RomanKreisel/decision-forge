@@ -251,9 +251,10 @@ func (b ContextBudget) withDefaults() ContextBudget {
 	return b
 }
 
-// insertPinnedMessage reserves one system message for the refreshed pinned
-// context. It sits directly after the initial system prompt when one exists and
-// is used only when the caller did not reserve an index itself.
+// insertPinnedMessage reserves one user-role data message for the refreshed
+// pinned context. It sits directly after the initial system prompt when one
+// exists and is used only when the caller did not reserve an index itself.
+// Pinned corpus metadata is untrusted content, never system instructions.
 func insertPinnedMessage(messages []provider.Message) ([]provider.Message, int) {
 	index := 0
 	if len(messages) > 0 && messages[0].Role == provider.RoleSystem {
@@ -261,7 +262,7 @@ func insertPinnedMessage(messages []provider.Message) ([]provider.Message, int) 
 	}
 	messages = append(messages, provider.Message{})
 	copy(messages[index+1:], messages[index:])
-	messages[index] = provider.Message{Role: provider.RoleSystem}
+	messages[index] = provider.Message{Role: provider.RoleUser}
 	return messages, index
 }
 

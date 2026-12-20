@@ -11,6 +11,7 @@ import (
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/changes"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // Scope names are shared by the CLI, the HTTP API, and the settings dialog.
@@ -179,18 +180,39 @@ func (s *Service) cleanupScope(scope string, dryRun, force bool) (ScopeResult, e
 			return ScopeResult{}, err
 		}
 		if !dryRun {
+			attachmentsRoot := filepath.Join(s.adrDir, adr.AttachmentsDirName)
 			dirs := map[string]bool{}
 			for _, path := range paths {
-				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				resolved, resolveErr := fsutil.ResolveFileWithinRoot(s.adrDir, path)
+				if os.IsNotExist(resolveErr) {
+					continue
+				}
+				if resolveErr != nil {
+					return ScopeResult{}, fmt.Errorf("refuse to remove orphaned attachment: %w", resolveErr)
+				}
+				if err := os.Remove(resolved); err != nil && !os.IsNotExist(err) {
 					return ScopeResult{}, fmt.Errorf("remove orphaned attachment: %w", err)
 				}
 				parent := filepath.Dir(path)
-				if validAttachmentOwner(strings.ToLower(filepath.Base(parent))) {
+				if filepath.Clean(filepath.Dir(parent)) == filepath.Clean(attachmentsRoot) &&
+					validAttachmentOwner(strings.ToLower(filepath.Base(parent))) {
 					dirs[parent] = true
 				}
 			}
 			for dir := range dirs {
-				_ = os.RemoveAll(dir)
+				if filepath.Clean(filepath.Dir(dir)) != filepath.Clean(attachmentsRoot) {
+					continue
+				}
+				resolvedDir, exists, resolveErr := fsutil.ResolveDirWithinRoot(s.adrDir, dir)
+				if resolveErr != nil {
+					return ScopeResult{}, fmt.Errorf("refuse to remove orphaned attachment folder: %w", resolveErr)
+				}
+				if !exists {
+					continue
+				}
+				if err := os.RemoveAll(resolvedDir); err != nil {
+					return ScopeResult{}, fmt.Errorf("remove orphaned attachment folder: %w", err)
+				}
 			}
 		}
 		return ScopeResult{Scope: scope, Deleted: len(paths), Bytes: bytes}, nil
@@ -259,12 +281,35 @@ func (s *Service) chatStatePaths() ([]string, int64, error) {
 	return paths, bytes, nil
 }
 
+// validateADRDir verifies that the configured ADR directory is a real
+// directory inside the project root without symlink or junction components.
+func (s *Service) validateADRDir() error {
+	if err := fsutil.ValidateDirNotLinked(s.adrDir); err != nil {
+		return fmt.Errorf("ADR directory: %w", err)
+	}
+	if strings.TrimSpace(s.projectRoot) == "" {
+		return nil
+	}
+	if _, _, err := fsutil.ResolveDirWithinRoot(s.projectRoot, s.adrDir); err != nil {
+		return fmt.Errorf("ADR directory: %w", err)
+	}
+	return nil
+}
+
 // cachePaths lists the derived embedding and summary cache files.
 func (s *Service) cachePaths() ([]string, int64, error) {
+	if err := s.validateADRDir(); err != nil {
+		return nil, 0, err
+	}
 	var paths []string
 	var bytes int64
 	for _, sub := range []string{".embeddings", ".summaries"} {
 		dir := filepath.Join(s.adrDir, sub)
+		if _, exists, err := fsutil.ResolveDirWithinRoot(s.adrDir, dir); err != nil {
+			return nil, 0, fmt.Errorf("cache directory %s: %w", sub, err)
+		} else if !exists {
+			continue
+		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -273,14 +318,12 @@ func (s *Service) cachePaths() ([]string, int64, error) {
 			return nil, 0, fmt.Errorf("read %s: %w", sub, err)
 		}
 		for _, entry := range entries {
-			if entry.IsDir() {
+			path := filepath.Join(dir, entry.Name())
+			info, lstatErr := os.Lstat(path)
+			if lstatErr != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 				continue
 			}
-			info, err := entry.Info()
-			if err != nil {
-				continue
-			}
-			paths = append(paths, filepath.Join(dir, entry.Name()))
+			paths = append(paths, path)
 			bytes += info.Size()
 		}
 	}
@@ -312,7 +355,14 @@ func (s *Service) clearCache() error {
 		return err
 	}
 	for _, path := range paths {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		resolved, resolveErr := fsutil.ResolveFileWithinRoot(s.adrDir, path)
+		if os.IsNotExist(resolveErr) {
+			continue
+		}
+		if resolveErr != nil {
+			return fmt.Errorf("refuse to remove cache file: %w", resolveErr)
+		}
+		if err := os.Remove(resolved); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("remove cache file: %w", err)
 		}
 	}
@@ -323,6 +373,9 @@ func (s *Service) clearCache() error {
 // folder under attachments/ whose name is a valid UUID is owned by that ADR;
 // flat files directly under attachments/ are legacy orphans.
 func (s *Service) orphans() ([]string, int64, error) {
+	if err := s.validateADRDir(); err != nil {
+		return nil, 0, err
+	}
 	entries, diagnostics, err := s.repo.LoadWithDiagnostics()
 	if err != nil {
 		return nil, 0, err
@@ -334,20 +387,25 @@ func (s *Service) orphans() ([]string, int64, error) {
 		}
 		// An ADR whose frontmatter id is missing or mismatched still owns the
 		// attachment folder named by its filename UUID.
-		if ref, ok := adr.ParseAdrFilename(filepath.Base(entry.Path)); ok {
-			live[strings.ToLower(ref.UUID)] = true
+		if id, ok := adrFilenameUUID(filepath.Base(entry.Path)); ok {
+			live[id] = true
 		}
 	}
 	// Unparseable or otherwise skipped files still exist and may own
 	// attachments (a transient merge conflict or half-applied external edit).
 	// Protect the UUID in the filename so cleanup never deletes their files.
 	for _, diagnostic := range diagnostics {
-		if ref, ok := adr.ParseAdrFilename(filepath.Base(diagnostic.Path)); ok {
-			live[strings.ToLower(ref.UUID)] = true
+		if id, ok := adrFilenameUUID(filepath.Base(diagnostic.Path)); ok {
+			live[id] = true
 		}
 	}
 
 	dir := filepath.Join(s.adrDir, adr.AttachmentsDirName)
+	if _, exists, rootErr := fsutil.ResolveDirWithinRoot(s.adrDir, dir); rootErr != nil {
+		return nil, 0, fmt.Errorf("attachments directory: %w", rootErr)
+	} else if !exists {
+		return nil, 0, nil
+	}
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -358,37 +416,59 @@ func (s *Service) orphans() ([]string, int64, error) {
 	var paths []string
 	var bytes int64
 	for _, entry := range files {
-		if entry.IsDir() {
+		entryPath := filepath.Join(dir, entry.Name())
+		info, lstatErr := os.Lstat(entryPath)
+		if lstatErr != nil || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if info.IsDir() {
 			owner := strings.ToLower(entry.Name())
 			if !validAttachmentOwner(owner) || live[owner] {
 				continue
 			}
-			sub := filepath.Join(dir, entry.Name())
+			sub := entryPath
+			if _, exists, ownerErr := fsutil.ResolveDirWithinRoot(s.adrDir, sub); ownerErr != nil || !exists {
+				continue
+			}
 			subEntries, readErr := os.ReadDir(sub)
 			if readErr != nil {
 				continue
 			}
 			for _, file := range subEntries {
-				if file.IsDir() {
+				filePath := filepath.Join(sub, file.Name())
+				fileInfo, fileErr := os.Lstat(filePath)
+				if fileErr != nil || fileInfo.Mode()&os.ModeSymlink != 0 || !fileInfo.Mode().IsRegular() {
 					continue
 				}
-				info, infoErr := file.Info()
-				if infoErr != nil {
-					continue
-				}
-				paths = append(paths, filepath.Join(sub, file.Name()))
-				bytes += info.Size()
+				paths = append(paths, filePath)
+				bytes += fileInfo.Size()
 			}
 			continue
 		}
-		info, infoErr := entry.Info()
-		if infoErr != nil {
+		if !info.Mode().IsRegular() {
 			continue
 		}
-		paths = append(paths, filepath.Join(dir, entry.Name()))
+		paths = append(paths, entryPath)
 		bytes += info.Size()
 	}
 	return paths, bytes, nil
+}
+
+// adrFilenameUUID extracts the ADR UUID from a canonical filename, tolerating
+// an uppercase/mixed-case .md extension so skipped files still protect their
+// attachment folders from orphan cleanup.
+func adrFilenameUUID(base string) (string, bool) {
+	if ref, ok := adr.ParseAdrFilename(base); ok {
+		return strings.ToLower(ref.UUID), true
+	}
+	ext := filepath.Ext(base)
+	if ext != "" && strings.EqualFold(ext, ".md") {
+		normalized := strings.TrimSuffix(base, ext) + ".md"
+		if ref, ok := adr.ParseAdrFilename(normalized); ok {
+			return strings.ToLower(ref.UUID), true
+		}
+	}
+	return "", false
 }
 
 // validAttachmentOwner reports whether name is a lowercased UUID v4 shape.
