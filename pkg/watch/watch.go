@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // Options configures a Watcher.
@@ -179,29 +181,52 @@ func (w *Watcher) poll() {
 func scanDirs(dirs, extraFiles []string) map[string]fileState {
 	states := map[string]fileState{}
 	for _, file := range extraFiles {
-		info, err := os.Stat(file)
+		info, err := fsutil.StatWithinRoot(filepath.Dir(file), file)
 		if err != nil || info.IsDir() {
 			continue
 		}
 		states[file] = fileState{size: info.Size(), modTime: info.ModTime()}
 	}
 	for _, dir := range dirs {
-		_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-			if err != nil || info == nil || info.IsDir() {
-				return nil
-			}
+		if err := fsutil.ValidateDirNotLinked(dir); err != nil {
+			continue
+		}
+		_ = walkWatchDir(dir, dir, func(path string, info os.FileInfo) {
 			if ignored(path) {
-				return nil
+				return
 			}
 			ext := strings.ToLower(filepath.Ext(path))
 			if ext != ".md" && !strings.HasPrefix(filepath.Base(path), ".df-") && !inAttachmentsDir(path) {
-				return nil
+				return
 			}
 			states[path] = fileState{size: info.Size(), modTime: info.ModTime()}
-			return nil
 		})
 	}
 	return states
+}
+
+func walkWatchDir(root, dir string, visit func(string, os.FileInfo)) error {
+	entries, err := fsutil.ReadDirWithinRoot(root, dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		info, statErr := fsutil.StatWithinRoot(root, path)
+		if statErr != nil {
+			continue
+		}
+		if info.IsDir() {
+			if err := walkWatchDir(root, path, visit); err != nil {
+				return err
+			}
+			continue
+		}
+		if info.Mode().IsRegular() {
+			visit(path, info)
+		}
+	}
+	return nil
 }
 
 // inAttachmentsDir reports whether a file lives under an attachments

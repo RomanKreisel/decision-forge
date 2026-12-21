@@ -29,7 +29,10 @@ import (
 // can roll the whole rename back. Files that cannot be read or parsed are
 // reported through report instead of being skipped silently.
 func rewriteReferences(orgDir, renamedUUID, oldFilename, newFilename string, report func(Diagnostic)) ([]string, error) {
-	entries, err := os.ReadDir(orgDir)
+	if err := fsutil.ValidateDirNotLinked(orgDir); err != nil {
+		return nil, fmt.Errorf("read org dir for reference rewrite: %w", err)
+	}
+	entries, err := fsutil.ReadDirWithinRoot(orgDir, orgDir)
 	if err != nil {
 		return nil, fmt.Errorf("read org dir for reference rewrite: %w", err)
 	}
@@ -50,8 +53,12 @@ func rewriteReferences(orgDir, renamedUUID, oldFilename, newFilename string, rep
 		}
 
 		path := filepath.Join(orgDir, name)
+		if entry.Type()&os.ModeSymlink != 0 {
+			reportReferenceProblem(report, path, "read referenced file: path traverses symlink")
+			continue
+		}
 
-		data, err := os.ReadFile(path)
+		data, _, err := readFileStableWithinRoot(orgDir, path)
 		if err != nil {
 			reportReferenceProblem(report, path, "read referenced file: "+err.Error())
 			continue
@@ -92,10 +99,10 @@ func rewriteReferences(orgDir, renamedUUID, oldFilename, newFilename string, rep
 			return rewritten, fmt.Errorf("marshal updated %s: %w", name, err)
 		}
 
-		if err := checkUnchanged(path, ComputeETag(data)); err != nil {
+		if err := checkUnchangedWithinRoot(orgDir, path, ComputeETag(data)); err != nil {
 			return rewritten, err
 		}
-		if err := fsutil.WriteFileAtomic(path, newContent, 0o644); err != nil {
+		if err := fsutil.WriteFileAtomicWithinRoot(orgDir, path, newContent, 0o644); err != nil {
 			return rewritten, fmt.Errorf("write updated %s: %w", name, err)
 		}
 		rewritten = append(rewritten, name)

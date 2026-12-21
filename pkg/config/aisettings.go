@@ -225,8 +225,11 @@ func (a *AISettings) SidecarAutoUpdateOn() bool {
 // fresh document after the combined configuration validates, so an invalid
 // legacy value cannot create an invalid local file.
 func loadAISettings(projectRoot string, legacy AISettings, legacyRaw map[string]any) ([]byte, bool, error) {
+	if err := ValidateStateRoot(projectRoot); err != nil {
+		return nil, false, err
+	}
 	path := AISettingsPath(projectRoot)
-	data, err := os.ReadFile(path)
+	data, err := fsutil.ReadFileWithinRoot(projectRoot, path)
 	if err == nil {
 		return data, false, nil
 	}
@@ -249,6 +252,9 @@ func loadAISettings(projectRoot string, legacy AISettings, legacyRaw map[string]
 // EnsureAISettings creates the local AI settings file when it is missing. It is
 // called by config loads so a CLI-only project also gets the file.
 func EnsureAISettings(projectRoot string) error {
+	if err := ValidateStateRoot(projectRoot); err != nil {
+		return err
+	}
 	legacy, raw, err := legacyAISettings(projectRoot)
 	if err != nil {
 		return err
@@ -266,15 +272,18 @@ func EnsureAISettings(projectRoot string) error {
 
 // SaveAISettings writes settings to ai-settings.yml.
 func SaveAISettings(settings *AISettings, projectRoot string) error {
+	if err := ValidateStateRoot(projectRoot); err != nil {
+		return err
+	}
 	settings.ApplyDefaults()
 	data, err := settings.marshal()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(ConfigDir(projectRoot), 0o755); err != nil {
+	if err := fsutil.MkdirAllWithinRoot(projectRoot, ConfigDir(projectRoot), 0o755); err != nil {
 		return fmt.Errorf("create ai-settings directory: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(AISettingsPath(projectRoot), data, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, AISettingsPath(projectRoot), data, 0o644); err != nil {
 		return fmt.Errorf("write ai-settings: %w", err)
 	}
 	settings.raw = data
@@ -284,7 +293,7 @@ func SaveAISettings(settings *AISettings, projectRoot string) error {
 // legacyAISettings reads the AI portion still present in config.yml. It is used
 // only to seed a missing ai-settings.yml.
 func legacyAISettings(projectRoot string) (AISettings, map[string]any, error) {
-	data, err := os.ReadFile(ConfigPath(projectRoot))
+	data, err := fsutil.ReadFileWithinRoot(projectRoot, ConfigPath(projectRoot))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return AISettings{}, map[string]any{}, nil
@@ -333,7 +342,7 @@ func stripAISettingsFromConfig(projectRoot string, data []byte) ([]byte, error) 
 	if err != nil {
 		return data, fmt.Errorf("marshal config: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(ConfigPath(projectRoot), out, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, ConfigPath(projectRoot), out, 0o644); err != nil {
 		return data, fmt.Errorf("write config: %w", err)
 	}
 	return out, nil
@@ -355,8 +364,11 @@ func EnsureAISettingsIgnoreRule(projectRoot string) error {
 	if strings.TrimSpace(projectRoot) == "" {
 		return errors.New("project root is empty")
 	}
+	if err := ValidateStateRoot(projectRoot); err != nil {
+		return err
+	}
 	path := filepath.Join(projectRoot, ".gitignore")
-	data, err := os.ReadFile(path)
+	data, err := fsutil.ReadFileWithinRoot(projectRoot, path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read project .gitignore: %w", err)
 	}
@@ -370,7 +382,7 @@ func EnsureAISettingsIgnoreRule(projectRoot string) error {
 		content += "\n"
 	}
 	content += AISettingsIgnoreRule + "\n"
-	if err := fsutil.WriteFileAtomic(path, []byte(content), 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, path, []byte(content), 0o644); err != nil {
 		return fmt.Errorf("write project .gitignore: %w", err)
 	}
 	return nil
@@ -379,7 +391,7 @@ func EnsureAISettingsIgnoreRule(projectRoot string) error {
 // cleanDefaultAIPrompts removes prompt keys from ai-settings.yml that store
 // exactly the built-in default. Storing the default text would pin it forever.
 func cleanDefaultAIPrompts(projectRoot string) error {
-	data, err := os.ReadFile(AISettingsPath(projectRoot))
+	data, err := fsutil.ReadFileWithinRoot(projectRoot, AISettingsPath(projectRoot))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil

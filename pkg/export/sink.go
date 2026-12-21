@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // Sink receives generated files.
@@ -44,6 +46,12 @@ func NewDirSink(root string) (*DirSink, error) {
 	if err := os.MkdirAll(staging, 0o755); err != nil {
 		return nil, fmt.Errorf("create staging directory: %w", err)
 	}
+	if err := fsutil.ValidateDirNotLinked(staging); err != nil {
+		return nil, fmt.Errorf("staging directory: %w", err)
+	}
+	if err := fsutil.ValidateDirNotLinked(root); err != nil {
+		return nil, fmt.Errorf("output directory: %w", err)
+	}
 	return &DirSink{root: root, staging: staging}, nil
 }
 
@@ -53,10 +61,10 @@ func (s *DirSink) WriteFile(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := fsutil.MkdirAllWithinRoot(s.staging, filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create directory for %s: %w", name, err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(s.staging, path, data, 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
 	return nil
@@ -74,40 +82,55 @@ func (s *DirSink) WriteReader(name string, r io.Reader) error {
 // Commit swaps the staging directory into root. A previous export must be
 // managed (its manifest must account for every existing file).
 func (s *DirSink) Commit() error {
+	parent := filepath.Dir(s.staging)
+	cleanup := func(path string) {
+		_ = fsutil.RemoveAllWithinRoot(parent, path)
+	}
+	if err := fsutil.ValidateDirNotLinked(s.staging); err != nil {
+		return err
+	}
 	if err := validateManagedTarget(s.root); err != nil {
-		_ = os.RemoveAll(s.staging)
+		cleanup(s.staging)
 		return err
 	}
 	backup := s.root + ".old-" + filepath.Base(s.staging)[strings.LastIndex(filepath.Base(s.staging), "-")+1:]
 	hadOld := false
-	if _, err := os.Stat(s.root); err == nil {
+	if _, err := fsutil.StatWithinRoot(parent, s.root); err == nil {
 		hadOld = true
-		if err := os.Rename(s.root, backup); err != nil {
-			_ = os.RemoveAll(s.staging)
+		if err := fsutil.RenameWithinRoot(parent, s.root, backup); err != nil {
+			cleanup(s.staging)
 			return fmt.Errorf("move old export aside: %w", err)
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		cleanup(s.staging)
+		return fmt.Errorf("inspect output directory: %w", err)
 	}
-	if err := os.Rename(s.staging, s.root); err != nil {
+	if err := fsutil.RenameWithinRoot(parent, s.staging, s.root); err != nil {
 		if hadOld {
-			_ = os.Rename(backup, s.root)
+			_ = fsutil.RenameWithinRoot(parent, backup, s.root)
 		}
-		_ = os.RemoveAll(s.staging)
+		cleanup(s.staging)
 		return fmt.Errorf("install export: %w", err)
 	}
 	if hadOld {
-		_ = os.RemoveAll(backup)
+		cleanup(backup)
 	}
 	return nil
 }
 
 // Abort discards the staging directory.
-func (s *DirSink) Abort() { _ = os.RemoveAll(s.staging) }
+func (s *DirSink) Abort() {
+	_ = fsutil.RemoveAllWithinRoot(filepath.Dir(s.staging), s.staging)
+}
 
 // Staging returns the staging directory (for tests).
 func (s *DirSink) Staging() string { return s.staging }
 
 func validateManagedTarget(root string) error {
-	entries, err := os.ReadDir(root)
+	if err := fsutil.ValidateDirNotLinked(root); err != nil {
+		return fmt.Errorf("inspect output directory: %w", err)
+	}
+	entries, err := fsutil.ReadDirWithinRoot(root, root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -117,7 +140,7 @@ func validateManagedTarget(root string) error {
 	if len(entries) == 0 {
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(root, "export-manifest.json"))
+	data, err := fsutil.ReadFileWithinRoot(root, filepath.Join(root, "export-manifest.json"))
 	if err != nil {
 		return fmt.Errorf("output directory is not empty and has no export manifest; choose a new directory or empty it yourself")
 	}
@@ -133,23 +156,38 @@ func validateManagedTarget(root string) error {
 	for _, f := range manifest.Files {
 		allowed[filepath.ToSlash(f.Path)] = true
 	}
-	err = filepath.WalkDir(root, func(p string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(root, p)
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		entries, err := fsutil.ReadDirWithinRoot(root, dir)
 		if err != nil {
 			return err
 		}
-		if !allowed[filepath.ToSlash(rel)] {
-			return fmt.Errorf("output directory contains an unknown file %q; refusing to delete it", filepath.ToSlash(rel))
+		for _, entry := range entries {
+			p := filepath.Join(dir, entry.Name())
+			info, statErr := fsutil.StatWithinRoot(root, p)
+			if statErr != nil {
+				return statErr
+			}
+			if info.IsDir() {
+				if err := walk(p); err != nil {
+					return err
+				}
+				continue
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("output directory contains a non-regular entry %q; refusing to delete it", filepath.ToSlash(p))
+			}
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return err
+			}
+			if !allowed[filepath.ToSlash(rel)] {
+				return fmt.Errorf("output directory contains an unknown file %q; refusing to delete it", filepath.ToSlash(rel))
+			}
 		}
 		return nil
-	})
-	return err
+	}
+	return walk(root)
 }
 
 // zipLimitedWriter enforces the archive byte limit on the actual compressed

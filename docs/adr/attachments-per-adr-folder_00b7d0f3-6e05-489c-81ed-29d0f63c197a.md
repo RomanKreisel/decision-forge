@@ -93,8 +93,10 @@ being the exception.
   other types, including unknown binaries, are stored and served as downloads.
   SVG is never rendered inline.
 - The owner UUID is validated, the filename must be a single path component,
-  the resolved path must stay inside the owner folder, and symlinks are
-  rejected before reading or writing.
+  the resolved path must stay inside the owner folder, and symlink or junction
+  components below the trusted root are rejected before reading or writing
+  (the root itself may be a link; see
+  [reject filesystem links below trusted roots](reject-filesystem-links-below-trusted-roots_a63fa2d9-317c-4758-8573-5e0504278330.md)).
 
 ### Metadata
 

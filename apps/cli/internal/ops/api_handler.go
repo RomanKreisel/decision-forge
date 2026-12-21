@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -21,6 +20,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/api"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/romankreisel/decision-forge/pkg/secrets"
 	"github.com/romankreisel/decision-forge/pkg/workspace"
 )
@@ -46,6 +46,7 @@ type APIHandler struct {
 	templates *adrtemplate.Store
 
 	projectRoot    string
+	stateRootErr   error
 	secrets        secrets.Store
 	aiClient       *aiopenrouter.Client
 	aiFactory      aiRuntimeFactory
@@ -90,6 +91,7 @@ func WithTemplateStore(store *adrtemplate.Store) APIHandlerOption {
 func WithProjectConfig(projectRoot string) APIHandlerOption {
 	return func(h *APIHandler) {
 		h.projectRoot = projectRoot
+		h.stateRootErr = config.ValidateStateRoot(projectRoot)
 	}
 }
 
@@ -578,6 +580,8 @@ func mapAttachmentError(err error) error {
 		return api.ProblemError(404, "attachment/not_found", err.Error())
 	case errors.Is(err, adr.ErrAttachmentInvalid):
 		return api.ProblemError(400, "attachment/invalid", err.Error())
+	case errors.Is(err, fsutil.ErrUnsafePath):
+		return api.ProblemError(400, "attachment/invalid", err.Error())
 	default:
 		return api.ProblemError(500, "attachment/internal_error", err.Error())
 	}
@@ -815,6 +819,9 @@ func mapTemplateError(err error) error {
 	if errors.Is(err, adrtemplate.ErrTemplateConflict) {
 		return api.ProblemError(412, "template/conflict", err.Error())
 	}
+	if errors.Is(err, fsutil.ErrUnsafePath) {
+		return api.ProblemError(400, "template/unsafe_path", err.Error())
+	}
 	return api.ProblemError(500, "template/internal_error", err.Error())
 }
 
@@ -1013,11 +1020,11 @@ func (h *APIHandler) GetConfig(ctx context.Context, input *api.GetConfigInput) (
 // configETag combines config.yml and ai-settings.yml so a manual edit of either
 // file invalidates the settings form.
 func configETag(projectRoot string) (adr.ETag, error) {
-	configData, err := os.ReadFile(config.ConfigPath(projectRoot))
+	configData, err := fsutil.ReadFileWithinRoot(projectRoot, config.ConfigPath(projectRoot))
 	if err != nil {
 		return "", fmt.Errorf("read config: %w", err)
 	}
-	aiData, err := os.ReadFile(config.AISettingsPath(projectRoot))
+	aiData, err := fsutil.ReadFileWithinRoot(projectRoot, config.AISettingsPath(projectRoot))
 	if err != nil {
 		return "", fmt.Errorf("read ai-settings: %w", err)
 	}
@@ -1100,7 +1107,16 @@ func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigIn
 	// validation deliberately stays load-tolerant so an already-broken config
 	// can still be read and repaired, but a new value must point at a real
 	// directory; otherwise every ADR read fails with a 500.
-	if info, err := os.Stat(cfg.AdrDirAbs(h.projectRoot)); err != nil || !info.IsDir() {
+	absAdrDir := cfg.AdrDirAbs(h.projectRoot)
+	var adrExists bool
+	if cfg.AllowLinkedAdrDir {
+		if _, err := fsutil.ResolveLinkedDir(absAdrDir); err == nil {
+			adrExists = true
+		}
+	} else if _, exists, err := fsutil.ResolveDirWithinRoot(h.projectRoot, absAdrDir); err == nil {
+		adrExists = exists
+	}
+	if !adrExists {
 		return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("adr_dir %q does not exist or is not a directory", cfg.AdrDir))
 	}
 	// Newly registered or re-pointed templates get a default file so the

@@ -273,10 +273,26 @@ export const editor = {
 
   /** Appends text to the document through CodeMirror's transaction API. */
   async typeAtEnd(page: Page, text: string): Promise<void> {
-    await editor.setSource(page, `${await editor.sourceValue(page)}${text}`);
-    if (text.trim() !== '') {
-      await expect.poll(() => editor.sourceValue(page), { timeout: 5000 }).toContain(text.trim());
+    const suffix = text.trim();
+    if (suffix === '') {
+      await editor.setSource(page, `${await editor.sourceValue(page)}${text}`);
+      return;
     }
+    // A background corpus reload can briefly replace the editor content after
+    // an API create/update; retry the append like typeAtEndUntilDirty does so a
+    // dropped transaction does not leave the assertion polling stale content.
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const current = await editor.sourceValue(page);
+      await editor.setSource(page, `${current}${text}`);
+      try {
+        await expect.poll(() => editor.sourceValue(page), { timeout: 5000 }).toContain(suffix);
+        return;
+      } catch (error: unknown) {
+        lastError = error;
+      }
+    }
+    throw lastError;
   },
 
   /**

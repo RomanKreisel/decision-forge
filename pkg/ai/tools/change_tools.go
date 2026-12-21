@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 	"github.com/romankreisel/decision-forge/pkg/changes"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // Sentinel tool errors. They are returned to the model as tool failures so it
@@ -168,7 +168,7 @@ func applyDeleteAdr(ctx context.Context, deps Deps, reference, summary string) (
 	if err != nil {
 		return agent.ToolResult{}, err
 	}
-	preBytes, err := os.ReadFile(path)
+	preBytes, err := fsutil.ReadFileWithinRoot(repo.Dir(), path)
 	if err != nil {
 		return agent.ToolResult{}, fmt.Errorf("read ADR %s: %w", filename, err)
 	}

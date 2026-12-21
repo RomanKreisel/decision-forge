@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -142,7 +141,7 @@ func (g *generator) collectPrintAttachments(included map[string]*adr.ADR) (map[s
 			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
 			continue
 		}
-		data, err := os.ReadFile(resolved)
+		data, err := fsutil.ReadFileWithinRoot(g.input.AdrDir, resolved)
 		if err != nil {
 			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
 			continue

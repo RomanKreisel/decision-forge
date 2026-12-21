@@ -19,6 +19,7 @@ import (
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/romankreisel/decision-forge/pkg/version"
 )
 
@@ -384,7 +385,7 @@ func (g *generator) writeMarkdown(a *adr.ADR) error {
 	if source == "" {
 		source = filepath.Join(g.input.AdrDir, name)
 	}
-	data, err := os.ReadFile(source)
+	data, err := fsutil.ReadFileWithinRoot(g.input.AdrDir, source)
 	if err != nil {
 		g.warnings = append(g.warnings, Warning{Code: "missingSource", ADRID: a.Frontmatter.ID, Message: fmt.Sprintf("read source %s: %s", filepath.Base(source), sourceErrorDetail(err))})
 		return nil
@@ -458,7 +459,7 @@ func (g *generator) writeAttachments(refs map[string]bool) error {
 		if !ok {
 			continue
 		}
-		data, err := os.ReadFile(resolved)
+		data, err := fsutil.ReadFileWithinRoot(g.input.AdrDir, resolved)
 		if err != nil {
 			continue
 		}

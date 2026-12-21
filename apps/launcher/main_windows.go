@@ -22,6 +22,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/romankreisel/decision-forge/pkg/webprotocol"
 	"golang.org/x/sys/windows"
 )
@@ -1269,7 +1270,7 @@ func saveRecents(dir string) {
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(path, data, 0o600)
+	_ = fsutil.WriteFileAtomic(path, data, 0o600)
 }
 
 func messageBox(title, text string, flags uintptr) uintptr {

@@ -77,6 +77,9 @@ func MapRepositoryError(err error) error {
 	if errors.Is(err, adr.ErrNotFound) {
 		return ProblemError(http.StatusNotFound, "repository/not_found", err.Error())
 	}
+	if errors.Is(err, fsutil.ErrUnsafePath) {
+		return ProblemError(http.StatusBadRequest, "repository/unsafe_path", err.Error())
+	}
 	return ProblemError(http.StatusInternalServerError, "repository/internal_error", err.Error())
 }
 

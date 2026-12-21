@@ -117,8 +117,14 @@ func NewStore(projectRoot string) *Store {
 func (s *Store) Load() (State, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
+	if err := fsutil.ValidateStateRoot(s.projectRoot); err != nil {
+		return Defaults(), err
+	}
 	mapping, err := s.readMapping()
 	if err != nil {
+		if errors.Is(err, fsutil.ErrUnsafePath) {
+			return Defaults(), err
+		}
 		return Defaults(), nil
 	}
 	return stateFromMapping(mapping), nil
@@ -133,6 +139,9 @@ func (s *Store) Patch(patch Patch) (State, error) {
 	}
 	storeMu.Lock()
 	defer storeMu.Unlock()
+	if err := fsutil.ValidateStateRoot(s.projectRoot); err != nil {
+		return State{}, err
+	}
 	mapping, err := s.readMapping()
 	if err != nil {
 		return State{}, err
@@ -175,10 +184,10 @@ func (s *Store) Patch(patch Patch) (State, error) {
 	if err != nil {
 		return State{}, fmt.Errorf("marshal ui-state: %w", err)
 	}
-	if err := os.MkdirAll(Dir(s.projectRoot), 0o755); err != nil {
+	if err := fsutil.MkdirAllWithinRoot(s.projectRoot, Dir(s.projectRoot), 0o755); err != nil {
 		return State{}, fmt.Errorf("create ui-state directory: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(Path(s.projectRoot), data, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(s.projectRoot, Path(s.projectRoot), data, 0o644); err != nil {
 		return State{}, fmt.Errorf("write ui-state: %w", err)
 	}
 	return stateFromMapping(mapping), nil
@@ -209,9 +218,9 @@ func validatePatch(patch Patch) error {
 }
 
 func (s *Store) readMapping() (*yaml.Node, error) {
-	data, err := os.ReadFile(Path(s.projectRoot))
+	data, err := fsutil.ReadFileWithinRoot(s.projectRoot, Path(s.projectRoot))
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return &yaml.Node{Kind: yaml.MappingNode}, nil
 		}
 		return nil, fmt.Errorf("read ui-state: %w", err)

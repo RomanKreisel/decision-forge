@@ -3,6 +3,7 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -183,14 +184,12 @@ func (s *Service) cleanupScope(scope string, dryRun, force bool) (ScopeResult, e
 			attachmentsRoot := filepath.Join(s.adrDir, adr.AttachmentsDirName)
 			dirs := map[string]bool{}
 			for _, path := range paths {
-				resolved, resolveErr := fsutil.ResolveFileWithinRoot(s.adrDir, path)
-				if os.IsNotExist(resolveErr) {
+				if _, resolveErr := fsutil.ResolveFileWithinRoot(s.adrDir, path); errors.Is(resolveErr, os.ErrNotExist) {
 					continue
-				}
-				if resolveErr != nil {
+				} else if resolveErr != nil {
 					return ScopeResult{}, fmt.Errorf("refuse to remove orphaned attachment: %w", resolveErr)
 				}
-				if err := os.Remove(resolved); err != nil && !os.IsNotExist(err) {
+				if err := fsutil.RemoveWithinRoot(s.adrDir, path); err != nil && !errors.Is(err, os.ErrNotExist) {
 					return ScopeResult{}, fmt.Errorf("remove orphaned attachment: %w", err)
 				}
 				parent := filepath.Dir(path)
@@ -203,14 +202,14 @@ func (s *Service) cleanupScope(scope string, dryRun, force bool) (ScopeResult, e
 				if filepath.Clean(filepath.Dir(dir)) != filepath.Clean(attachmentsRoot) {
 					continue
 				}
-				resolvedDir, exists, resolveErr := fsutil.ResolveDirWithinRoot(s.adrDir, dir)
+				_, exists, resolveErr := fsutil.ResolveDirWithinRoot(s.adrDir, dir)
 				if resolveErr != nil {
 					return ScopeResult{}, fmt.Errorf("refuse to remove orphaned attachment folder: %w", resolveErr)
 				}
 				if !exists {
 					continue
 				}
-				if err := os.RemoveAll(resolvedDir); err != nil {
+				if err := fsutil.RemoveAllWithinRoot(s.adrDir, dir); err != nil {
 					return ScopeResult{}, fmt.Errorf("remove orphaned attachment folder: %w", err)
 				}
 			}
@@ -223,6 +222,9 @@ func (s *Service) cleanupScope(scope string, dryRun, force bool) (ScopeResult, e
 		}
 		settled := 0
 		if !dryRun {
+			if err := s.validateChatState(); err != nil {
+				return ScopeResult{}, err
+			}
 			store := changes.NewStore(s.projectRoot)
 			pending, pendingErr := store.PendingCount()
 			if pendingErr != nil {
@@ -237,7 +239,7 @@ func (s *Service) cleanupScope(scope string, dryRun, force bool) (ScopeResult, e
 				}
 				settled = pending
 			}
-			if err := os.RemoveAll(s.chatStateDir()); err != nil {
+			if err := fsutil.RemoveAllWithinRoot(s.projectRoot, s.chatStateDir()); err != nil {
 				return ScopeResult{}, fmt.Errorf("remove chat state: %w", err)
 			}
 		}
@@ -253,29 +255,60 @@ func (s *Service) chatStateDir() string {
 	return filepath.Join(s.projectRoot, ".decision-forge", "chat")
 }
 
-// chatStatePaths lists every file under the chat-state directory.
+// validateChatState validates the .decision-forge state root and the chat
+// directory below it, rejecting symlink or junction components.
+func (s *Service) validateChatState() error {
+	if err := fsutil.ValidateStateRoot(s.projectRoot); err != nil {
+		return err
+	}
+	stateDir := filepath.Join(s.projectRoot, ".decision-forge")
+	if _, _, err := fsutil.ResolveDirWithinRoot(stateDir, s.chatStateDir()); err != nil {
+		return err
+	}
+	return nil
+}
+
+// chatStatePaths lists every regular file under the chat-state directory
+// without following links.
 func (s *Service) chatStatePaths() ([]string, int64, error) {
-	root := s.chatStateDir()
+	if err := s.validateChatState(); err != nil {
+		return nil, 0, err
+	}
 	var paths []string
 	var bytes int64
-	err := filepath.Walk(root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil {
-			if os.IsNotExist(walkErr) {
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		entries, err := fsutil.ReadDirWithinRoot(s.projectRoot, dir)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
 				return nil
 			}
-			return walkErr
+			return err
 		}
-		if info.IsDir() {
-			return nil
+		for _, entry := range entries {
+			path := filepath.Join(dir, entry.Name())
+			info, statErr := fsutil.StatWithinRoot(s.projectRoot, path)
+			if statErr != nil {
+				if errors.Is(statErr, os.ErrNotExist) || errors.Is(statErr, fsutil.ErrUnsafePath) {
+					continue
+				}
+				return statErr
+			}
+			if info.IsDir() {
+				if err := walk(path); err != nil {
+					return err
+				}
+				continue
+			}
+			if !info.Mode().IsRegular() {
+				continue
+			}
+			paths = append(paths, path)
+			bytes += info.Size()
 		}
-		paths = append(paths, path)
-		bytes += info.Size()
 		return nil
-	})
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, 0, nil
-		}
+	}
+	if err := walk(s.chatStateDir()); err != nil {
 		return nil, 0, fmt.Errorf("read chat state: %w", err)
 	}
 	return paths, bytes, nil
@@ -310,17 +343,17 @@ func (s *Service) cachePaths() ([]string, int64, error) {
 		} else if !exists {
 			continue
 		}
-		entries, err := os.ReadDir(dir)
+		entries, err := fsutil.ReadDirWithinRoot(s.adrDir, dir)
 		if err != nil {
-			if os.IsNotExist(err) {
+			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
 			return nil, 0, fmt.Errorf("read %s: %w", sub, err)
 		}
 		for _, entry := range entries {
 			path := filepath.Join(dir, entry.Name())
-			info, lstatErr := os.Lstat(path)
-			if lstatErr != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			info, lstatErr := fsutil.StatWithinRoot(s.adrDir, path)
+			if lstatErr != nil || !info.Mode().IsRegular() {
 				continue
 			}
 			paths = append(paths, path)
@@ -355,14 +388,12 @@ func (s *Service) clearCache() error {
 		return err
 	}
 	for _, path := range paths {
-		resolved, resolveErr := fsutil.ResolveFileWithinRoot(s.adrDir, path)
-		if os.IsNotExist(resolveErr) {
+		if _, resolveErr := fsutil.ResolveFileWithinRoot(s.adrDir, path); errors.Is(resolveErr, os.ErrNotExist) {
 			continue
-		}
-		if resolveErr != nil {
+		} else if resolveErr != nil {
 			return fmt.Errorf("refuse to remove cache file: %w", resolveErr)
 		}
-		if err := os.Remove(resolved); err != nil && !os.IsNotExist(err) {
+		if err := fsutil.RemoveWithinRoot(s.adrDir, path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("remove cache file: %w", err)
 		}
 	}
@@ -406,9 +437,9 @@ func (s *Service) orphans() ([]string, int64, error) {
 	} else if !exists {
 		return nil, 0, nil
 	}
-	files, err := os.ReadDir(dir)
+	files, err := fsutil.ReadDirWithinRoot(s.adrDir, dir)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, 0, nil
 		}
 		return nil, 0, fmt.Errorf("read attachments directory: %w", err)
@@ -417,8 +448,8 @@ func (s *Service) orphans() ([]string, int64, error) {
 	var bytes int64
 	for _, entry := range files {
 		entryPath := filepath.Join(dir, entry.Name())
-		info, lstatErr := os.Lstat(entryPath)
-		if lstatErr != nil || info.Mode()&os.ModeSymlink != 0 {
+		info, lstatErr := fsutil.StatWithinRoot(s.adrDir, entryPath)
+		if lstatErr != nil {
 			continue
 		}
 		if info.IsDir() {
@@ -430,14 +461,14 @@ func (s *Service) orphans() ([]string, int64, error) {
 			if _, exists, ownerErr := fsutil.ResolveDirWithinRoot(s.adrDir, sub); ownerErr != nil || !exists {
 				continue
 			}
-			subEntries, readErr := os.ReadDir(sub)
+			subEntries, readErr := fsutil.ReadDirWithinRoot(s.adrDir, sub)
 			if readErr != nil {
 				continue
 			}
 			for _, file := range subEntries {
 				filePath := filepath.Join(sub, file.Name())
-				fileInfo, fileErr := os.Lstat(filePath)
-				if fileErr != nil || fileInfo.Mode()&os.ModeSymlink != 0 || !fileInfo.Mode().IsRegular() {
+				fileInfo, fileErr := fsutil.StatWithinRoot(s.adrDir, filePath)
+				if fileErr != nil || !fileInfo.Mode().IsRegular() {
 					continue
 				}
 				paths = append(paths, filePath)

@@ -30,6 +30,106 @@ func IsWithinDir(root, target string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
+// resolveRootDir resolves an existing root directory. The root itself may be a
+// symlink or a Windows junction; both are followed only to obtain the resolved
+// root path. Missing roots are reported with exists=false.
+func resolveRootDir(absRoot string) (resolved string, exists bool, err error) {
+	info, statErr := os.Lstat(absRoot)
+	if errors.Is(statErr, os.ErrNotExist) {
+		return absRoot, false, nil
+	}
+	if statErr != nil {
+		return "", false, fmt.Errorf("%w: inspect root %s: %v", ErrUnsafePath, absRoot, statErr)
+	}
+	_ = info
+	followed, followErr := os.Stat(absRoot)
+	if followErr != nil {
+		return "", false, fmt.Errorf("%w: resolve root %s: %v", ErrUnsafePath, absRoot, followErr)
+	}
+	if !followed.IsDir() {
+		return "", false, fmt.Errorf("%w: root %s is not a directory", ErrUnsafePath, absRoot)
+	}
+	resolved, resolveErr := resolvePathInternal(absRoot, false, 0)
+	if resolveErr != nil {
+		return "", false, fmt.Errorf("%w: resolve root %s: %v", ErrUnsafePath, absRoot, resolveErr)
+	}
+	return resolved, true, nil
+}
+
+// resolvePathInternal resolves every symlink and Windows junction along path.
+// filepath.EvalSymlinks does not resolve junctions reliably on Windows (and
+// fails on paths below a junction), so fsutil walks components and reads link
+// targets directly. Missing tails are allowed only when allowMissing is true.
+func resolvePathInternal(path string, allowMissing bool, depth int) (string, error) {
+	if depth > 64 {
+		return "", fmt.Errorf("%w: too many link levels resolving %s", ErrUnsafePath, path)
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	clean := filepath.Clean(absPath)
+	volume := filepath.VolumeName(clean)
+	rest := strings.TrimPrefix(clean, volume)
+	parts := strings.Split(strings.Trim(rest, string(filepath.Separator)), string(filepath.Separator))
+	current := volume + string(filepath.Separator)
+	if volume == "" {
+		current = string(filepath.Separator)
+	}
+	for i, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		next := filepath.Join(current, part)
+		info, statErr := os.Lstat(next)
+		if errors.Is(statErr, os.ErrNotExist) {
+			if !allowMissing {
+				return "", statErr
+			}
+			joined := next
+			for _, remaining := range parts[i+1:] {
+				if remaining != "" && remaining != "." {
+					joined = filepath.Join(joined, remaining)
+				}
+			}
+			return filepath.Clean(joined), nil
+		}
+		if statErr != nil {
+			return "", statErr
+		}
+		target := ""
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err = os.Readlink(next)
+			if err != nil {
+				return "", err
+			}
+		} else if !info.IsDir() && !info.Mode().IsRegular() {
+			// Windows directory junctions report neither symlink nor directory
+			// through Lstat; os.Readlink still returns the reparse target.
+			if readTarget, readErr := os.Readlink(next); readErr == nil {
+				target = readTarget
+			}
+		}
+		if target != "" {
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(next), target)
+			}
+			combined := []string{target}
+			combined = append(combined, parts[i+1:]...)
+			return resolvePathInternal(filepath.Join(combined...), allowMissing, depth+1)
+		}
+		current = next
+	}
+	return filepath.Clean(current), nil
+}
+
+// ResolvePathAllowMissing resolves every symlink and junction in the deepest
+// existing ancestor of path and appends the missing tail. It never creates
+// anything.
+func ResolvePathAllowMissing(path string) (string, error) {
+	return resolvePathInternal(path, true, 0)
+}
+
 // CheckPathWithinRoot verifies that target is inside root and that no existing
 // component below root is a symlink or Windows directory junction. Existing
 // non-final components must be real directories; an existing final component
@@ -54,23 +154,14 @@ func CheckPathWithinRoot(root, target string) (string, error) {
 		return "", fmt.Errorf("%w: %s resolves outside %s", ErrUnsafePath, absTarget, absRoot)
 	}
 
-	rootInfo, rootErr := os.Lstat(absRoot)
-	resolvedRoot := absRoot
-	switch {
-	case errors.Is(rootErr, os.ErrNotExist):
+	resolvedRoot, rootExists, rootErr := resolveRootDir(absRoot)
+	if rootErr != nil {
+		return "", rootErr
+	}
+	if !rootExists {
 		// Nothing below a missing root can exist yet; the lexical check above
 		// is the only confinement available.
 		return absTarget, nil
-	case rootErr != nil:
-		return "", fmt.Errorf("%w: inspect root %s: %v", ErrUnsafePath, absRoot, rootErr)
-	case rootInfo.Mode()&os.ModeSymlink != 0 || rootInfo.IsDir():
-		resolved, evalErr := filepath.EvalSymlinks(absRoot)
-		if evalErr != nil {
-			return "", fmt.Errorf("%w: resolve root %s: %v", ErrUnsafePath, absRoot, evalErr)
-		}
-		resolvedRoot = resolved
-	default:
-		return "", fmt.Errorf("%w: root %s is not a directory", ErrUnsafePath, absRoot)
 	}
 
 	if rel == "." {
@@ -107,9 +198,9 @@ func CheckPathWithinRoot(root, target string) (string, error) {
 	if !exists {
 		return filepath.Join(resolvedRoot, filepath.FromSlash(rel)), nil
 	}
-	resolvedTarget, evalErr := filepath.EvalSymlinks(absTarget)
-	if evalErr != nil {
-		return "", fmt.Errorf("%w: resolve %s: %v", ErrUnsafePath, absTarget, evalErr)
+	resolvedTarget, resolveErr := resolvePathInternal(absTarget, false, 0)
+	if resolveErr != nil {
+		return "", fmt.Errorf("%w: resolve %s: %v", ErrUnsafePath, absTarget, resolveErr)
 	}
 	if !IsWithinDir(resolvedRoot, resolvedTarget) {
 		return "", fmt.Errorf("%w: %s escapes root %s", ErrUnsafePath, resolvedTarget, resolvedRoot)

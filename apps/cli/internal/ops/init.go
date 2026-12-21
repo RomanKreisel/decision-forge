@@ -32,6 +32,9 @@ func RunInit(env Env, opts InitOptions) error {
 	if opts.Demo == "list" {
 		return printDemoPacks(env.Stdout)
 	}
+	if err := config.ValidateStateRoot(root); err != nil {
+		return err
+	}
 
 	if config.Exists(root) {
 		if demoRequested(opts.Demo) {

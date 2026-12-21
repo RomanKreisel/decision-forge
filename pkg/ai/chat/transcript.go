@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,14 +22,17 @@ func (s *Service) transcriptPath() string {
 // appendTurn appends one turn to the JSONL transcript. Appends are cheap and
 // crash-safe; compaction and clear rewrite the file atomically.
 func (s *Service) appendTurn(turn Turn) error {
-	if err := os.MkdirAll(s.stateDir, 0o755); err != nil {
+	if s.initErr != nil {
+		return s.initErr
+	}
+	if err := fsutil.MkdirAllWithinRoot(s.projectRoot, s.stateDir, 0o755); err != nil {
 		return fmt.Errorf("create chat state directory: %w", err)
 	}
 	line, err := json.Marshal(turn)
 	if err != nil {
 		return fmt.Errorf("marshal chat turn: %w", err)
 	}
-	file, err := os.OpenFile(s.transcriptPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	file, err := fsutil.OpenFileWithinRoot(s.projectRoot, s.transcriptPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return fmt.Errorf("open chat transcript: %w", err)
 	}
@@ -42,8 +46,11 @@ func (s *Service) appendTurn(turn Turn) error {
 // loadTurns reads all persisted turns. A missing transcript is an empty
 // conversation.
 func (s *Service) loadTurns() ([]Turn, error) {
-	file, err := os.Open(s.transcriptPath())
-	if os.IsNotExist(err) {
+	if s.initErr != nil {
+		return nil, s.initErr
+	}
+	file, err := fsutil.OpenWithinRoot(s.projectRoot, s.transcriptPath())
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
@@ -80,12 +87,15 @@ func (s *Service) History() ([]Turn, error) {
 // Clear deletes the persisted conversation. Applied ADR/template contents and
 // the change store stay; use Settle to keep pending changes and discard undo.
 func (s *Service) Clear() error {
+	if s.initErr != nil {
+		return s.initErr
+	}
 	s.transMu.Lock()
 	defer s.transMu.Unlock()
-	if err := os.Remove(s.transcriptPath()); err != nil && !os.IsNotExist(err) {
+	if err := fsutil.RemoveWithinRoot(s.projectRoot, s.transcriptPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("clear chat transcript: %w", err)
 	}
-	if err := os.Remove(s.sessionPath()); err != nil && !os.IsNotExist(err) {
+	if err := fsutil.RemoveWithinRoot(s.projectRoot, s.sessionPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("clear chat session: %w", err)
 	}
 	return nil
@@ -94,6 +104,9 @@ func (s *Service) Clear() error {
 // Settle keeps every pending change and discards the undo store, then clears
 // the transcript. It is refused while a run is active.
 func (s *Service) Settle() (int, error) {
+	if s.initErr != nil {
+		return 0, s.initErr
+	}
 	// Hold the run guard across the settle so a new run cannot start between
 	// the active check and the store deletion. A run already in progress still
 	// refuses the clear.
@@ -157,7 +170,10 @@ func (s *Service) compactIfNeeded(ctx context.Context, prov compactCompleter, cf
 
 // rewriteTurns atomically replaces the transcript file.
 func (s *Service) rewriteTurns(turns []Turn) error {
-	if err := os.MkdirAll(s.stateDir, 0o755); err != nil {
+	if s.initErr != nil {
+		return s.initErr
+	}
+	if err := fsutil.MkdirAllWithinRoot(s.projectRoot, s.stateDir, 0o755); err != nil {
 		return fmt.Errorf("create chat state directory: %w", err)
 	}
 	var buf []byte
@@ -169,7 +185,7 @@ func (s *Service) rewriteTurns(turns []Turn) error {
 		buf = append(buf, line...)
 		buf = append(buf, '\n')
 	}
-	return fsutil.WriteFileAtomic(s.transcriptPath(), buf, 0o644)
+	return fsutil.WriteFileAtomicWithinRoot(s.projectRoot, s.transcriptPath(), buf, 0o644)
 }
 
 // compactCompleter is the non-streaming completion surface used for

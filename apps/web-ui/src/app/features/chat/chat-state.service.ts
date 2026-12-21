@@ -1,4 +1,4 @@
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { Router } from '@angular/router';
 import { chatAnswer, chatDecision, clearChatHistory, getChatHistory } from '../../core/api/generated';
@@ -364,10 +364,12 @@ export class ChatStateService {
       }
     });
     // The catalog changes as providers retire models. Read it on every open so
-    // an unavailable saved model is caught before the next message.
+    // an unavailable saved model is caught before the next message. The refresh
+    // writes catalog signals, so keep those reads out of the effect's
+    // dependencies; otherwise opening the drawer loops catalog requests.
     effect(() => {
       if (this.drawerOpen()) {
-        void this.refreshModelOptions();
+        void untracked(() => this.refreshModelOptions());
       }
     });
     // Reload the change journal whenever the drawer opens (another tab may

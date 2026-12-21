@@ -712,7 +712,7 @@ export interface ClearChatBody {
 
 export async function clearChatHistory(): Promise<ApiResponse<ClearChatBody>> {
   let response = await apiFetch<ClearChatBody>('/api/ai/chat/history', { method: 'DELETE' });
-  for (let attempt = 0; attempt < 20 && response.status === 409; attempt++) {
+  for (let attempt = 0; attempt < 40 && response.status === 409; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 250));
     response = await apiFetch<ClearChatBody>('/api/ai/chat/history', { method: 'DELETE' });
   }

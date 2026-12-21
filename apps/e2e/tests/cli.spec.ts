@@ -1,4 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -15,6 +16,17 @@ test.describe('dfcli command matrix', () => {
 
   function scratchDir(): string {
     return mkdtempSync(path.join(os.tmpdir(), 'df-e2e-cli-'));
+  }
+
+  function linkDirectory(target: string, link: string): void {
+    if (process.platform === 'win32') {
+      const result = spawnSync('cmd', ['/c', 'mklink', '/J', link, target], { encoding: 'utf8' });
+      if (result.status !== 0) {
+        throw new Error(`mklink /J failed: ${result.stdout}${result.stderr}`);
+      }
+      return;
+    }
+    symlinkSync(target, link, 'dir');
   }
 
   function initProject(adrDir?: string): string {
@@ -41,6 +53,39 @@ test.describe('dfcli command matrix', () => {
     expect(result.stdout).toContain('Created ADR:');
     return result.stdout.trim().replace(/^Created ADR:\s*/, '');
   }
+
+  test('init and web fail closed on a linked .decision-forge', () => {
+    const dir = scratchDir();
+    const outside = scratchDir();
+    linkDirectory(outside, path.join(dir, '.decision-forge'));
+
+    const init = dfcli(['init'], { cwd: dir });
+    expect(init.status).not.toBe(0);
+    expect(init.stderr.toLowerCase()).toContain('unsafe path');
+    expect(existsSync(path.join(dir, 'docs', 'adr'))).toBe(false);
+
+    const web = dfcli(['web', '--no-browser', '-p', '0'], { cwd: dir });
+    expect(web.status).not.toBe(0);
+    expect(web.stderr.toLowerCase()).toContain('unsafe path');
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  test('allow_linked_adr_dir opts into a linked corpus and pins the resolved target', () => {
+    const dir = initProject();
+    createAdr(dir, 'Shared Corpus Decision');
+    const adrDir = path.join(dir, 'docs', 'adr');
+    const shared = path.join(scratchDir(), 'shared-adr');
+    renameSync(adrDir, shared);
+    linkDirectory(shared, adrDir);
+
+    const blocked = dfcli(['adr', 'list'], { cwd: dir });
+    expect(blocked.status).not.toBe(0);
+    expect(blocked.stderr.toLowerCase()).toContain('unsafe path');
+
+    appendFileSync(path.join(dir, '.decision-forge', 'config.yml'), 'allow_linked_adr_dir: true\n');
+    const listed = dfcliOk(['adr', 'list'], { cwd: dir });
+    expect(listed.stdout).toContain('Shared Corpus Decision');
+  });
 
   test('--version and --help work without a project', () => {
     const version = dfcliOk(['--version'], { cwd: os.tmpdir() });
@@ -949,10 +994,12 @@ test.describe('dfcli adr lint --fix', () => {
   });
 
   test('static site export writes a portable, machine-readable site', () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-export-'));
+    const root = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-export-'));
+    const dir = path.join(root, 'project');
+    mkdirSync(dir, { recursive: true });
     dfcliOk(['init'], { cwd: dir });
     createCleanADR(dir, 'Exportable Decision');
-    const out = path.join(dir, 'published');
+    const out = path.join(root, 'published');
 
     const result = dfcliOk(
       ['export', 'site', '--out', out, '--status', 'all', '--summaries', 'off', '--no-javascript', '--json'],

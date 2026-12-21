@@ -473,7 +473,7 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) error {
 	if err := EnsureCacheGitignore(s.adrDir); err != nil {
 		return fmt.Errorf("prepare embedding sidecars: %w", err)
 	}
-	markdown, err := os.ReadFile(adrPath)
+	markdown, err := fsutil.ReadFileWithinRoot(s.adrDir, adrPath)
 	if err != nil {
 		return fmt.Errorf("read ADR file %s: %w", filepath.Base(adrPath), err)
 	}
@@ -498,7 +498,7 @@ func readDocuments(dir string) ([]*document, error) {
 	if err := fsutil.ValidateDirNotLinked(dir); err != nil {
 		return nil, fmt.Errorf("ADR directory: %w", err)
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := fsutil.ReadDirWithinRoot(dir, dir)
 	if err != nil {
 		return nil, fmt.Errorf("read ADR directory: %w", err)
 	}
@@ -507,12 +507,12 @@ func readDocuments(dir string) ([]*document, error) {
 		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".md") || strings.EqualFold(entry.Name(), "README.md") {
 			continue
 		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return nil, fmt.Errorf("ADR file %s is a symlink; refusing to embed content outside the ADR directory", entry.Name())
-		}
 		path := filepath.Join(dir, entry.Name())
-		markdown, err := os.ReadFile(path)
+		markdown, err := fsutil.ReadFileWithinRoot(dir, path)
 		if err != nil {
+			if errors.Is(err, fsutil.ErrUnsafePath) {
+				return nil, fmt.Errorf("ADR file %s is not a confined regular file; refusing to embed content outside the ADR directory", entry.Name())
+			}
 			return nil, fmt.Errorf("read ADR file %s: %w", entry.Name(), err)
 		}
 		parsed, err := adr.ParseBytes(markdown)
@@ -549,16 +549,16 @@ func EnsureCacheGitignore(adrDir string) error {
 	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
 		return fmt.Errorf("ADR directory: %w", err)
 	}
-	info, err := os.Stat(adrDir)
+	_, exists, err := fsutil.ResolveDirWithinRoot(filepath.Dir(adrDir), adrDir)
 	if err != nil {
 		return fmt.Errorf("stat ADR directory: %w", err)
 	}
-	if !info.IsDir() {
+	if !exists {
 		return fmt.Errorf("ADR path %q is not a directory", adrDir)
 	}
 	path := filepath.Join(adrDir, ".gitignore")
-	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
+	data, err := fsutil.ReadFileWithinRoot(adrDir, path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read corpus .gitignore: %w", err)
 	}
 	for _, line := range strings.Split(string(data), "\n") {
@@ -575,7 +575,7 @@ func EnsureCacheGitignore(adrDir string) error {
 		content += "\n"
 	}
 	content += "# DecisionForge semantic-search embedding sidecars\n" + cacheIgnorePattern + "\n"
-	if err := fsutil.WriteFileAtomic(path, []byte(content), 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(adrDir, path, []byte(content), 0o644); err != nil {
 		return fmt.Errorf("write corpus .gitignore: %w", err)
 	}
 	return nil
@@ -597,15 +597,7 @@ func readCache(adrDir, adrPath, model, contentHash string) ([]float64, error) {
 		return nil, nil
 	}
 	path := cachePath(adrPath, model)
-	resolved, err := fsutil.ResolveFileWithinRoot(adrDir, path)
-	if err != nil {
-		// A sidecar is a disposable cache. A missing, unreadable, or unsafe
-		// entry (including a transient Windows sharing violation or a
-		// symlinked cache directory) is treated as missing and regenerated,
-		// never read from outside the ADR directory.
-		return nil, nil
-	}
-	data, err := os.ReadFile(resolved)
+	data, err := fsutil.ReadFileWithinRoot(adrDir, path)
 	if err != nil {
 		return nil, nil
 	}
@@ -640,7 +632,7 @@ func writeCache(adrDir, adrPath, model, contentHash string, vector []float64) er
 	if _, exists, err := fsutil.ResolveDirWithinRoot(adrDir, cacheDir); err != nil {
 		return fmt.Errorf("embeddings cache directory: %w", err)
 	} else if !exists {
-		if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		if err := fsutil.MkdirAllWithinRoot(adrDir, cacheDir, 0o755); err != nil {
 			return fmt.Errorf("create embeddings cache directory: %w", err)
 		}
 		if _, exists, err := fsutil.ResolveDirWithinRoot(adrDir, cacheDir); err != nil {
@@ -654,7 +646,7 @@ func writeCache(adrDir, adrPath, model, contentHash string, vector []float64) er
 		return fmt.Errorf("embeddings cache path: %w", err)
 	}
 	fsutil.HidePath(filepath.Dir(target))
-	return fsutil.WriteFileAtomic(target, data, 0o644)
+	return fsutil.WriteFileAtomicWithinRoot(adrDir, path, data, 0o644)
 }
 
 func validVector(vector []float64) bool {

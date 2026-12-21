@@ -54,6 +54,8 @@ full `check` before reporting completion.
   different route, flag name, or contract than an ADR, update or supersede the
   governing ADR in the same change.
 - Keep English and German translation key sets identical.
+- All runtime file access goes through `pkg/fsutil`; add an allowlist entry with
+  a reason in `pkg/fsutil/guard_test.go`, never a raw `os.*` call.
 - Bound the Go tool roots: `go vet`, `go test` and `revive` run against
   `./apps/cli/... ./apps/launcher/... ./pkg/... ./tools/...`, never `./...`.
   `tmp/` is scratch space (`air`, one-off programs) and `apps/*/node_modules`

@@ -74,7 +74,7 @@ func (r *FSAdrRepository) ApplyChangeSet(plan *ChangeSetPlan) error {
 			}
 			currentData := entry.data
 			if currentData == nil {
-				read, _, readErr := readFileStable(entry.Path)
+				read, _, readErr := readFileStableWithinRoot(r.dir, entry.Path)
 				if readErr != nil {
 					return fmt.Errorf("read %s before apply: %w", filepath.Base(entry.Path), readErr)
 				}
@@ -117,14 +117,14 @@ func (r *FSAdrRepository) ApplyChangeSet(plan *ChangeSetPlan) error {
 
 	for _, file := range creates {
 		path := filepath.Join(r.dir, file.Path)
-		if err := fsutil.WriteFileExclusive(path, []byte(file.NewContent), 0o644); err != nil {
+		if err := fsutil.WriteFileExclusiveWithinRoot(r.dir, path, []byte(file.NewContent), 0o644); err != nil {
 			if err == os.ErrExist {
 				return partial(nextPending(file.Path), fmt.Errorf("%s already exists: %w", file.Path, ErrAlreadyExists))
 			}
 			return partial(nextPending(file.Path), fmt.Errorf("write %s: %w", file.Path, err))
 		}
-		if _, err := parseFile(path); err != nil {
-			_ = os.Remove(path)
+		if _, err := parseFileWithinRoot(r.dir, path); err != nil {
+			_ = fsutil.RemoveWithinRoot(r.dir, path)
 			return partial(nextPending(file.Path), fmt.Errorf("verify %s: %w", file.Path, err))
 		}
 		applied = append(applied, file.Path)

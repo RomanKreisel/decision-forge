@@ -2,10 +2,10 @@ package adrtemplate
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // ResolveTemplate looks up the named template in templates, reads it from within
@@ -32,7 +32,7 @@ func ResolveTemplate(adrDir string, templates []config.TemplateRef, name string)
 		return "", nil, err
 	}
 
-	data, err := os.ReadFile(absTemplatePath)
+	data, err := fsutil.ReadFileWithinRoot(absAdrDir, absTemplatePath)
 	if err != nil {
 		return "", nil, fmt.Errorf("read template: %w", err)
 	}

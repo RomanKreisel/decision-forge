@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -17,6 +16,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/romankreisel/decision-forge/pkg/websearch"
 )
 
@@ -665,7 +665,7 @@ func readProjectFileTool(deps Deps) *Tool {
 			if deniedSecretFile(clean) {
 				return agent.ToolResult{}, fmt.Errorf("refusing to read %q: secret-like file", clean)
 			}
-			data, err := os.ReadFile(clean)
+			data, err := fsutil.ReadFileWithinRoot(filepath.Dir(clean), clean)
 			if err != nil {
 				return agent.ToolResult{}, fmt.Errorf("read file: %w", err)
 			}
@@ -704,15 +704,15 @@ func safeProjectPath(root, requested string) (string, error) {
 		}
 	}
 	// The lexical checks above do not stop a symlink or Windows junction inside
-	// the project from pointing outside it. Resolve both roots and the target,
-	// then verify the real target is still inside the real project root.
-	resolvedRoot, err := filepath.EvalSymlinks(root)
+	// the project from pointing outside it. Reuse the shared confinement
+	// helper: it rejects any link component below the resolved project root.
+	resolved, err := fsutil.ResolveFileWithinRoot(root, joined)
+	if err != nil {
+		return "", fmt.Errorf("path %q escapes the project root or traverses a link: %w", requested, err)
+	}
+	resolvedRoot, err := fsutil.ResolveRoot(root)
 	if err != nil {
 		return "", fmt.Errorf("resolve project root: %w", err)
-	}
-	resolved, err := filepath.EvalSymlinks(joined)
-	if err != nil {
-		return "", fmt.Errorf("resolve path %q: %w", requested, err)
 	}
 	resolvedRel, err := filepath.Rel(resolvedRoot, resolved)
 	if err != nil || resolvedRel == ".." || strings.HasPrefix(resolvedRel, ".."+string(filepath.Separator)) || filepath.IsAbs(resolvedRel) {

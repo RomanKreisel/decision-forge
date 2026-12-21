@@ -2,11 +2,11 @@ package adr
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // RepairBrokenReferences rewrites same-directory links and supersededBy values
@@ -37,7 +37,7 @@ func (r *FSAdrRepository) RepairBrokenReferences() (int, error) {
 
 	repaired := 0
 	for _, entry := range entries {
-		data, err := os.ReadFile(entry.Path)
+		data, err := fsutil.ReadFileWithinRoot(r.dir, entry.Path)
 		if err != nil {
 			return repaired, fmt.Errorf("read %s for reference repair: %w", filepath.Base(entry.Path), err)
 		}

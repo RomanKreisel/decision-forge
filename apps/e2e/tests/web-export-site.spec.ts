@@ -12,11 +12,13 @@ test.use({ javaScriptEnabled: false });
 
 test.describe('exported static site', () => {
   test('renders without JavaScript and exposes machine-readable files', async ({ page }) => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-site-'));
+    const root = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-site-'));
+    const dir = path.join(root, 'project');
+    mkdirSync(dir, { recursive: true });
     try {
       dfcliOk(['init'], { cwd: dir });
       dfcliOk(['adr', 'create', '--title', 'No JS Decision', '--template', 'Default ADR template', '--no-edit', '--no-lint'], { cwd: dir });
-      const out = path.join(dir, 'site');
+      const out = path.join(root, 'site');
       dfcliOk(['export', 'site', '--out', out, '--status', 'all', '--summaries', 'off'], { cwd: dir });
 
       await page.goto(pathToFileURL(path.join(out, 'index.html')).href);
@@ -45,16 +47,18 @@ test.describe('exported static site', () => {
       expect(readFileSync(path.join(out, 'llms.txt'), 'utf8')).toContain('No JS Decision');
       expect(readFileSync(path.join(out, 'index.json'), 'utf8')).toContain('"schemaVersion": 1');
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
   test('print media hides navigation, permalink, ToC, and machine-readable footer', async ({ page }) => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-site-print-'));
+    const root = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-site-print-'));
+    const dir = path.join(root, 'project');
+    mkdirSync(dir, { recursive: true });
     try {
       dfcliOk(['init'], { cwd: dir });
       dfcliOk(['adr', 'create', '--title', 'Print Media Decision', '--template', 'Default ADR template', '--no-edit', '--no-lint'], { cwd: dir });
-      const out = path.join(dir, 'site');
+      const out = path.join(root, 'site');
       dfcliOk(['export', 'site', '--out', out, '--status', 'all', '--summaries', 'off'], { cwd: dir });
 
       const adrFile = readdirSync(path.join(out, 'adr')).find(name => name.endsWith('.html'));
@@ -72,12 +76,14 @@ test.describe('exported static site', () => {
       await expect(page.locator('.df-site-footer')).toContainText('DecisionForge');
       await expect(page.locator('.df-adr-body')).toBeVisible();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
   test('pre-renders Mermaid diagrams to SVG', async ({ page }) => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-site-mermaid-'));
+    const root = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-site-mermaid-'));
+    const dir = path.join(root, 'project');
+    mkdirSync(dir, { recursive: true });
     const id = '44444444-4444-4444-8444-444444444444';
     try {
       dfcliOk(['init'], { cwd: dir });
@@ -107,7 +113,7 @@ flowchart LR
 \`\`\`
 `,
       );
-      const out = path.join(dir, 'site');
+      const out = path.join(root, 'site');
       dfcliOk(['export', 'site', '--out', out, '--status', 'all', '--summaries', 'off'], { cwd: dir });
 
       const html = readFileSync(path.join(out, 'adr', `${id}.html`), 'utf8');
@@ -142,14 +148,16 @@ flowchart LR
       expect(widths.body).toBeCloseTo(widths.header, 1);
       expect(widths.body).toBeCloseTo(widths.toc, 1);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
 
 test.describe('exported static site', () => {
   test('copies a referenced attachment into its owner folder', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-site-attachment-'));
+    const root = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-site-attachment-'));
+    const dir = path.join(root, 'project');
+    mkdirSync(dir, { recursive: true });
     try {
       dfcliOk(['init'], { cwd: dir });
       dfcliOk(
@@ -167,13 +175,13 @@ test.describe('exported static site', () => {
       const filePath = path.join(adrDir, filename ?? '');
       writeFileSync(filePath, `${readFileSync(filePath, 'utf8')}\n![Diagram](attachments/${uuid}/diagram.png)\n`);
 
-      const out = path.join(dir, 'site');
+      const out = path.join(root, 'site');
       dfcliOk(['export', 'site', '--out', out, '--status', 'all', '--summaries', 'off'], { cwd: dir });
       expect(existsSync(path.join(out, 'adr', 'attachments', uuid ?? '', 'diagram.png'))).toBe(true);
       const html = readFileSync(path.join(out, 'adr', `${uuid}.html`), 'utf8');
       expect(html).toContain(`attachments/${uuid}/diagram.png`);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
@@ -182,11 +190,13 @@ test.describe('exported static site with JavaScript', () => {
   test.use({ javaScriptEnabled: true });
 
   test('reveals the permalink copy button', async ({ page }) => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-site-js-'));
+    const root = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-site-js-'));
+    const dir = path.join(root, 'project');
+    mkdirSync(dir, { recursive: true });
     try {
       dfcliOk(['init'], { cwd: dir });
       dfcliOk(['adr', 'create', '--title', 'JS Decision', '--template', 'Default ADR template', '--no-edit', '--no-lint'], { cwd: dir });
-      const out = path.join(dir, 'site');
+      const out = path.join(root, 'site');
       dfcliOk(['export', 'site', '--out', out, '--status', 'all', '--summaries', 'off'], { cwd: dir });
 
       await page.goto(pathToFileURL(path.join(out, 'index.html')).href);
@@ -194,7 +204,7 @@ test.describe('exported static site with JavaScript', () => {
       await expect(page.getByTestId('adr-permalink')).toContainText('adr/');
       await expect(page.locator('.df-copy')).toBeVisible();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

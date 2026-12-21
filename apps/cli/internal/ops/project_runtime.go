@@ -11,6 +11,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/romankreisel/decision-forge/pkg/workspace"
 )
 
@@ -29,7 +30,7 @@ func (h *APIHandler) setWatcherDirs(updater interface{ SetDirs([]string) }) {
 func configFilesFingerprint(projectRoot string) (string, error) {
 	sum := sha256.New()
 	for _, path := range []string{config.ConfigPath(projectRoot), config.AISettingsPath(projectRoot)} {
-		data, err := os.ReadFile(path)
+		data, err := fsutil.ReadFileWithinRoot(projectRoot, path)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				sum.Write([]byte(path))
@@ -52,6 +53,9 @@ func configFilesFingerprint(projectRoot string) (string, error) {
 func (h *APIHandler) loadConfig() (*config.Config, error) {
 	if h.projectRoot == "" {
 		return nil, errors.New("project config not wired")
+	}
+	if h.stateRootErr != nil {
+		return nil, h.stateRootErr
 	}
 	h.runtimeMu.Lock()
 	defer h.runtimeMu.Unlock()

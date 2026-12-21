@@ -2,12 +2,12 @@ package adr
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // FixOptions scopes the fixer. UUIDs limits the rename step to the given
@@ -108,7 +108,7 @@ func (r *FSAdrRepository) FixCorpus(opts FixOptions) (*FixReport, error) {
 		if !hasTitleMismatch(entry) {
 			continue
 		}
-		data, readErr := os.ReadFile(entry.Path)
+		data, readErr := fsutil.ReadFileWithinRoot(r.dir, entry.Path)
 		if readErr != nil {
 			return report, fmt.Errorf("read %s before rename: %w", filepath.Base(entry.Path), readErr)
 		}
@@ -161,7 +161,7 @@ func (r *FSAdrRepository) notifyAllContentWrites() {
 		return
 	}
 	for _, entry := range entries {
-		data, err := os.ReadFile(entry.Path)
+		data, err := fsutil.ReadFileWithinRoot(r.dir, entry.Path)
 		if err != nil {
 			continue
 		}
@@ -208,7 +208,7 @@ func (r *FSAdrRepository) rewriteAllReferences() ([]string, error) {
 		if strings.EqualFold(name, "README.md") {
 			continue
 		}
-		data, err := os.ReadFile(entry.Path)
+		data, err := fsutil.ReadFileWithinRoot(r.dir, entry.Path)
 		if err != nil {
 			return rewritten, fmt.Errorf("read %s for reference repair: %w", name, err)
 		}
