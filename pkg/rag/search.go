@@ -511,7 +511,7 @@ func readDocuments(dir string) ([]*document, error) {
 		markdown, err := fsutil.ReadFileWithinRoot(dir, path)
 		if err != nil {
 			if errors.Is(err, fsutil.ErrUnsafePath) {
-				return nil, fmt.Errorf("ADR file %s is not a confined regular file; refusing to embed content outside the ADR directory", entry.Name())
+				return nil, fmt.Errorf("ADR file %s is a symlink or junction; refusing to embed content outside the ADR directory: %w", entry.Name(), err)
 			}
 			return nil, fmt.Errorf("read ADR file %s: %w", entry.Name(), err)
 		}

@@ -220,6 +220,9 @@ func (s *AttachmentStore) Get(adrUUID, filename string) (*Attachment, []byte, er
 		return nil, nil, ErrAttachmentNotFound
 	}
 	if err != nil {
+		if errors.Is(err, fsutil.ErrUnsafePath) {
+			return nil, nil, fmt.Errorf("%w: symlink or junction in attachment path", ErrAttachmentInvalid)
+		}
 		return nil, nil, fmt.Errorf("read attachment: %w", err)
 	}
 	if !info.Mode().IsRegular() {
@@ -229,6 +232,9 @@ func (s *AttachmentStore) Get(adrUUID, filename string) (*Attachment, []byte, er
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil, ErrAttachmentNotFound
+		}
+		if errors.Is(err, fsutil.ErrUnsafePath) {
+			return nil, nil, fmt.Errorf("%w: symlink or junction in attachment path", ErrAttachmentInvalid)
 		}
 		return nil, nil, fmt.Errorf("read attachment: %w", err)
 	}
