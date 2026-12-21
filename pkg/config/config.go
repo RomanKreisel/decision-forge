@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 	"uuid"
 
@@ -258,9 +257,10 @@ type AttachmentsConfig struct {
 	MaxFileBytes int64 `yaml:"max_file_bytes,omitempty"`
 }
 
-// Config is the project-level DecisionForge configuration loaded from
-// config.yml. AI settings are embedded for convenient runtime access but are
-// loaded from and saved to .decision-forge/ai-settings.yml, never config.yml.
+// Config is the shared project configuration loaded from config.yml. Personal
+// runtime settings (AI setup, watcher behavior, update policies) are embedded
+// for convenient runtime access but are loaded from and saved to the OS user
+// config directory keyed by project_id, never config.yml or the repository.
 type Config struct {
 	Version int `yaml:"version"`
 	// ProjectID is the stable UUID that scopes project-local AI keys. It is
@@ -285,32 +285,7 @@ type Config struct {
 
 	Attachments AttachmentsConfig `yaml:"attachments,omitempty"`
 
-	// WatcherEnabled toggles the corpus watcher and the corpus.changed event.
-	// Nil means the default (enabled).
-	WatcherEnabled *bool `yaml:"watcher_enabled,omitempty"`
-	// WatcherDebounceMS is the quiet window before a corpus.changed event.
-	WatcherDebounceMS int `yaml:"watcher_debounce_ms,omitempty"`
-
 	raw []byte // raw config.yml bytes for preserving unknown keys
-}
-
-// WatcherOn reports whether the corpus watcher is enabled (default true).
-func (c *Config) WatcherOn() bool {
-	return c.WatcherEnabled == nil || *c.WatcherEnabled
-}
-
-// AutoKeepOldestChanges reports whether a full undo store keeps its oldest
-// pending change instead of refusing a new write (default true).
-func (c *Config) AutoKeepOldestChanges() bool {
-	return c.AIAutoKeepOldestChanges == nil || *c.AIAutoKeepOldestChanges
-}
-
-// WatcherDebounce returns the configured debounce window.
-func (c *Config) WatcherDebounce() time.Duration {
-	if c.WatcherDebounceMS > 0 {
-		return time.Duration(c.WatcherDebounceMS) * time.Millisecond
-	}
-	return 250 * time.Millisecond
 }
 
 // ApplyDefaults fills optional unset values with their defaults. The provider
@@ -568,42 +543,44 @@ func Parse(data []byte, projectRoot string) (*Config, error) {
 		cfg.labelsConfigured = true
 	}
 	cfg.Labels = trimLabels(cfg.Labels)
-	// AI settings used to live in config.yml. Seed the local file from those
-	// legacy values and remove them from the shared config.
-	legacy, legacyRaw, err := parseLegacyAISettings(data)
-	if err != nil {
-		return nil, err
+	// Personal settings live in the OS user config directory keyed by
+	// project_id. Legacy AI keys and repo-local settings files are ignored;
+	// missing settings start from the in-code defaults.
+	id := strings.TrimSpace(cfg.ProjectID)
+	aiCreated := false
+	if id != "" {
+		aiData, created, err := loadAISettings(id)
+		if err != nil {
+			return nil, err
+		}
+		aiCreated = created
+		var aiSettings AISettings
+		if err := yaml.Unmarshal(aiData, &aiSettings); err != nil {
+			return nil, fmt.Errorf("parse ai-settings: %w", err)
+		}
+		aiSettings.raw = aiData
+		cfg.AISettings = aiSettings
+		cfg.AISettings.ApplyDefaults()
+		var aiRawMap map[string]any
+		if err := yaml.Unmarshal(aiData, &aiRawMap); err != nil {
+			return nil, fmt.Errorf("parse ai-settings: %w", err)
+		}
+		applyLimitDefaults(&cfg, aiRawMap)
+	} else {
+		cfg.AISettings = AISettings{}
+		cfg.AISettings.applyLimitDefaults(nil)
+		cfg.AISettings.ApplyDefaults()
 	}
-	aiData, aiCreated, err := loadAISettings(projectRoot, legacy, legacyRaw)
-	if err != nil {
-		return nil, err
-	}
-	var aiSettings AISettings
-	if err := yaml.Unmarshal(aiData, &aiSettings); err != nil {
-		return nil, fmt.Errorf("parse ai-settings: %w", err)
-	}
-	aiSettings.raw = aiData
-	cfg.AISettings = aiSettings
-	cfg.AISettings.ApplyDefaults()
-	var aiRawMap map[string]any
-	if err := yaml.Unmarshal(aiData, &aiRawMap); err != nil {
-		return nil, fmt.Errorf("parse ai-settings: %w", err)
-	}
-	applyLimitDefaults(&cfg, aiRawMap)
 	if err := cfg.Validate(projectRoot); err != nil {
 		return nil, err
 	}
-	if aiCreated {
-		if err := SaveAISettings(&cfg.AISettings, projectRoot); err != nil {
+	if aiCreated && id != "" {
+		if err := saveAISettingsForProject(&cfg.AISettings, id); err != nil {
 			return nil, err
 		}
 	}
-	stripped, err := stripAISettingsFromConfig(projectRoot, data)
-	if err != nil {
-		return nil, err
-	}
 
-	cfg.raw = stripped
+	cfg.raw = data
 	return &cfg, nil
 }
 
@@ -836,9 +813,9 @@ func ensureProjectIDMapping(mapping *yaml.Node) (id string, changed bool, err er
 	return id, true, nil
 }
 
-// Save writes cfg to config.yml and its AI settings to ai-settings.yml for the
-// given project root, preserving unknown top-level keys, key order, and comments
-// from the originally loaded files.
+// Save writes shared project settings to config.yml and personal settings to
+// the OS user config directory keyed by project_id, preserving unknown
+// top-level keys, key order, and comments from the originally loaded files.
 func Save(cfg *Config, projectRoot string) error {
 	cfg.ApplyDefaults()
 	if strings.TrimSpace(cfg.ProjectID) == "" {
@@ -865,11 +842,8 @@ func Save(cfg *Config, projectRoot string) error {
 	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, ConfigPath(projectRoot), data, 0o644); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
-	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, AISettingsPath(projectRoot), aiData, 0o644); err != nil {
+	if err := writePersonalFile(cfg.ProjectID, "ai-settings.yml", aiData); err != nil {
 		return fmt.Errorf("write ai-settings: %w", err)
-	}
-	if err := EnsureAISettingsIgnoreRule(projectRoot); err != nil {
-		return err
 	}
 	cfg.raw = data
 	cfg.AISettings.raw = aiData
@@ -957,7 +931,8 @@ func (c *Config) marshal() ([]byte, error) {
 }
 
 // removeAISettingsKeys removes AI keys from a config.yml mapping. AI settings
-// belong in ai-settings.yml; migration moves them there.
+// belong in ai-settings.yml in the OS user config directory; saving
+// config.yml strips any legacy copies from the shared file.
 func removeAISettingsKeys(mapping *yaml.Node) {
 	for _, key := range aiSettingsKeys {
 		removeMappingKey(mapping, key)
@@ -1098,18 +1073,15 @@ func WriteDefaultConfig(projectRoot, adrDir string) error {
 	}
 
 	ignoreFiles := map[string]string{
-		".gitignore": "local/\n" + AISettingsIgnoreRule,
-		".hgignore":  "syntax: glob\nlocal/\n" + AISettingsIgnoreRule,
-		".bzrignore": "local/\n" + AISettingsIgnoreRule,
+		".gitignore": "local/\n",
+		".hgignore":  "syntax: glob\nlocal/\n",
+		".bzrignore": "local/\n",
 	}
 	for name, content := range ignoreFiles {
 		path := filepath.Join(ConfigDir(absRoot), name)
 		if err := fsutil.WriteFileAtomicWithinRoot(absRoot, path, []byte(content+"\n"), 0o644); err != nil {
 			return fmt.Errorf("write %s: %w", name, err)
 		}
-	}
-	if err := EnsureAISettingsIgnoreRule(absRoot); err != nil {
-		return err
 	}
 
 	cfg := &Config{

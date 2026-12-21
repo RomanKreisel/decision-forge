@@ -127,6 +127,11 @@ export interface AiKeyStatus {
   configured: boolean;
 }
 
+export interface WebSearchKeyStatus {
+  provider: string;
+  configured: boolean;
+}
+
 export interface AiModel {
   id: string;
   name: string;
@@ -359,6 +364,18 @@ export async function deleteAiKey(
   if (scope) params.set('scope', scope);
   const search = params.toString();
   return apiFetch<AiKeyStatus>(`/api/config/ai-key${search ? `?${search}` : ''}`, { method: 'DELETE' });
+}
+
+export async function getWebSearchKeyStatus(): Promise<ApiResponse<WebSearchKeyStatus>> {
+  return apiFetch<WebSearchKeyStatus>('/api/config/web-search-key');
+}
+
+export async function setWebSearchKey(apiKey: string): Promise<ApiResponse<WebSearchKeyStatus>> {
+  return apiFetch<WebSearchKeyStatus>('/api/config/web-search-key', withJson({}, 'PUT', { apiKey }));
+}
+
+export async function deleteWebSearchKey(): Promise<ApiResponse<WebSearchKeyStatus>> {
+  return apiFetch<WebSearchKeyStatus>('/api/config/web-search-key', { method: 'DELETE' });
 }
 
 export async function listAiModels(

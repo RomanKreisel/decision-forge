@@ -1,10 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { deleteAiKey, getConfig, setAiKey } from '../helpers/api';
 import { t } from '../helpers/i18n';
-import { loadState } from '../helpers/runtime';
-import { expectSnackbar, gotoApp, matSelect } from '../helpers/ui';
+import { loadState, userSettingsPath } from '../helpers/runtime';
+import { expectSnackbar, gotoApp, matSelect, settings } from '../helpers/ui';
 
 /**
  * The Settings page must not persist a model that the selected provider no
@@ -13,7 +12,7 @@ import { expectSnackbar, gotoApp, matSelect } from '../helpers/ui';
  */
 test.describe.serial('settings model availability', () => {
   function aiSettingsPath(): string {
-    return path.join(loadState().projectDir, '.decision-forge', 'ai-settings.yml');
+    return userSettingsPath(loadState().projectDir, 'ai-settings.yml');
   }
 
   function localAISettings(provider: string, chatModel: string, summaryModel: string): string {
@@ -43,6 +42,7 @@ test.describe.serial('settings model availability', () => {
       await setAiKey('e2e-dummy-key', 'openrouter');
 
       await gotoApp(page, '/settings');
+      await settings.openTab(page, 'personal');
       await expect(page.locator('#aiProvider')).toContainText('OpenCode');
 
       const stagedProviders: string[] = [];
@@ -101,12 +101,12 @@ test.describe.serial('settings model availability', () => {
       await setAiKey('e2e-dummy-key', 'openrouter');
 
       await gotoApp(page, '/settings');
-      await expect(page.locator('#adrDir')).not.toHaveValue('');
+      await settings.openTab(page, 'personal');
       await expect(page.locator('#aiProvider')).toContainText('OpenRouter');
 
-      // Make the form dirty with a valid, visible field; the model error is
+      // Make the form dirty with a valid personal field; the model error is
       // discovered on save, not while the advanced panel is still collapsed.
-      await page.locator('#attachmentMaxSize').fill('11');
+      await page.locator('.watcher-enabled-toggle').getByRole('switch').click();
       await expect(page.locator('.advanced-panel')).not.toHaveClass(/mat-expanded/);
       await page.locator('.settings-save').click();
 

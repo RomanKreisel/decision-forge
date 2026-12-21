@@ -23,7 +23,7 @@ import { ConfigValidationError, PreconditionFailedError } from '../../core/error
 import { LogService, ConsoleLogService } from '../../core/log.service';
 import { translocoProviders } from '../../core/transloco.config';
 import { PageHeadlineService } from '../../core/page-headline.service';
-import type { AiKeyStatus, ProjectConfig } from '../../core/model/config.model';
+import type { AiKeyStatus, ProjectConfig, WebSearchKeyStatus } from '../../core/model/config.model';
 
 class ResourceMock<T> {
   readonly reload = vi.fn();
@@ -163,13 +163,17 @@ describe('AppSettingsComponent', () => {
   let component: AppSettingsComponent;
   let configResource: ResourceMock<ConfigResource>;
   let keyStatusResource: ResourceMock<AiKeyStatus>;
+  let webSearchKeyStatusResource: ResourceMock<WebSearchKeyStatus>;
   let configService: {
     config: ResourceRef<ConfigResource | undefined>;
     keyStatus: ResourceRef<AiKeyStatus | undefined>;
+    webSearchKeyStatus: ResourceRef<WebSearchKeyStatus | undefined>;
     updateConfig: ReturnType<typeof vi.fn>;
     listAiModels: ReturnType<typeof vi.fn>;
     setAiKey: ReturnType<typeof vi.fn>;
     deleteAiKey: ReturnType<typeof vi.fn>;
+    setWebSearchKey: ReturnType<typeof vi.fn>;
+    deleteWebSearchKey: ReturnType<typeof vi.fn>;
     testAiProvider: ReturnType<typeof vi.fn>;
     loadKeyStatus: ReturnType<typeof vi.fn>;
   };
@@ -188,9 +192,12 @@ describe('AppSettingsComponent', () => {
     configResource.setValue({ config: loadedConfig, etag: '"config-etag"' });
     keyStatusResource = new ResourceMock<AiKeyStatus>();
     keyStatusResource.setValue({ provider: 'openrouter', scope: 'global', configured: false });
+    webSearchKeyStatusResource = new ResourceMock<WebSearchKeyStatus>();
+    webSearchKeyStatusResource.setValue({ provider: 'tavily', configured: false });
     configService = {
       config: configResource as unknown as ResourceRef<ConfigResource | undefined>,
       keyStatus: keyStatusResource as unknown as ResourceRef<AiKeyStatus | undefined>,
+      webSearchKeyStatus: webSearchKeyStatusResource as unknown as ResourceRef<WebSearchKeyStatus | undefined>,
       updateConfig: vi.fn(async () => ({ config: savedConfig, etag: '"next-etag"' })),
       listAiModels: vi.fn(async (role: string) => role === 'embedding'
         ? [
@@ -203,6 +210,16 @@ describe('AppSettingsComponent', () => {
           ]),
       setAiKey: vi.fn(async () => ({ provider: 'openrouter', scope: 'global', configured: true })),
       deleteAiKey: vi.fn(async () => ({ provider: 'openrouter', scope: 'global', configured: false })),
+      setWebSearchKey: vi.fn(async () => {
+        const status: WebSearchKeyStatus = { provider: 'tavily', configured: true };
+        webSearchKeyStatusResource.setValue(status);
+        return status;
+      }),
+      deleteWebSearchKey: vi.fn(async () => {
+        const status: WebSearchKeyStatus = { provider: 'tavily', configured: false };
+        webSearchKeyStatusResource.setValue(status);
+        return status;
+      }),
       testAiProvider: vi.fn(async () => ({
         ok: true,
         provider: 'openrouter',
@@ -277,6 +294,11 @@ describe('AppSettingsComponent', () => {
     fixture.detectChanges();
   }
 
+  function showPersonal(): void {
+    component.setScope('personal');
+    fixture.detectChanges();
+  }
+
   function selectControl(selector: string): MatSelect {
     const debug = fixture.debugElement.query(By.css(selector));
     if (!debug) {
@@ -299,6 +321,7 @@ describe('AppSettingsComponent', () => {
     expect(fixture.nativeElement.querySelector('.app-version')?.textContent).toContain('Version 0.1.0');
     expect(component.dirty()).toBe(false);
 
+    showPersonal();
     component.aiEnabled.set(true);
     fixture.detectChanges();
 
@@ -314,7 +337,7 @@ describe('AppSettingsComponent', () => {
   it('shows saved non-default values in dropdowns built from @for options', () => {
     loadConfig({ ...loadedConfig, aiProvider: 'opencode', aiEnabled: true, aiWebSearchProvider: 'tavily' });
     keyStatusResource.setValue({ provider: 'opencode', scope: 'global', configured: false });
-    fixture.detectChanges();
+    showPersonal();
 
     expect(component.aiProvider()).toBe('opencode');
     expect(selectControl('#aiProvider').value).toBe('opencode');
@@ -323,6 +346,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('disables the model and prompt controls until a key is stored when AI is enabled', () => {
+    showPersonal();
     component.aiEnabled.set(true);
     (component as unknown as { takeSnapshot(): void }).takeSnapshot();
     fixture.detectChanges();
@@ -360,9 +384,11 @@ describe('AppSettingsComponent', () => {
     expect(component.dirty()).toBe(true);
     expect(query<HTMLButtonElement>('.settings-save').disabled).toBe(false);
     expect(query<HTMLButtonElement>('.edit-template').disabled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Unsaved changes');
+
+    showPersonal();
     expect(query<HTMLButtonElement>('.api-key-save').disabled).toBe(false);
     expect(query<HTMLButtonElement>('.api-key-remove').disabled).toBe(true);
-    expect(fixture.nativeElement.textContent).toContain('Unsaved changes');
   });
 
   it('opens the template editor dialog for the saved template', async () => {
@@ -618,6 +644,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('loads separate capability-filtered searchable model options', async () => {
+    showPersonal();
     component.aiEnabled.set(true);
     (component as unknown as { takeSnapshot(): void }).takeSnapshot();
     fixture.detectChanges();
@@ -665,6 +692,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('blocks saving and reveals an unavailable model selection', async () => {
+    showPersonal();
     component.aiEnabled.set(true);
     (component as unknown as { takeSnapshot(): void }).takeSnapshot();
     fixture.detectChanges();
@@ -703,6 +731,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('defaults the cap policy on and explains turning it off', () => {
+    showPersonal();
     const element = fixture.nativeElement as HTMLElement;
     expect(component.autoKeepOldest()).toBe(true);
     expect(element.querySelector('.auto-keep-oldest-toggle')).toBeTruthy();
@@ -714,6 +743,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('shows the search model and editable search prompts with default reset', () => {
+    showPersonal();
     component.aiEnabled.set(true);
     keyStatusResource.setValue({ provider: 'openrouter', scope: 'global', configured: true });
     (component as unknown as { takeSnapshot(): void }).takeSnapshot();
@@ -767,6 +797,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('renders the key status with a constant mask when configured', () => {
+    showPersonal();
     component.aiEnabled.set(true);
     (component as unknown as { takeSnapshot(): void }).takeSnapshot();
     keyStatusResource.setValue({ provider: 'openrouter', scope: 'global', configured: true });
@@ -778,6 +809,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('hides a status that belongs to a different provider', () => {
+    showPersonal();
     component.aiEnabled.set(true);
     (component as unknown as { takeSnapshot(): void }).takeSnapshot();
     keyStatusResource.setValue({ provider: 'other', scope: 'global', configured: true });
@@ -788,6 +820,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('stores the typed key, clears the input, and never renders the key', async () => {
+    showPersonal();
     component.aiEnabled.set(true);
     (component as unknown as { takeSnapshot(): void }).takeSnapshot();
     fixture.detectChanges();
@@ -803,6 +836,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('requires a non-blank key before calling the service', async () => {
+    showPersonal();
     component.aiEnabled.set(true);
     (component as unknown as { takeSnapshot(): void }).takeSnapshot();
     fixture.detectChanges();
@@ -882,6 +916,7 @@ describe('AppSettingsComponent', () => {
 
   it('shows the legacy choose-provider banner and repairs the provider', async () => {
     loadConfig({ ...loadedConfig, aiProvider: '', aiEnabled: true }, '"legacy-etag"');
+    showPersonal();
 
     expect(fixture.nativeElement.querySelector('[data-testid="choose-provider-banner"]')).toBeTruthy();
     stubDialog({ provider: 'openrouter', plan: 'go' });
@@ -912,6 +947,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('switches the OpenCode plan and allows a key for the staged provider', async () => {
+    showPersonal();
     component.aiEnabled.set(true);
     component.setProvider('opencode');
     component.setOpencodePlan('payg');
@@ -973,6 +1009,7 @@ describe('AppSettingsComponent', () => {
   });
 
   it('runs connection tests only with saved values and maps failures', async () => {
+    showPersonal();
     component.aiEnabled.set(true);
     keyStatusResource.setValue({ provider: 'openrouter', scope: 'global', configured: true });
     (component as unknown as { takeSnapshot(): void }).takeSnapshot();
@@ -997,9 +1034,11 @@ describe('AppSettingsComponent', () => {
     expect(configService.testAiProvider).toHaveBeenCalledWith('completion');
     expect(component.connectionTestMessageKey(component.connectionTestResult()!.result)).toBe('settings.testAuthFailed');
 
+    component.setScope('project');
+    fixture.detectChanges();
     changeInput('#adrDir', 'docs/decisions');
     expect(component.canTestConnection()).toBe(false);
-    fixture.detectChanges();
+    showPersonal();
     expect(query<HTMLButtonElement>('.test-credentials').disabled).toBe(true);
     expect(fixture.nativeElement.textContent).toContain('Save settings and store a key before testing.');
   });
@@ -1017,7 +1056,72 @@ describe('AppSettingsComponent', () => {
     expect(fixture.nativeElement.querySelectorAll('.label-chips .df-label-chip__dot')).toHaveLength(2);
   });
 
+  it('shows the Tavily key controls only while Tavily is selected', () => {
+    showPersonal();
+    component.aiEnabled.set(true);
+    (component as unknown as { takeSnapshot(): void }).takeSnapshot();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="web-search-key"]')).toBeNull();
+    component.setWebSearchProvider('tavily');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="web-search-key"]')).toBeTruthy();
+    expect(query<HTMLInputElement>('.web-search-key-input').type).toBe('password');
+
+    component.setWebSearchProvider('wikipedia');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="web-search-key"]')).toBeNull();
+  });
+
+  it('stores and removes the Tavily key write-only after confirmation', async () => {
+    showPersonal();
+    component.aiEnabled.set(true);
+    component.setWebSearchProvider('tavily');
+    (component as unknown as { takeSnapshot(): void }).takeSnapshot();
+    fixture.detectChanges();
+
+    const input = query<HTMLInputElement>('.web-search-key-input');
+    input.value = '   ';
+    await component.saveWebSearchKey();
+    expect(configService.setWebSearchKey).not.toHaveBeenCalled();
+    expect(snackBarMock.open).toHaveBeenCalledWith('Enter an API key first.', undefined, { duration: 4000 });
+
+    input.value = 'tavily-secret';
+    await component.saveWebSearchKey();
+    fixture.detectChanges();
+
+    expect(configService.setWebSearchKey).toHaveBeenCalledWith('tavily-secret');
+    expect(input.value).toBe('');
+    expect(fixture.nativeElement.textContent).not.toContain('tavily-secret');
+    expect(query<HTMLElement>('.web-search-key-status').textContent).toContain('••••••••');
+    expect(query<HTMLButtonElement>('.web-search-key-remove').disabled).toBe(false);
+    expect(snackBarMock.open).toHaveBeenCalledWith('API key saved.', undefined, { duration: 3000, panelClass: 'df-snackbar' });
+
+    stubDialog(true);
+    await component.removeWebSearchKey();
+    fixture.detectChanges();
+
+    expect(configService.deleteWebSearchKey).toHaveBeenCalled();
+    expect(query<HTMLButtonElement>('.web-search-key-remove').disabled).toBe(true);
+    expect(snackBarMock.open).toHaveBeenCalledWith('API key removed.', undefined, { duration: 3000, panelClass: 'df-snackbar' });
+  });
+
+  it('does not remove the Tavily key when confirmation is cancelled', async () => {
+    showPersonal();
+    component.aiEnabled.set(true);
+    component.setWebSearchProvider('tavily');
+    (component as unknown as { takeSnapshot(): void }).takeSnapshot();
+    webSearchKeyStatusResource.setValue({ provider: 'tavily', configured: true });
+    fixture.detectChanges();
+    stubDialog(false);
+
+    await component.removeWebSearchKey();
+
+    expect(configService.deleteWebSearchKey).not.toHaveBeenCalled();
+  });
+
   it('switches key scope and stores the key for the project account', async () => {
+    showPersonal();
     component.aiEnabled.set(true);
     (component as unknown as { takeSnapshot(): void }).takeSnapshot();
     fixture.detectChanges();

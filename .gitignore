@@ -52,8 +52,6 @@ pkg/adrtemplate/adr-template.md
 apps/web-ui/src/app/core/api/generated/
 # DecisionForge chat state (AI transcript and revert journal)
 .decision-forge/chat/
-.decision-forge/ui-state.yml
-.decision-forge/ai-settings.yml
 
 # Used to publish export (repo-root output only; do not ignore
 # apps/web-ui/public, which holds committed Angular assets)

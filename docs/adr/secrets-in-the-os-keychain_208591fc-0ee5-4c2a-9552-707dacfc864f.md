@@ -19,7 +19,7 @@ labels:
 
 ## Context
 
-The AI provider requires an API key. Putting it in `config.yml` would place a credential in Git, backups, screenshots, and support bundles. Putting it in an environment variable only is safe but makes the first run hostile: the user has to configure a shell or an IDE before the product works.
+The AI provider and the optional Tavily web-search provider require an API key. Putting either in `config.yml` would place a credential in Git, backups, screenshots, and support bundles. Putting a key in an environment variable only is safe but makes the first run hostile: the user has to configure a shell or an IDE before the product works.
 
 The user already authenticates to the operating system. The OS credential store is protected by that login and is the natural place for a per-user secret.
 
@@ -32,8 +32,9 @@ Provider credentials are stored in the **OS credential store** through `github.c
 - **Linux:** Secret Service over D-Bus (GNOME Keyring, KWallet with a Secret Service provider, KeePassXC, or equivalent), unlocked by the OS login.
 - The keychain service name is `decisionforge`.
 - The default **global** account is the configured provider (`ai_provider`), so different providers do not overwrite each other and existing per-user keys remain valid.
-- A project may opt into `ai_key_scope: project` in the local `ai-settings.yml`. Its account is `project:<project_id>:<provider>`, where `project_id` is a stable UUID in the shared `config.yml`. This lets one project appear separately in the provider's billing and statistics. Global remains the default; project scope never falls back to the global key.
-- The config stores the provider, key scope, and project ID and no secret. The API exposes only `{provider, scope, configured}` to the SPA.
+- A project may opt into `ai_key_scope: project` in the personal `ai-settings.yml` in the OS user config directory. Its account is `project:<project_id>:<provider>`, where `project_id` is a stable UUID in the shared `config.yml`. This lets one project appear separately in the provider's billing and statistics. Global remains the default; project scope never falls back to the global key.
+- The Tavily web-search key is stored per user under the bare account `tavily`, matching the provider name and independent of the project-scoped AI key layout. The project's `ai_web_search_provider` selection lives in its personal `ai-settings.yml`; the key itself never does. Wikipedia needs no key.
+- The config stores the provider, key scope, and project ID and no secret. The API exposes only `{provider, scope, configured}` to the SPA for the AI key and `{provider, configured}` for the Tavily web-search key.
 - The secret is never returned by an API endpoint, never written to a log, and never placed in a URL.
 - For CI, containers, and headless Linux, the CLI and local service read `OPENROUTER_API_KEY` for OpenRouter and `OPENCODE_API_KEY` for OpenCode when the scoped keychain entry is absent.
 
@@ -42,16 +43,17 @@ Provider credentials are stored in the **OS credential store** through `github.c
 1. The settings slice persists the provider as the flat `ai_provider` key, the scope as `ai_key_scope`, and stores the credential in the OS keychain under the account selected by that scope.
 2. Global scope reads the account named by the provider. Project scope reads `project:<project_id>:<provider>`; a missing project key is an error, not a fallback to the global keychain account.
 3. When the scoped keychain entry is absent, `OPENROUTER_API_KEY` (OpenRouter) or `OPENCODE_API_KEY` (OpenCode) supplies the provider key. These conventional environment variables are the documented path for CI, containers, and headless Linux. The keychain remains the default; the environment is a fallback.
-4. `dfcli web` accepts `DF_SECRET_STORE=memory` to run with a volatile in-memory store instead of the keychain. It exists for automated end-to-end tests and sandboxed runs that must not touch the user's real keychain; the keychain remains the default.
-5. If nothing resolves, AI features are disabled with an actionable message. There is no silent fallback to a plaintext file.
+4. When the saved `ai_web_search_provider` is `tavily`, the chat's `web_search` tool reads the `tavily` keychain account. Without a stored key, search is unavailable and `web_fetch` stays available. The key is managed through `GET|PUT|DELETE /api/config/web-search-key`; the response reports only `{provider, configured}`.
+5. `dfcli web` accepts `DF_SECRET_STORE=memory` to run with a volatile in-memory store instead of the keychain. It exists for automated end-to-end tests and sandboxed runs that must not touch the user's real keychain; the keychain remains the default.
+6. If nothing resolves, AI features are disabled with an actionable message. There is no silent fallback to a plaintext file.
 
 ### Setup and rotation
 
 - `dfcli init` generates `project_id` and the first config or AI-settings write adds it to projects created before this decision. A malformed stored UUID is rejected instead of regenerated, because a new UUID would orphan the project-scoped entry.
-- The SPA settings page collects the key and sends it once to the local service over the authenticated loopback connection.
-- The service writes it to the keychain and stores only the provider and scope in config.
+- The SPA settings page collects the key and sends it once to the local service over the authenticated loopback connection. When Tavily is selected as the web-search provider, the same settings page shows a separate write-only Tavily key field; it is available whenever Tavily is selected, not only after saving the provider.
+- The service writes the key to the keychain and stores only the provider and scope in config.
 - Rotation overwrites the entry. There is no key history.
-- The UI shows whether a key is configured, never the key itself, and never a masked prefix that could leak length or characters.
+- The UI shows whether a key is configured, never the key itself, and never a masked prefix that could leak length or characters; the AI and Tavily key controls share this write-only pattern.
 - Cloning a project copies `project_id`; on the same OS user the clone shares the same project-scoped keychain account.
 
 ### When no keychain is available

@@ -167,9 +167,13 @@ func runWeb(env Env, opts WebOptions, out webOutput) error {
 		watchDirsList = watchDirs(proj.Root, proj.AdrDir, initialCfg)
 	}
 	var watcher *watch.Watcher
+	extraFiles := []string{config.ConfigPath(proj.Root)}
+	if aiSettingsPath, aiPathErr := config.AISettingsPath(proj.Root); aiPathErr == nil {
+		extraFiles = append(extraFiles, aiSettingsPath)
+	}
 	watcher = watch.New(watch.Options{
 		Dirs:       watchDirsList,
-		ExtraFiles: []string{config.ConfigPath(proj.Root), config.AISettingsPath(proj.Root)},
+		ExtraFiles: extraFiles,
 		Debounce:   watchDebounce,
 		OnChange: func() {
 			handler.invalidateCorpusView()

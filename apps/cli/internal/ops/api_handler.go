@@ -1017,15 +1017,15 @@ func (h *APIHandler) GetConfig(ctx context.Context, input *api.GetConfigInput) (
 	}, nil
 }
 
-// configETag combines config.yml and ai-settings.yml so a manual edit of either
-// file invalidates the settings form.
+// configETag combines config.yml and the personal settings file so a manual
+// edit of either file invalidates the settings form.
 func configETag(projectRoot string) (adr.ETag, error) {
 	configData, err := fsutil.ReadFileWithinRoot(projectRoot, config.ConfigPath(projectRoot))
 	if err != nil {
 		return "", fmt.Errorf("read config: %w", err)
 	}
-	aiData, err := fsutil.ReadFileWithinRoot(projectRoot, config.AISettingsPath(projectRoot))
-	if err != nil {
+	aiData, err := config.ReadAISettingsFile(projectRoot)
+	if err != nil && !errors.Is(err, config.ErrMissingProjectID) {
 		return "", fmt.Errorf("read ai-settings: %w", err)
 	}
 	combined := make([]byte, 0, len(configData)+len(aiData)+1)
@@ -1044,8 +1044,8 @@ func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigIn
 	h.configMu.Lock()
 	defer h.configMu.Unlock()
 
-	// Load also creates/migrates ai-settings.yml, so the ETag describes the
-	// files the form will actually edit.
+	// Load also creates the personal settings file when missing, so the ETag
+	// describes the files the form will actually edit.
 	cfg, err := config.Load(h.projectRoot)
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
@@ -1293,6 +1293,53 @@ func (h *APIHandler) DeleteAIKey(ctx context.Context, input *api.DeleteAIKeyInpu
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
 	return &api.DeleteAIKeyOutput{Body: target.status(providerKeyConfiguredFromEnv(target.Provider))}, nil
+}
+
+// webSearchKeyProvider is the provider whose key the dedicated write-only
+// web-search key endpoints manage. Wikipedia needs no key.
+const webSearchKeyProvider = "tavily"
+
+func webSearchKeyStatus(configured bool) api.WebSearchKeyStatusBody {
+	return api.WebSearchKeyStatusBody{Provider: webSearchKeyProvider, Configured: configured}
+}
+
+// GetWebSearchKeyStatus reports whether the web-search provider key is stored
+// in the OS keychain. It never returns the key.
+func (h *APIHandler) GetWebSearchKeyStatus(ctx context.Context, input *api.GetWebSearchKeyStatusInput) (*api.GetWebSearchKeyStatusOutput, error) {
+	if err := h.keyEndpointsWired(); err != nil {
+		return nil, err
+	}
+	configured, err := h.secrets.IsSet(secrets.WebSearchKeyAccount(webSearchKeyProvider))
+	if err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &api.GetWebSearchKeyStatusOutput{Body: webSearchKeyStatus(configured)}, nil
+}
+
+// SetWebSearchKey stores the Tavily API key in the OS keychain.
+func (h *APIHandler) SetWebSearchKey(ctx context.Context, input *api.SetWebSearchKeyInput) (*api.SetWebSearchKeyOutput, error) {
+	if err := h.keyEndpointsWired(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(input.Body.APIKey) == "" {
+		return nil, huma.Error422UnprocessableEntity("apiKey is required")
+	}
+	if err := h.secrets.Set(secrets.WebSearchKeyAccount(webSearchKeyProvider), input.Body.APIKey); err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &api.SetWebSearchKeyOutput{Body: webSearchKeyStatus(true)}, nil
+}
+
+// DeleteWebSearchKey removes the stored web-search provider key.
+func (h *APIHandler) DeleteWebSearchKey(ctx context.Context, input *api.DeleteWebSearchKeyInput) (*api.DeleteWebSearchKeyOutput, error) {
+	if err := h.keyEndpointsWired(); err != nil {
+		return nil, err
+	}
+	err := h.secrets.Delete(secrets.WebSearchKeyAccount(webSearchKeyProvider))
+	if err != nil && !errors.Is(err, secrets.ErrNotFound) {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &api.DeleteWebSearchKeyOutput{Body: webSearchKeyStatus(false)}, nil
 }
 
 func findingsToBody(findings []adr.Finding) []api.FindingBody {

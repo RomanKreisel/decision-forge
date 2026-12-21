@@ -7,11 +7,62 @@
     <button mat-flat-button color="primary" (click)="retry()">{{ 'settings.retry' | transloco }}</button>
   </div>
 } @else if (config(); as cfg) {
-  <form class="settings" [attr.inert]="saving() ? '' : null" [attr.aria-busy]="saving()" (submit)="save($event)">
+<form class="settings" [attr.inert]="saving() ? '' : null" [attr.aria-busy]="saving()" (submit)="save($event)">
     <h1>{{ 'settings.title' | transloco }}</h1>
     <p class="hint intro">{{ 'settings.hint' | transloco }}</p>
 
-    <mat-card appearance="outlined" class="section">
+    <div class="scope-tabs" role="tablist" [attr.aria-label]="'settings.scopeTabsLabel' | transloco">
+      <button
+        type="button"
+        role="tab"
+        id="settings-tab-project"
+        data-testid="settings-tab-project"
+        class="scope-tab"
+        [class.active]="activeScope() === 'project'"
+        [attr.aria-selected]="activeScope() === 'project'"
+        aria-controls="settings-scope-project"
+        (click)="setScope('project')"
+      >
+        {{ 'settings.scope.project' | transloco }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="settings-tab-personal"
+        data-testid="settings-tab-personal"
+        class="scope-tab"
+        [class.active]="activeScope() === 'personal'"
+        [attr.aria-selected]="activeScope() === 'personal'"
+        aria-controls="settings-scope-personal"
+        (click)="setScope('personal')"
+      >
+        {{ 'settings.scope.personal' | transloco }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="settings-tab-local"
+        data-testid="settings-tab-local"
+        class="scope-tab"
+        [class.active]="activeScope() === 'local'"
+        [attr.aria-selected]="activeScope() === 'local'"
+        aria-controls="settings-scope-local"
+        (click)="setScope('local')"
+      >
+        {{ 'settings.scope.local' | transloco }}
+      </button>
+    </div>
+
+    @if (activeScope() === 'project') {
+      <section
+        class="scope-panel"
+        role="tabpanel"
+        id="settings-scope-project"
+        aria-labelledby="settings-tab-project"
+        data-testid="settings-scope-project"
+      >
+        <p class="scope-storage" data-testid="settings-storage-project">{{ 'settings.scope.projectStorage' | transloco }}</p>
+<mat-card appearance="outlined" class="section">
       <mat-card-header>
         <mat-card-title>{{ 'settings.projectSection' | transloco }}</mat-card-title>
       </mat-card-header>
@@ -39,35 +90,7 @@
           }
         </mat-form-field>
 
-        <div class="toggle-row watcher-row">
-          <mat-slide-toggle
-            class="watcher-enabled-toggle"
-            [checked]="watcherEnabled()"
-            (change)="setWatcherEnabled($event)"
-            [attr.aria-label]="'settings.watcherEnabledLabel' | transloco"
-          >
-            {{ 'settings.watcherEnabledLabel' | transloco }}
-          </mat-slide-toggle>
-          <p class="hint">{{ 'settings.watcherEnabledHint' | transloco }}</p>
-        </div>
 
-        <div class="toggle-row auto-keep-row">
-          <mat-slide-toggle
-            class="auto-keep-oldest-toggle"
-            [checked]="autoKeepOldest()"
-            (change)="setAutoKeepOldest($event)"
-            [matTooltip]="'settings.autoKeepOldest.tooltip' | transloco"
-            [attr.aria-label]="'settings.autoKeepOldest.label' | transloco"
-          >
-            {{ 'settings.autoKeepOldest.label' | transloco }}
-          </mat-slide-toggle>
-          <p class="hint">{{ 'settings.autoKeepOldest.hint' | transloco: { limit: pendingChangeLimit() } }}</p>
-          @if (!autoKeepOldest()) {
-            <p class="warning" role="alert" data-testid="auto-keep-off-warning">
-              {{ 'settings.autoKeepOldest.warning' | transloco }}
-            </p>
-          }
-        </div>
 
         <div class="templates">
           <p class="field-label">{{ 'settings.templatesLabel' | transloco }}</p>
@@ -188,8 +211,93 @@
           }
           <p class="hint">{{ 'settings.labelsCount' | transloco: { count: labels().length } }}</p>
         </div>
+        @if (projectId()) {
+                <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+                  <mat-label>{{ 'settings.projectIdLabel' | transloco }}</mat-label>
+                  <input
+                    matInput
+                    class="project-id"
+                    readonly
+                    [value]="projectId()"
+                    [attr.aria-label]="'settings.projectIdLabel' | transloco"
+                  />
+                  <mat-hint>{{ 'settings.projectIdHint' | transloco }}</mat-hint>
+                </mat-form-field>
+              }
       </mat-card-content>
     </mat-card>
+
+
+      <div class="settings-actions floating-save" role="toolbar" [attr.aria-label]="'settings.save' | transloco">
+        @if (dirty()) {
+          <span class="dirty-indicator" aria-live="polite">{{ 'settings.unsavedChanges' | transloco }}</span>
+        }
+        <span class="spacer"></span>
+        <button type="button" mat-button (click)="cancel()">{{ 'adr.form.cancel' | transloco }}</button>
+        <button type="submit" class="settings-save" mat-flat-button color="primary" [disabled]="!dirty() || limitsInvalid() || saving()">
+          {{ 'settings.save' | transloco }}
+        </button>
+      </div>
+      </section>
+    }
+
+    @if (activeScope() === 'personal') {
+      <section
+        class="scope-panel"
+        role="tabpanel"
+        id="settings-scope-personal"
+        aria-labelledby="settings-tab-personal"
+        data-testid="settings-scope-personal"
+      >
+        <p class="scope-storage" data-testid="settings-storage-personal">{{ 'settings.scope.personalStorage' | transloco }}</p>
+
+        <mat-card appearance="outlined" class="section personal-runtime" data-testid="settings-personal-runtime">
+          <mat-card-header>
+            <mat-card-title>{{ 'settings.personalSettingsTitle' | transloco }}</mat-card-title>
+          </mat-card-header>
+          <mat-card-content>
+        <div class="toggle-row watcher-row">
+          <mat-slide-toggle
+            class="watcher-enabled-toggle"
+            [checked]="watcherEnabled()"
+            (change)="setWatcherEnabled($event)"
+            [attr.aria-label]="'settings.watcherEnabledLabel' | transloco"
+          >
+            {{ 'settings.watcherEnabledLabel' | transloco }}
+          </mat-slide-toggle>
+          <p class="hint">{{ 'settings.watcherEnabledHint' | transloco }}</p>
+        </div>
+        <div class="toggle-row auto-keep-row">
+          <mat-slide-toggle
+            class="auto-keep-oldest-toggle"
+            [checked]="autoKeepOldest()"
+            (change)="setAutoKeepOldest($event)"
+            [matTooltip]="'settings.autoKeepOldest.tooltip' | transloco"
+            [attr.aria-label]="'settings.autoKeepOldest.label' | transloco"
+          >
+            {{ 'settings.autoKeepOldest.label' | transloco }}
+          </mat-slide-toggle>
+          <p class="hint">{{ 'settings.autoKeepOldest.hint' | transloco: { limit: pendingChangeLimit() } }}</p>
+          @if (!autoKeepOldest()) {
+            <p class="warning" role="alert" data-testid="auto-keep-off-warning">
+              {{ 'settings.autoKeepOldest.warning' | transloco }}
+            </p>
+          }
+        </div>
+        <div class="toggle-row sidecar-auto-row">
+          <mat-slide-toggle
+            class="sidecar-auto-update-toggle"
+            [checked]="sidecarAutoUpdate()"
+            (change)="setSidecarAutoUpdate($event)"
+            [attr.aria-label]="'settings.localData.sidecarAutoUpdateLabel' | transloco"
+            data-testid="settings-sidecar-auto-update"
+          >
+            {{ 'settings.localData.sidecarAutoUpdateLabel' | transloco }}
+          </mat-slide-toggle>
+          <p class="hint">{{ 'settings.localData.sidecarAutoUpdateHint' | transloco }}</p>
+        </div>
+          </mat-card-content>
+        </mat-card>
 
     @if (chooseProviderBanner()) {
       <div class="notice provider-banner" role="status" data-testid="choose-provider-banner">
@@ -280,6 +388,59 @@
             </mat-select>
             <mat-hint>{{ 'settings.webSearchProviderHint' | transloco }}</mat-hint>
           </mat-form-field>
+
+          @if (showsWebSearchKey()) {
+            <section class="key-section web-search-key-section" data-testid="web-search-key">
+              <h3>{{ 'settings.webSearchKeyLabel' | transloco }}</h3>
+              <p class="hint">{{ 'settings.apiKeyHint' | transloco }}</p>
+              <p class="hint">{{ 'settings.apiKeySaveSeparate' | transloco }}</p>
+
+              @if (webSearchKeyStatusError()) {
+                <p class="hint warn" role="alert">{{ 'errors.config.keyStatusFailed' | transloco }}</p>
+              } @else if (webSearchKeyStatus(); as status) {
+                <mat-chip-set class="key-status-chips" [attr.aria-label]="'settings.apiKeyStatusAria' | transloco">
+                  <mat-chip [highlighted]="status.configured">{{ (status.configured ? 'settings.apiKeyConfigured' : 'settings.apiKeyNotConfigured') | transloco }}</mat-chip>
+                </mat-chip-set>
+                <span class="web-search-key-status df-sr-only">{{ (status.configured ? 'settings.apiKeyConfigured' : 'settings.apiKeyNotConfigured') | transloco }}</span>
+              }
+
+              <div class="key-controls">
+                <mat-form-field appearance="outline" class="key-field" subscriptSizing="dynamic">
+                  <mat-label>{{ 'settings.apiKeyPlaceholder' | transloco }}</mat-label>
+                  <input
+                    #webSearchKeyInput
+                    matInput
+                    class="web-search-key-input"
+                    [type]="webSearchKeyVisible() ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    [attr.aria-label]="'settings.webSearchKeyLabel' | transloco"
+                  />
+                  <button
+                    mat-icon-button
+                    matSuffix
+                    type="button"
+                    class="web-search-key-visibility"
+                    (click)="toggleWebSearchKeyVisible()"
+                    [attr.aria-label]="(webSearchKeyVisible() ? 'settings.hideKey' : 'settings.showKey') | transloco"
+                  >
+                    <mat-icon>{{ webSearchKeyVisible() ? 'visibility_off' : 'visibility' }}</mat-icon>
+                  </button>
+                </mat-form-field>
+                <button type="button" class="web-search-key-save" mat-flat-button color="primary" (click)="saveWebSearchKey()">
+                  {{ 'settings.apiKeySave' | transloco }}
+                </button>
+                <button
+                  type="button"
+                  class="web-search-key-remove"
+                  mat-stroked-button
+                  [disabled]="webSearchKeyStatus()?.configured !== true"
+                  (click)="removeWebSearchKey()"
+                >
+                  {{ 'settings.apiKeyRemove' | transloco }}
+                </button>
+              </div>
+            </section>
+          }
 
           <mat-expansion-panel
             class="advanced-panel"
@@ -557,19 +718,6 @@
               @if (projectKeyMissing()) {
                 <p class="hint warn" role="alert">{{ 'settings.apiKeyProjectMissing' | transloco }}</p>
               }
-              @if (projectId()) {
-                <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
-                  <mat-label>{{ 'settings.projectIdLabel' | transloco }}</mat-label>
-                  <input
-                    matInput
-                    class="project-id"
-                    readonly
-                    [value]="projectId()"
-                    [attr.aria-label]="'settings.projectIdLabel' | transloco"
-                  />
-                  <mat-hint>{{ 'settings.projectIdHint' | transloco }}</mat-hint>
-                </mat-form-field>
-              }
             </div>
 
             @if (keyStatusError()) {
@@ -664,24 +812,35 @@
       </mat-card-content>
     </mat-card>
 
+
+      <div class="settings-actions floating-save" role="toolbar" [attr.aria-label]="'settings.save' | transloco">
+        @if (dirty()) {
+          <span class="dirty-indicator" aria-live="polite">{{ 'settings.unsavedChanges' | transloco }}</span>
+        }
+        <span class="spacer"></span>
+        <button type="button" mat-button (click)="cancel()">{{ 'adr.form.cancel' | transloco }}</button>
+        <button type="submit" class="settings-save" mat-flat-button color="primary" [disabled]="!dirty() || limitsInvalid() || saving()">
+          {{ 'settings.save' | transloco }}
+        </button>
+      </div>
+      </section>
+    }
+
+    @if (activeScope() === 'local') {
+      <section
+        class="scope-panel"
+        role="tabpanel"
+        id="settings-scope-local"
+        aria-labelledby="settings-tab-local"
+        data-testid="settings-scope-local"
+      >
+        <p class="scope-storage" data-testid="settings-storage-local">{{ 'settings.scope.localStorage' | transloco }}</p>
     <mat-card appearance="outlined" class="section local-data" data-testid="settings-local-data">
       <mat-card-header>
         <mat-card-title>{{ 'settings.localData.title' | transloco }}</mat-card-title>
       </mat-card-header>
       <mat-card-content>
         <p class="hint">{{ 'settings.localData.description' | transloco }}</p>
-        <div class="toggle-row sidecar-auto-row">
-          <mat-slide-toggle
-            class="sidecar-auto-update-toggle"
-            [checked]="sidecarAutoUpdate()"
-            (change)="setSidecarAutoUpdate($event)"
-            [attr.aria-label]="'settings.localData.sidecarAutoUpdateLabel' | transloco"
-            data-testid="settings-sidecar-auto-update"
-          >
-            {{ 'settings.localData.sidecarAutoUpdateLabel' | transloco }}
-          </mat-slide-toggle>
-          <p class="hint">{{ 'settings.localData.sidecarAutoUpdateHint' | transloco }}</p>
-        </div>
         @if (maintenance.error(); as errorKey) {
           <p class="hint warn" role="alert">{{ errorKey | transloco }}</p>
         }
@@ -769,20 +928,13 @@
       </mat-card-content>
     </mat-card>
 
+      </section>
+    }
+
     <p class="app-version" aria-label="{{ 'settings.versionLabel' | transloco }}">
       {{ 'settings.versionLabel' | transloco }} {{ version() }}
     </p>
 
-    <div class="settings-actions floating-save" role="toolbar" [attr.aria-label]="'settings.save' | transloco">
-      @if (dirty()) {
-        <span class="dirty-indicator" aria-live="polite">{{ 'settings.unsavedChanges' | transloco }}</span>
-      }
-      <span class="spacer"></span>
-      <button type="button" mat-button (click)="cancel()">{{ 'adr.form.cancel' | transloco }}</button>
-      <button type="submit" class="settings-save" mat-flat-button color="primary" [disabled]="!dirty() || limitsInvalid() || saving()">
-        {{ 'settings.save' | transloco }}
-      </button>
-    </div>
   </form>
 } @else {
   <div class="settings-skeleton" aria-busy="true" aria-live="polite">

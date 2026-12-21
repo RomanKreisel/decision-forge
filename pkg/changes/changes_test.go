@@ -794,7 +794,7 @@ func TestChainIDUsesUUIDAndTemplateName(t *testing.T) {
 	}
 }
 
-func TestEnsureIgnoreRuleIsIdempotentAndCoversUIState(t *testing.T) {
+func TestEnsureIgnoreRuleIsIdempotentAndCoversChatState(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	for i := 0; i < 2; i++ {
@@ -807,9 +807,12 @@ func TestEnsureIgnoreRuleIsIdempotentAndCoversUIState(t *testing.T) {
 		t.Fatalf("read .gitignore: %v", err)
 	}
 	content := string(data)
-	for _, rule := range []string{".decision-forge/chat/", ".decision-forge/ui-state.yml"} {
-		if strings.Count(content, rule) != 1 {
-			t.Fatalf("rule %q appears %d times:\n%s", rule, strings.Count(content, rule), content)
+	if strings.Count(content, ".decision-forge/chat/") != 1 {
+		t.Fatalf("chat rule appears %d times:\n%s", strings.Count(content, ".decision-forge/chat/"), content)
+	}
+	for _, rule := range []string{".decision-forge/ui-state.yml", ".decision-forge/ai-settings.yml"} {
+		if strings.Contains(content, rule) {
+			t.Fatalf("personal settings rule %q must not be added to .gitignore:\n%s", rule, content)
 		}
 	}
 }

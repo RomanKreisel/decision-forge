@@ -54,10 +54,11 @@ can replace a directory with a link between validation and use.
   `http.Dir`/`http.FileServer` calls outside `pkg/fsutil` and a short reviewed
   allowlist for build generators, OS config/local app data, OS temp export
   artifacts, and the export output sink.
-- **Fail closed at startup for the state root.** A linked `.decision-forge`,
-  `config.yml`, or `ai-settings.yml` fails every load/init/save path with an
-  error naming the offending path instead of walking past it or writing through
-  it. Per-request operations still re-validate as defense in depth.
+- **Fail closed at startup for the state root.** A linked `.decision-forge` or
+  `config.yml` fails every load/init/save path with an error naming the
+  offending path instead of walking past it or writing through it. The same
+  confinement applies below the OS user config directory used for personal
+  settings. Per-request operations still re-validate as defense in depth.
 - **Opt-in for a shared linked corpus.** A linked `adr_dir` is rejected by
   default. `allow_linked_adr_dir: true` in `config.yml` accepts it, resolves and
   pins the target at load, and still rejects links inside the resolved corpus.

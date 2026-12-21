@@ -35,6 +35,12 @@ Out of scope:
 - vulnerabilities in third-party dependencies that are already reported
   upstream (please report those to the upstream project).
 
+- **`.gitignore` is not a trust boundary.** Repository ignore files prevent
+  accidental commits, not deliberate ones; a clone can contain ignored files or
+  change `.gitignore`. App-owned personal state therefore never lives inside the
+  repository: preferences and AI setup live in the OS user config directory
+  keyed by `project_id`, never tracked by Git.
+
 ## Filesystem link confinement
 
 A cloned repository, extracted archive, or shared folder is untrusted input and
@@ -45,12 +51,14 @@ or below a trusted root: the project root, `adr_dir`, `.decision-forge`,
 export output. The root itself may be a link and is resolved internally.
 
 Runtime filesystem access goes through the root-scoped helpers in `pkg/fsutil`
-and is enforced by an AST guard test. A linked `.decision-forge`, `config.yml`,
-or `ai-settings.yml` fails closed at startup. A shared corpus whose `adr_dir` is
-itself a symlink or junction fails to load by default for backward
-compatibility with the safer rule; set `allow_linked_adr_dir: true` in
-`config.yml` to opt in. That flag is config-file only, the resolved target is
-pinned at load, and links inside the resolved corpus are still rejected.
+and is enforced by an AST guard test. A linked `.decision-forge` or `config.yml`
+fails closed at startup, and links below the OS user config directory that holds
+personal `ui-state.yml` and `ai-settings.yml` files are rejected as well. A
+shared corpus whose `adr_dir` is itself a symlink or junction fails to load by
+default for backward compatibility with the safer rule; set
+`allow_linked_adr_dir: true` in `config.yml` to opt in. That flag is config-file
+only, the resolved target is pinned at load, and links inside the resolved corpus
+are still rejected.
 
 Rejecting links closes the "plant once, win later" class, not every
 check-then-open race: a local writer with access to the project can still swap

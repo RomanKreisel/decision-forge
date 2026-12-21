@@ -26,3 +26,12 @@ func TestAIKeyAccounts_ProjectIncludesUUIDAndProvider(t *testing.T) {
 		t.Fatal("different providers share a project keychain account")
 	}
 }
+
+func TestWebSearchKeyAccount_UsesBareProviderName(t *testing.T) {
+	if got := WebSearchKeyAccount(" tavily "); got != "tavily" {
+		t.Fatalf("WebSearchKeyAccount = %q, want tavily", got)
+	}
+	if got, project := WebSearchKeyAccount("tavily"), ProjectAIKeyAccount("one", "tavily"); got == project {
+		t.Fatalf("WebSearchKeyAccount = %q collides with project account %q", got, project)
+	}
+}

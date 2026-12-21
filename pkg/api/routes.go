@@ -216,6 +216,27 @@ func registerRoutes(api huma.API, mux *http.ServeMux, handler Handler) {
 		Summary:     "Remove the stored AI provider API key",
 	}, handler.DeleteAIKey)
 
+	huma.Register(api, huma.Operation{
+		OperationID: "get-web-search-key-status",
+		Method:      http.MethodGet,
+		Path:        "/api/config/web-search-key",
+		Summary:     "Get the web-search provider API-key status",
+	}, handler.GetWebSearchKeyStatus)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "set-web-search-key",
+		Method:      http.MethodPut,
+		Path:        "/api/config/web-search-key",
+		Summary:     "Store the web-search provider API key",
+	}, handler.SetWebSearchKey)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-web-search-key",
+		Method:      http.MethodDelete,
+		Path:        "/api/config/web-search-key",
+		Summary:     "Remove the stored web-search provider API key",
+	}, handler.DeleteWebSearchKey)
+
 	// ---- AI chat ----
 	// POST /api/ai/chat is a raw handler (SSE over POST with a JSON
 	// fallback), registered directly on the mux with the same middleware

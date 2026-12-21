@@ -1,4 +1,4 @@
-import type { AiKeyStatusBody, AiModelBody, AiPromptBody, AiProviderDescriptorBody, AiTestResultBody, ConfigBody, ConfigTemplateRefBody } from '../api/generated';
+import type { AiKeyStatusBody, AiModelBody, AiPromptBody, AiProviderDescriptorBody, AiTestResultBody, ConfigBody, ConfigTemplateRefBody, WebSearchKeyStatusBody } from '../api/generated';
 
 export type ProjectConfigTemplate = ConfigTemplateRefBody;
 export type AiProviderDescriptor = AiProviderDescriptorBody;
@@ -70,6 +70,9 @@ export type AIModelOption = AiModelBody;
 
 /** Whether a key is stored for the configured provider. Never contains the key. */
 export type AiKeyStatus = AiKeyStatusBody;
+
+/** Whether a web-search provider key is stored. Never contains the key. */
+export type WebSearchKeyStatus = WebSearchKeyStatusBody;
 
 /** Result of one saved-value provider connection test. */
 export type AiTestResult = AiTestResultBody;

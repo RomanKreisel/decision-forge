@@ -6,10 +6,42 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"gopkg.in/yaml.v3"
 )
+
+// isPersonalSettingKey reports whether a legacy combined config key belongs in
+// the personal user settings file rather than shared config.yml.
+func isPersonalSettingKey(key string) bool {
+	for _, candidate := range aiSettingsKeys {
+		if key == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+func aiSettingsPath(t *testing.T, root string) string {
+	t.Helper()
+	path, err := AISettingsPath(root)
+	if err != nil {
+		t.Fatalf("AISettingsPath: %v", err)
+	}
+	return path
+}
+
+func writeAISettingsFile(t *testing.T, root, contents string) {
+	t.Helper()
+	path := aiSettingsPath(t, root)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir user settings: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatalf("write ai-settings: %v", err)
+	}
+}
 
 func writeConfig(t *testing.T, root, contents string) {
 	t.Helper()
@@ -17,10 +49,60 @@ func writeConfig(t *testing.T, root, contents string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	// Most fixtures describe the legacy combined file; drop a local AI file so
-	// the fixture values are the ones that get migrated.
-	if err := os.Remove(AISettingsPath(root)); err != nil && !os.IsNotExist(err) {
-		t.Fatalf("remove ai-settings: %v", err)
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(contents), &doc); err == nil {
+		if mapping, mapErr := documentMapping(&doc); mapErr == nil {
+			var personal yaml.Node
+			personal.Kind = yaml.MappingNode
+			personal.Tag = "!!map"
+			version := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "1"}
+			personal.Content = append(personal.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "version"},
+				version,
+			)
+			extracted := false
+			kept := mapping.Content[:0]
+			for i := 0; i+1 < len(mapping.Content); i += 2 {
+				key := mapping.Content[i].Value
+				if isPersonalSettingKey(key) {
+					personal.Content = append(personal.Content, mapping.Content[i], mapping.Content[i+1])
+					extracted = true
+					continue
+				}
+				kept = append(kept, mapping.Content[i], mapping.Content[i+1])
+			}
+			mapping.Content = kept
+			if extracted {
+				// Personal settings are keyed by project_id; fixtures that only
+				// described the old combined file get a fresh id.
+				hasProjectID := false
+				for i := 0; i+1 < len(mapping.Content); i += 2 {
+					if mapping.Content[i].Value == "project_id" && strings.TrimSpace(mapping.Content[i+1].Value) != "" {
+						hasProjectID = true
+						break
+					}
+				}
+				if !hasProjectID {
+					if err := setMappingValue(mapping, "project_id", uuid.New().String()); err != nil {
+						t.Fatalf("set fixture project_id: %v", err)
+					}
+				}
+				configBytes, err := yaml.Marshal(&doc)
+				if err != nil {
+					t.Fatalf("marshal split config fixture: %v", err)
+				}
+				if err := os.WriteFile(ConfigPath(root), configBytes, 0o644); err != nil {
+					t.Fatalf("write config: %v", err)
+				}
+				personalDoc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{&personal}}
+				personalBytes, err := yaml.Marshal(personalDoc)
+				if err != nil {
+					t.Fatalf("marshal personal fixture: %v", err)
+				}
+				writeAISettingsFile(t, root, string(personalBytes))
+				return
+			}
+		}
 	}
 	if err := os.WriteFile(ConfigPath(root), []byte(contents), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
@@ -29,7 +111,7 @@ func writeConfig(t *testing.T, root, contents string) {
 
 func readAISettings(t *testing.T, root string) string {
 	t.Helper()
-	data, err := os.ReadFile(AISettingsPath(root))
+	data, err := os.ReadFile(aiSettingsPath(t, root))
 	if err != nil {
 		t.Fatalf("read ai-settings: %v", err)
 	}
@@ -51,7 +133,7 @@ func TestSidecarAutoUpdateDefaultsOnAndPersists(t *testing.T) {
 	if err := Save(cfg, root); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	data, err := os.ReadFile(AISettingsPath(root))
+	data, err := os.ReadFile(aiSettingsPath(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,29 +156,29 @@ func TestSidecarAutoUpdateDefaultsOnAndPersists(t *testing.T) {
 	}
 }
 
-func TestSidecarAutoUpdateMigratesFromLegacyConfig(t *testing.T) {
+func TestSidecarAutoUpdateIgnoresLegacyConfig(t *testing.T) {
 	root := t.TempDir()
-	writeConfig(t, root, "version: 1\nadr_dir: docs/adr\nsidecar_auto_update: false\n")
+	if err := os.MkdirAll(ConfigDir(root), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	projectID := uuid.New().String()
+	original := "version: 1\nadr_dir: docs/adr\nproject_id: " + projectID + "\nsidecar_auto_update: false\n"
+	if err := os.WriteFile(ConfigPath(root), []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := Load(root)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.SidecarAutoUpdateOn() {
-		t.Fatal("SidecarAutoUpdateOn() = true, want migrated false")
+	if !cfg.SidecarAutoUpdateOn() {
+		t.Fatal("SidecarAutoUpdateOn() = false, want the default true because legacy config keys are ignored")
 	}
-	configData, err := os.ReadFile(ConfigPath(root))
+	aiData, err := os.ReadFile(aiSettingsPath(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(configData), "sidecar_auto_update") {
-		t.Fatalf("config.yml still contains sidecar_auto_update:\n%s", configData)
-	}
-	aiData, err := os.ReadFile(AISettingsPath(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(aiData), "sidecar_auto_update: false") {
-		t.Fatalf("ai-settings.yml missing migrated sidecar_auto_update: false:\n%s", aiData)
+	if strings.Contains(string(aiData), "sidecar_auto_update: false") {
+		t.Fatalf("personal settings were seeded from legacy config:\n%s", aiData)
 	}
 }
 
@@ -168,7 +250,7 @@ func TestWriteDefaultConfig_RoundTrip(t *testing.T) {
 		t.Errorf("default config must not contain AI settings:\n%s", data)
 	}
 
-	aiData, err := os.ReadFile(AISettingsPath(root))
+	aiData, err := os.ReadFile(aiSettingsPath(t, root))
 	if err != nil {
 		t.Fatalf("default ai-settings was not created: %v", err)
 	}
@@ -177,57 +259,95 @@ func TestWriteDefaultConfig_RoundTrip(t *testing.T) {
 			t.Errorf("default ai-settings is missing %q:\n%s", want, aiData)
 		}
 	}
-	gitignore, err := os.ReadFile(filepath.Join(root, ".gitignore"))
-	if err != nil {
-		t.Fatalf("read project .gitignore: %v", err)
+	if _, err := os.Stat(filepath.Join(ConfigDir(root), "ai-settings.yml")); !os.IsNotExist(err) {
+		t.Errorf("personal settings must not be written inside the repository: %v", err)
 	}
-	if !strings.Contains(string(gitignore), AISettingsIgnoreRule) {
-		t.Errorf("project .gitignore does not ignore ai-settings.yml:\n%s", gitignore)
+	stateIgnore, err := os.ReadFile(filepath.Join(ConfigDir(root), ".gitignore"))
+	if err != nil {
+		t.Fatalf("read state .gitignore: %v", err)
+	}
+	if !strings.Contains(string(stateIgnore), "local/") {
+		t.Errorf("state .gitignore is missing local/:\n%s", stateIgnore)
+	}
+	if strings.Contains(string(stateIgnore), "ai-settings.yml") || strings.Contains(string(stateIgnore), "ui-state.yml") {
+		t.Errorf("state .gitignore still contains personal settings rules:\n%s", stateIgnore)
+	}
+	if gitignore, err := os.ReadFile(filepath.Join(root, ".gitignore")); err == nil {
+		if strings.Contains(string(gitignore), "ai-settings.yml") || strings.Contains(string(gitignore), "ui-state.yml") {
+			t.Errorf("project .gitignore must not gain personal settings rules:\n%s", gitignore)
+		}
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("read project .gitignore: %v", err)
 	}
 }
 
-func TestLoad_MigratesLegacyAISettingsOutOfConfig(t *testing.T) {
+func TestLoad_IgnoresLegacyAISettingsAndWatcherInConfig(t *testing.T) {
 	root := t.TempDir()
-	writeConfig(t, root, "version: 1\nadr_dir: docs/adr\nai_provider: opencode\nai_enabled: true\nai_chat_model: custom/chat\nfuture_option: keep-me\n")
+	if err := os.MkdirAll(ConfigDir(root), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	projectID := uuid.New().String()
+	original := "version: 1\nadr_dir: docs/adr\nproject_id: " + projectID +
+		"\nai_provider: opencode\nai_enabled: true\nai_chat_model: custom/chat\n" +
+		"watcher_enabled: false\nwatcher_debounce_ms: 900\nfuture_option: keep-me\n"
+	if err := os.WriteFile(ConfigPath(root), []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := Load(root)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.AIProvider != ProviderOpenCode || !cfg.AIEnabled || cfg.AIChatModel != "custom/chat" {
-		t.Errorf("migrated AI settings = (%q, %v, %q)", cfg.AIProvider, cfg.AIEnabled, cfg.AIChatModel)
+	if cfg.AIProvider != "" || cfg.AIEnabled || cfg.AIChatModel != "" {
+		t.Errorf("legacy AI settings were read from config.yml: (%q, %v, %q)", cfg.AIProvider, cfg.AIEnabled, cfg.AIChatModel)
+	}
+	if !cfg.WatcherOn() {
+		t.Error("legacy watcher_enabled in config.yml disabled the watcher")
+	}
+	if cfg.WatcherDebounce() != 250*time.Millisecond {
+		t.Errorf("watcher debounce = %v, want the 250ms default", cfg.WatcherDebounce())
 	}
 	aiData := readAISettings(t, root)
-	if !strings.Contains(aiData, "ai_provider: opencode") || !strings.Contains(aiData, "ai_chat_model: custom/chat") {
-		t.Errorf("ai-settings did not receive legacy values:\n%s", aiData)
+	if strings.Contains(aiData, "ai_provider: opencode") || strings.Contains(aiData, "custom/chat") {
+		t.Errorf("personal settings were seeded from legacy config values:\n%s", aiData)
 	}
 	configData, err := os.ReadFile(ConfigPath(root))
 	if err != nil {
-		t.Fatalf("read config: %v", err)
+		t.Fatal(err)
 	}
-	if strings.Contains(string(configData), "ai_") {
-		t.Errorf("legacy AI keys were not removed from config.yml:\n%s", configData)
+	if string(configData) != original {
+		t.Errorf("Load rewrote config.yml on a legacy project:\n%s", configData)
 	}
-	if !strings.Contains(string(configData), "future_option: keep-me") {
-		t.Errorf("migration dropped an unknown config key:\n%s", configData)
+	if err := Save(cfg, root); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	saved, err := os.ReadFile(ConfigPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(saved), "ai_") || strings.Contains(string(saved), "watcher_") {
+		t.Errorf("Save kept personal settings keys in config.yml:\n%s", saved)
+	}
+	if !strings.Contains(string(saved), "future_option: keep-me") {
+		t.Errorf("Save dropped an unknown config key:\n%s", saved)
 	}
 }
 
-func TestLoad_AI_SettingsFileOverridesLegacyConfig(t *testing.T) {
+func TestLoad_AI_SettingsFileWinsAndLegacyConfigIsIgnored(t *testing.T) {
 	root := t.TempDir()
-	writeConfig(t, root, "version: 1\nadr_dir: docs/adr\nai_provider: openrouter\nai_chat_model: legacy/chat\n")
-	write := func(t *testing.T, contents string) {
-		t.Helper()
-		if err := os.WriteFile(AISettingsPath(root), []byte(contents), 0o644); err != nil {
-			t.Fatalf("write ai-settings: %v", err)
-		}
+	if err := os.MkdirAll(ConfigDir(root), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	write(t, "version: 1\nai_provider: opencode\nai_chat_model: local/chat\n")
+	projectID := uuid.New().String()
+	if err := os.WriteFile(ConfigPath(root), []byte("version: 1\nadr_dir: docs/adr\nproject_id: "+projectID+"\nai_provider: openrouter\nai_chat_model: legacy/chat\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeAISettingsFile(t, root, "version: 1\nai_provider: opencode\nai_chat_model: local/chat\n")
 	cfg, err := Load(root)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	if cfg.AIProvider != ProviderOpenCode || cfg.AIChatModel != "local/chat" {
-		t.Errorf("local AI settings did not win: provider %q, chat %q", cfg.AIProvider, cfg.AIChatModel)
+		t.Errorf("personal AI settings did not win: provider %q, chat %q", cfg.AIProvider, cfg.AIChatModel)
 	}
 }
 
@@ -289,7 +409,7 @@ func TestCleanDefaultPromptsRemovesStoredDefaults(t *testing.T) {
 		t.Fatalf("custom search prompt = %q", cfg.AISearchPrompt)
 	}
 
-	data, err := os.ReadFile(AISettingsPath(root))
+	data, err := os.ReadFile(aiSettingsPath(t, root))
 	if err != nil {
 		t.Fatalf("read ai-settings: %v", err)
 	}
@@ -315,7 +435,7 @@ func TestCleanDefaultPromptsRemovesStoredDefaults(t *testing.T) {
 	if err := CleanDefaultPrompts(root); err != nil {
 		t.Fatalf("second CleanDefaultPrompts: %v", err)
 	}
-	after, err := os.ReadFile(AISettingsPath(root))
+	after, err := os.ReadFile(aiSettingsPath(t, root))
 	if err != nil {
 		t.Fatalf("read ai-settings again: %v", err)
 	}
@@ -788,7 +908,7 @@ func TestSave_WritesAIProvider(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	data, err := os.ReadFile(AISettingsPath(root))
+	data, err := os.ReadFile(aiSettingsPath(t, root))
 	if err != nil {
 		t.Fatalf("read ai-settings: %v", err)
 	}
@@ -835,7 +955,7 @@ func TestSave_WritesAIChatSettings(t *testing.T) {
 	if !saved.AIEnabled || saved.AIEmbeddingModel != "provider/embedder-v2" || saved.AIChatModel != "provider/chat-v2" || saved.AISummaryModel != "provider/summary-v2" || saved.AIChatSystemPrompt != "Prefer decisions about reliability." || saved.AISearchModel != "provider/search-v2" || saved.AISearchPrompt != "Rank search candidates." || saved.AISearchAnswerPrompt != "Answer search questions." || saved.AIWebSearchProvider != "tavily" {
 		t.Errorf("saved chat settings = %+v", saved)
 	}
-	data, err := os.ReadFile(AISettingsPath(root))
+	data, err := os.ReadFile(aiSettingsPath(t, root))
 	if err != nil {
 		t.Fatalf("read ai-settings: %v", err)
 	}
@@ -907,13 +1027,17 @@ func TestProviderDefaultModelsAndEffectiveModels(t *testing.T) {
 
 func TestValidateProviderAndPlan(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Parse([]byte("version: 1\nadr_dir: docs/adr\nai_opencode_plan: turbo\n"), root); err == nil || !strings.Contains(err.Error(), "ai_opencode_plan") {
+	writeConfig(t, root, "version: 1\nadr_dir: docs/adr\nproject_id: "+uuid.New().String()+"\n")
+	writeAISettingsFile(t, root, "version: 1\nai_opencode_plan: turbo\n")
+	if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "ai_opencode_plan") {
 		t.Errorf("invalid plan error = %v", err)
 	}
-	if _, err := Parse([]byte("version: 1\nadr_dir: docs/adr\nai_provider: mystery\n"), root); err == nil || !strings.Contains(err.Error(), "ai_provider") {
+	writeAISettingsFile(t, root, "version: 1\nai_provider: mystery\n")
+	if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "ai_provider") {
 		t.Errorf("invalid provider error = %v", err)
 	}
-	cfg, err := Parse([]byte("version: 1\nadr_dir: docs/adr\n"), root)
+	writeAISettingsFile(t, root, "version: 1\n")
+	cfg, err := Load(root)
 	if err != nil {
 		t.Fatalf("empty provider should be valid: %v", err)
 	}
@@ -1066,7 +1190,7 @@ func TestAutoKeepOldestChangesDefaultsOnAndRoundTripsOff(t *testing.T) {
 	if saved.AutoKeepOldestChanges() {
 		t.Fatal("AutoKeepOldestChanges() = true, want the explicit false")
 	}
-	data, err := os.ReadFile(AISettingsPath(root))
+	data, err := os.ReadFile(aiSettingsPath(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1146,10 +1270,8 @@ func TestLoad_RejectsMalformedProjectIDAndScope(t *testing.T) {
 	}
 
 	root = t.TempDir()
-	writeConfig(t, root, "version: 1\nadr_dir: docs/adr\n")
-	if err := os.WriteFile(AISettingsPath(root), []byte("version: 1\nai_key_scope: team\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, root, "version: 1\nadr_dir: docs/adr\nproject_id: "+uuid.New().String()+"\n")
+	writeAISettingsFile(t, root, "version: 1\nai_key_scope: team\n")
 	if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "ai_key_scope") {
 		t.Fatalf("Load error = %v, want an ai_key_scope validation error", err)
 	}

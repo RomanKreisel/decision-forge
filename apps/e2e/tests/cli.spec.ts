@@ -5,6 +5,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { dfcli, dfcliOk } from '../helpers/dfcli';
 import { startJsonlSession } from '../helpers/jsonl-session';
+import { userSettingsPath } from '../helpers/runtime';
 
 /**
  * CLI command matrix against scratch projects (no server involved). Every
@@ -118,7 +119,7 @@ test.describe('dfcli command matrix', () => {
     // AI settings live in the local file; writing it directly is the supported
     // manual-edit path.
     writeFileSync(
-      path.join(dir, '.decision-forge', 'ai-settings.yml'),
+      userSettingsPath(dir, 'ai-settings.yml'),
       'version: 1\nai_enabled: true\nai_provider: fake\n',
       'utf8',
     );
@@ -139,9 +140,9 @@ test.describe('dfcli command matrix', () => {
     expect(report.provider).toBe('fake');
     expect(report.chatModel).toBe('openai/gpt-6-luna');
     expect(report.plan).toBe('go');
-    // The legacy AI keys were migrated out of the shared file on first load.
+    // Personal settings are not stored in the shared config file.
     expect(readFileSync(path.join(dir, '.decision-forge', 'config.yml'), 'utf8')).not.toMatch(/^ai_/m);
-    expect(readFileSync(path.join(dir, '.decision-forge', 'ai-settings.yml'), 'utf8')).toContain('ai_provider: fake');
+    expect(readFileSync(userSettingsPath(dir, 'ai-settings.yml'), 'utf8')).toContain('ai_provider: fake');
 
     const checks = dfcliOk(['ai', 'status', '--check-credentials', '--test-completion'], {
       cwd: dir,
@@ -154,7 +155,7 @@ test.describe('dfcli command matrix', () => {
   test('ai status connection tests fail non-zero without a key', () => {
     const dir = initProject();
     writeFileSync(
-      path.join(dir, '.decision-forge', 'ai-settings.yml'),
+      userSettingsPath(dir, 'ai-settings.yml'),
       'version: 1\nai_enabled: true\nai_provider: openrouter\n',
       'utf8',
     );
@@ -201,7 +202,7 @@ test.describe('dfcli command matrix', () => {
       'utf8',
     );
     writeFileSync(
-      path.join(dir, '.decision-forge', 'ai-settings.yml'),
+      userSettingsPath(dir, 'ai-settings.yml'),
       'version: 1\nai_enabled: true\nai_provider: fake\nai_chat_model: chat\nai_summary_model: summary\nai_search_model: search\nai_embedding_model: embed\nai_search_prompt: rank\nai_search_answer_prompt: answer\n',
       'utf8',
     );
@@ -234,7 +235,7 @@ test.describe('dfcli command matrix', () => {
       'utf8',
     );
     writeFileSync(
-      path.join(dir, '.decision-forge', 'ai-settings.yml'),
+      userSettingsPath(dir, 'ai-settings.yml'),
       'version: 1\nai_enabled: true\nai_provider: fake\nai_chat_model: chat\nai_summary_model: summary\nai_search_model: search\nai_embedding_model: embed\nai_search_prompt: rank\nai_search_answer_prompt: answer\n',
       'utf8',
     );
@@ -274,7 +275,7 @@ test.describe('dfcli command matrix', () => {
       'utf8',
     );
     writeFileSync(
-      path.join(dir, '.decision-forge', 'ai-settings.yml'),
+      userSettingsPath(dir, 'ai-settings.yml'),
       'version: 1\nai_enabled: true\nai_provider: fake\nai_summary_model: summary\nai_embedding_model: embed\n',
       'utf8',
     );
@@ -358,15 +359,24 @@ test.describe('dfcli command matrix', () => {
     const dir = initProject();
 
     expect(existsSync(path.join(dir, '.decision-forge', 'config.yml'))).toBe(true);
-    expect(existsSync(path.join(dir, '.decision-forge', 'ai-settings.yml'))).toBe(true);
+    expect(existsSync(path.join(dir, '.decision-forge', 'ai-settings.yml'))).toBe(false);
+    expect(existsSync(path.join(dir, '.decision-forge', 'ui-state.yml'))).toBe(false);
+    expect(existsSync(userSettingsPath(dir, 'ai-settings.yml'))).toBe(true);
     expect(existsSync(path.join(dir, '.decision-forge', '.gitignore'))).toBe(true);
     expect(existsSync(path.join(dir, '.decision-forge', '.hgignore'))).toBe(true);
     expect(existsSync(path.join(dir, '.decision-forge', '.bzrignore'))).toBe(true);
     expect(existsSync(path.join(dir, '.decision-forge', 'local'))).toBe(true);
     expect(existsSync(path.join(dir, 'docs', 'adr', 'templates', 'adr-template.md'))).toBe(true);
-    expect(readFileSync(path.join(dir, '.decision-forge', '.gitignore'), 'utf8')).toContain('local/');
-    expect(readFileSync(path.join(dir, '.gitignore'), 'utf8')).toContain('.decision-forge/ai-settings.yml');
-    const aiSettings = readFileSync(path.join(dir, '.decision-forge', 'ai-settings.yml'), 'utf8');
+    const stateIgnore = readFileSync(path.join(dir, '.decision-forge', '.gitignore'), 'utf8');
+    expect(stateIgnore).toContain('local/');
+    expect(stateIgnore).not.toContain('ai-settings.yml');
+    expect(stateIgnore).not.toContain('ui-state.yml');
+    if (existsSync(path.join(dir, '.gitignore'))) {
+      const projectIgnore = readFileSync(path.join(dir, '.gitignore'), 'utf8');
+      expect(projectIgnore).not.toContain('.decision-forge/ai-settings.yml');
+      expect(projectIgnore).not.toContain('.decision-forge/ui-state.yml');
+    }
+    const aiSettings = readFileSync(userSettingsPath(dir, 'ai-settings.yml'), 'utf8');
     expect(aiSettings).toContain('ai_provider: ""');
     expect(aiSettings).toContain('ai_enabled: false');
     expect(aiSettings).toContain('ai_key_scope: global');
@@ -820,7 +830,7 @@ test.describe('dfcli cleanup', () => {
       }, null, 2)}\n`,
     );
 
-    const uiState = path.join(dir, '.decision-forge', 'ui-state.yml');
+    const uiState = userSettingsPath(dir, 'ui-state.yml');
     writeFileSync(uiState, 'theme: dark\nlanguage: de\neditorMode: markdown\neditorTab: preview\nchatMode: read\n');
     return { chatDir, changesDir, uiState };
   }

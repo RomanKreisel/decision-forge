@@ -130,10 +130,11 @@ func drain(t *testing.T, events <-chan Event) {
 
 func TestChatSetsSessionBeforeCompactionAndKeepsItAcrossRuns(t *testing.T) {
 	root := t.TempDir()
-	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\nai_enabled: true\n"), root)
+	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\n"), root)
 	if err != nil {
 		t.Fatalf("parse config: %v", err)
 	}
+	cfg.AIEnabled = true
 	scriptDir := t.TempDir()
 	script := map[string]any{"finalText": "done"}
 	encoded, _ := json.Marshal(script)
@@ -183,10 +184,11 @@ func TestChatSetsSessionBeforeCompactionAndKeepsItAcrossRuns(t *testing.T) {
 
 func TestChatSessionRotatesAfterClear(t *testing.T) {
 	root := t.TempDir()
-	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\nai_enabled: true\n"), root)
+	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\n"), root)
 	if err != nil {
 		t.Fatalf("parse config: %v", err)
 	}
+	cfg.AIEnabled = true
 	scriptDir := t.TempDir()
 	encoded, _ := json.Marshal(map[string]any{"finalText": "done"})
 	if err := os.WriteFile(filepath.Join(scriptDir, "fallback.json"), encoded, 0o600); err != nil {

@@ -6,11 +6,28 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"uuid"
 )
+
+// newUIProject creates a throwaway project config so the store can resolve its
+// stable project_id and therefore its directory in the user config root.
+func newUIProject(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, ".decision-forge")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	contents := "version: 1\nadr_dir: docs/adr\nproject_id: " + uuid.New().String() + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.yml"), []byte(contents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
 
 func TestLoadReturnsDefaultsWhenMissing(t *testing.T) {
 	t.Parallel()
-	state, err := NewStore(t.TempDir()).Load()
+	state, err := NewStore(newUIProject(t)).Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -21,12 +38,16 @@ func TestLoadReturnsDefaultsWhenMissing(t *testing.T) {
 
 func TestPatchRoundTripsAndPreservesUnknownKeys(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	if err := os.MkdirAll(Dir(root), 0o755); err != nil {
+	root := newUIProject(t)
+	preferencesPath, err := Path(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(preferencesPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	original := "# preferences\nfutureField: keep-me\n"
-	if err := os.WriteFile(Path(root), []byte(original), 0o644); err != nil {
+	if err := os.WriteFile(preferencesPath, []byte(original), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	store := NewStore(root)
@@ -40,7 +61,7 @@ func TestPatchRoundTripsAndPreservesUnknownKeys(t *testing.T) {
 	if state.Language != DefaultLanguage || state.EditorMode != DefaultEditorMode || state.EditorTab != DefaultEditorTab {
 		t.Fatalf("state = %+v, want untouched fields at their defaults", state)
 	}
-	data, err := os.ReadFile(Path(root))
+	data, err := os.ReadFile(preferencesPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +83,7 @@ func TestPatchRoundTripsAndPreservesUnknownKeys(t *testing.T) {
 
 func TestPatchInvalidValueWritesNothing(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
+	root := newUIProject(t)
 	store := NewStore(root)
 	_, err := store.Patch(Patch{Theme: new("neon")})
 	if err == nil {
@@ -71,19 +92,27 @@ func TestPatchInvalidValueWritesNothing(t *testing.T) {
 	if !errors.Is(err, ErrInvalidValue) {
 		t.Fatalf("error = %v, want ErrInvalidValue", err)
 	}
-	if _, statErr := os.Stat(Path(root)); !os.IsNotExist(statErr) {
-		t.Fatalf("invalid patch created %s", Path(root))
+	preferencesPath, err := Path(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, statErr := os.Stat(preferencesPath); !os.IsNotExist(statErr) {
+		t.Fatalf("invalid patch created %s", preferencesPath)
 	}
 }
 
 func TestLoadFallsBackToDefaultsForInvalidValues(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	if err := os.MkdirAll(Dir(root), 0o755); err != nil {
+	root := newUIProject(t)
+	preferencesPath, err := Path(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(preferencesPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	content := "theme: neon\nlanguage: fr\neditorMode: wysiwyg\neditorTab: sidebar\nchatMode: edit\n"
-	if err := os.WriteFile(Path(root), []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(preferencesPath, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	state, err := NewStore(root).Load()
@@ -96,10 +125,20 @@ func TestLoadFallsBackToDefaultsForInvalidValues(t *testing.T) {
 	}
 }
 
-func TestPathIsOutsideTheChatDirectory(t *testing.T) {
+func TestPathIsInUserConfigOutsideTheProject(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	if !strings.HasSuffix(Path(root), filepath.Join(".decision-forge", "ui-state.yml")) {
-		t.Fatalf("Path = %s, want the project state file", Path(root))
+	root := newUIProject(t)
+	preferencesPath, err := Path(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(preferencesPath, "ui-state.yml") {
+		t.Fatalf("Path = %s, want ui-state.yml", preferencesPath)
+	}
+	if strings.HasPrefix(preferencesPath, root+string(filepath.Separator)) {
+		t.Fatalf("Path = %s, want a file outside the project root %s", preferencesPath, root)
+	}
+	if strings.Contains(preferencesPath, filepath.Join(".decision-forge", "ui-state.yml")) {
+		t.Fatalf("Path = %s, still points at the legacy project-local file", preferencesPath)
 	}
 }

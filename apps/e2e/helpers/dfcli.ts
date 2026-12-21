@@ -19,7 +19,11 @@ export function dfcli(args: string[], options: DfcliOptions = {}): DfcliResult {
   const state = loadState();
   const result = spawnSync(state.dfcliPath, args, {
     cwd: options.cwd ?? state.projectDir,
-    env: options.env ? { ...process.env, ...options.env } : process.env,
+    env: {
+      ...process.env,
+      DECISION_FORGE_USER_CONFIG_DIR: state.userConfigDir,
+      ...options.env,
+    },
     encoding: 'utf8',
     timeout: 60_000,
   });

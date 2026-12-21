@@ -37,9 +37,10 @@ export interface SessionServer {
 
 export async function startSessionServer(): Promise<SessionServer> {
   const state = loadState();
+  const env = { DECISION_FORGE_USER_CONFIG_DIR: state.userConfigDir };
   const projectDir = mkdtempSync(path.join(os.tmpdir(), 'df-lifecycle-'));
-  initProject(state.dfcliPath, projectDir);
-  const server = spawnWebServer(state.dfcliPath, projectDir);
+  initProject(state.dfcliPath, projectDir, env);
+  const server = spawnWebServer(state.dfcliPath, projectDir, env);
 
   let ready;
   try {

@@ -33,7 +33,11 @@ export function startJsonlSession(cwd: string): JsonlSession {
   const state = loadState();
   const child = spawn(state.dfcliPath, ['web', '--stdio=jsonl', '--no-browser', '-p', '0'], {
     cwd,
-    env: { ...process.env, DF_SECRET_STORE: 'memory' },
+    env: {
+      ...process.env,
+      DF_SECRET_STORE: 'memory',
+      DECISION_FORGE_USER_CONFIG_DIR: state.userConfigDir,
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 

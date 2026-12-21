@@ -11,10 +11,11 @@ import (
 
 func TestContextNoteUsesAReferenceWithoutTheBody(t *testing.T) {
 	root := t.TempDir()
-	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\nai_enabled: true\n"), root)
+	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\n"), root)
 	if err != nil {
 		t.Fatalf("parse config: %v", err)
 	}
+	cfg.AIEnabled = true
 	if err := os.MkdirAll(cfg.AdrDirAbs(root), 0o755); err != nil {
 		t.Fatalf("mkdir adr dir: %v", err)
 	}

@@ -22,10 +22,13 @@ import (
 func chatTestConfig(t *testing.T) *config.Config {
 	t.Helper()
 	root := t.TempDir()
-	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\nai_enabled: true\nai_cost_cap_usd: 0\nai_run_timeout_seconds: 0\n"), root)
+	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\n"), root)
 	if err != nil {
 		t.Fatalf("parse config: %v", err)
 	}
+	cfg.AIEnabled = true
+	cfg.AICostCapUSD = 0
+	cfg.AIRunTimeoutSeconds = 0
 	return cfg
 }
 

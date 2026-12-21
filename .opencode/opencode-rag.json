@@ -86,9 +86,7 @@
       ".gradle",
       ".dart_tool",
       ".cache",
-      ".decision-forge/ai-settings.yml",
       ".decision-forge/chat",
-      ".decision-forge/ui-state.yml",
       "apps/web-ui/src/app/core/api/generated",
       "dfcli",
       "docs/assets/decision-forge-demo-poster.png",
@@ -112,8 +110,6 @@
     "embedConcurrency": 3,
     "ollamaMaxBatchSize": 100,
     "excludeFiles": [
-      ".decision-forge/ai-settings.yml",
-      ".decision-forge/ui-state.yml",
       ".DS_Store",
       ".env",
       ".env.*",

@@ -10,6 +10,7 @@ import {
   createAdr,
   deleteAdr,
   deleteAiKey,
+  deleteWebSearchKey,
   getAdr,
   getAiKeyStatus,
   getChange,
@@ -18,6 +19,7 @@ import {
   getLint,
   fixLint,
   getUiState,
+  getWebSearchKeyStatus,
   getTemplate,
   keepAllChanges,
   keepChange,
@@ -36,6 +38,7 @@ import {
   revertChange,
   revertGroup,
   setAiKey,
+  setWebSearchKey,
   testAiProvider,
   updateAdr,
   updateConfig,
@@ -46,7 +49,7 @@ import {
   type ConfigBody,
   type UiStateBody,
 } from '../helpers/api';
-import { loadState } from '../helpers/runtime';
+import { loadState, userSettingsPath } from '../helpers/runtime';
 import { startServer } from '../helpers/server';
 
 function linkDirectoryForLinkTest(target: string, link: string): void {
@@ -548,18 +551,25 @@ test.describe('HTTP API contract', () => {
     expect(validated.text).toContain('decision-makers');
   });
 
-  test('AI settings live in the local ai-settings.yml and are gitignored', async () => {
+  test('AI settings live in the OS user config dir keyed by project_id and are not committed', async () => {
     const state = loadState();
     const configPath = path.join(state.projectDir, '.decision-forge', 'config.yml');
-    const aiPath = path.join(state.projectDir, '.decision-forge', 'ai-settings.yml');
+    const aiPath = userSettingsPath(state.projectDir, 'ai-settings.yml');
     const before = await getConfig();
     expect(before.status).toBe(200);
 
+    expect(aiPath.startsWith(state.userConfigDir)).toBe(true);
     expect(existsSync(aiPath)).toBe(true);
-    expect(readFileSync(configPath, 'utf8')).not.toMatch(/^ai_/m);
-    expect(readFileSync(path.join(state.projectDir, '.gitignore'), 'utf8')).toContain(
-      '.decision-forge/ai-settings.yml',
-    );
+    expect(existsSync(path.join(state.projectDir, '.decision-forge', 'ai-settings.yml'))).toBe(false);
+    expect(existsSync(path.join(state.projectDir, '.decision-forge', 'ui-state.yml'))).toBe(false);
+    const configText = readFileSync(configPath, 'utf8');
+    expect(configText).not.toMatch(/^ai_/m);
+    expect(configText).not.toMatch(/^watcher_/m);
+    if (existsSync(path.join(state.projectDir, '.gitignore'))) {
+      const projectIgnore = readFileSync(path.join(state.projectDir, '.gitignore'), 'utf8');
+      expect(projectIgnore).not.toContain('.decision-forge/ai-settings.yml');
+      expect(projectIgnore).not.toContain('.decision-forge/ui-state.yml');
+    }
 
     // The file is user-editable; a manual change is served on the next read.
     const original = readFileSync(aiPath, 'utf8');
@@ -806,6 +816,39 @@ test.describe('HTTP API contract', () => {
         restore.etag,
       );
     }
+  });
+
+  test('the web-search key lifecycle never exposes the key value', async () => {
+    try {
+      const cleared = await deleteWebSearchKey();
+      expect(cleared.status).toBe(200);
+      expect(cleared.body.provider).toBe('tavily');
+      expect(cleared.body.configured).toBe(false);
+
+      const initial = await getWebSearchKeyStatus();
+      expect(initial.status).toBe(200);
+      expect(initial.body.provider).toBe('tavily');
+      expect(initial.body.configured).toBe(false);
+
+      const blank = await setWebSearchKey('   ');
+      expect(blank.status).toBe(422);
+
+      const stored = await setWebSearchKey('tavily-spec-dummy-key');
+      expect(stored.status).toBe(200);
+      expect(stored.body.configured).toBe(true);
+      expect(stored.text).not.toContain('tavily-spec-dummy-key');
+
+      const status = await getWebSearchKeyStatus();
+      expect(status.body.configured).toBe(true);
+      expect(status.text).not.toContain('tavily-spec-dummy-key');
+      expect(Object.keys(status.body).sort()).toEqual(['configured', 'provider']);
+    } finally {
+      await deleteWebSearchKey();
+    }
+
+    const removedAgain = await deleteWebSearchKey();
+    expect(removedAgain.status).toBe(200);
+    expect(removedAgain.body.configured).toBe(false);
   });
 
   test('config accepts an empty provider and reports read-only defaults', async () => {

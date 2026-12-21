@@ -15,3 +15,10 @@ func GlobalAIKeyAccount(provider string) string {
 func ProjectAIKeyAccount(projectID, provider string) string {
 	return "project:" + strings.TrimSpace(projectID) + ":" + strings.TrimSpace(provider)
 }
+
+// WebSearchKeyAccount is the keychain account for a per-user web-search
+// provider key. Existing keys use the bare provider name (for example
+// "tavily"), so this helper intentionally keeps that format unchanged.
+func WebSearchKeyAccount(provider string) string {
+	return strings.TrimSpace(provider)
+}

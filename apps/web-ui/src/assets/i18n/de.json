@@ -19,7 +19,7 @@
   "settings": {
     "title": "Einstellungen",
     "pageTitle": "Einstellungen — DecisionForge",
-    "hint": "Diese Einstellungen liegen in .decision-forge/config.yml und gelten sofort.",
+    "hint": "Projekteinstellungen werden über Git geteilt. Persönliche Einstellungen bleiben auf diesem Rechner für dieses Projekt.",
     "loading": "Einstellungen werden geladen…",
     "adrDirLabel": "ADR-Verzeichnis",
     "adrDirHint": "Pfad relativ zum Projektstamm. Eine Änderung verschiebt keine vorhandenen ADR-Dateien.",
@@ -105,7 +105,8 @@
     "webSearchProviderLabel": "Websuche-Anbieter",
     "webSearchProvider.wikipedia": "Wikipedia (kein Schlüssel nötig)",
     "webSearchProvider.tavily": "Tavily (Schlüssel im OS-Schlüsselbund)",
-    "webSearchProviderHint": "Wird vom web_search-Werkzeug des Assistenten genutzt. Tavily liest seinen Schlüssel aus dem OS-Schlüsselbund; ohne Schlüssel ist die Suche nicht verfügbar, das Abrufen von Seiten aber weiterhin.",
+    "webSearchProviderHint": "Wird vom web_search-Werkzeug des Assistenten genutzt. Ist Tavily ausgewählt, speichern Sie den API-Schlüssel unten; ohne Schlüssel ist die Suche nicht verfügbar, das Abrufen von Seiten aber weiterhin.",
+    "webSearchKeyLabel": "Tavily-API-Schlüssel",
     "chatSystemPromptLabel": "Chat-System-Prompt",
     "chatSystemPromptHint": "Lenkt Tonalität, Stil und Arbeitsablauf des Assistenten (einschließlich des Interviews für neue ADRs). Systemverhalten und Werkzeugregeln werden vom Server festgelegt.",
     "advancedDescription": "Modelle, Prompts und Laufzeitgrenzen",
@@ -240,7 +241,17 @@
     "apiKeyStatusAria": "API-Schlüsselstatus",
     "showKey": "Schlüssel anzeigen",
     "hideKey": "Schlüssel verbergen",
-    "apiKeySaveSeparate": "Mit „Schlüssel speichern“ wird der Schlüssel sofort gespeichert; „Einstellungen speichern“ speichert den Rest des Formulars."
+    "apiKeySaveSeparate": "Mit „Schlüssel speichern“ wird der Schlüssel sofort gespeichert; „Einstellungen speichern“ speichert den Rest des Formulars.",
+    "scopeTabsLabel": "Bereich der Einstellungen",
+    "scope": {
+      "project": "Projekt",
+      "personal": "Benutzer",
+      "local": "Lokale Daten",
+      "projectStorage": "Mit allen über .decision-forge/config.yml geteilt (in Git versioniert).",
+      "personalStorage": "Außerhalb des Repositorys für dieses Projekt im Benutzer-Konfigurationsverzeichnis des Betriebssystems gespeichert, nach Projekt-ID; wird nie committet.",
+      "localStorage": "Wartungsaktionen wirken sofort auf erzeugte Dateien und lokalen Zustand."
+    },
+    "personalSettingsTitle": "Laufzeiteinstellungen"
   },
   "adr": {
     "list": {

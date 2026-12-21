@@ -375,6 +375,14 @@ export async function matSelect(page: Page, select: Locator, optionText: string)
 
 export const settings = {
   version: (page: Page): Locator => page.locator('.app-version'),
+  tab: (page: Page, scope: 'project' | 'personal' | 'local'): Locator =>
+    page.getByTestId(`settings-tab-${scope}`),
+  async openTab(page: Page, scope: 'project' | 'personal' | 'local'): Promise<void> {
+    const tab = settings.tab(page, scope);
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId(`settings-scope-${scope}`)).toBeVisible();
+  },
 };
 
 /**

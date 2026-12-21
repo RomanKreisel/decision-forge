@@ -227,3 +227,46 @@ type DeleteAIKeyInput struct {
 type DeleteAIKeyOutput struct {
 	Body AIKeyStatusBody
 }
+
+// SetWebSearchKeyBody carries a web-search provider API key. The key is
+// write-only and is never part of a response.
+type SetWebSearchKeyBody struct {
+	APIKey string `json:"apiKey" doc:"Web-search provider API key; stored write-only in the OS keychain"`
+}
+
+// WebSearchKeyStatusBody reports whether the web-search provider key is
+// configured. It never contains the key or any part of it.
+type WebSearchKeyStatusBody struct {
+	Provider   string `json:"provider" enum:"tavily" doc:"Web-search provider the key status refers to"`
+	Configured bool   `json:"configured" doc:"Whether a web-search API key is stored"`
+}
+
+// GetWebSearchKeyStatusInput is the request for reading the web-search key
+// status.
+type GetWebSearchKeyStatusInput struct{}
+
+// GetWebSearchKeyStatusOutput is the response for reading the web-search key
+// status.
+type GetWebSearchKeyStatusOutput struct {
+	Body WebSearchKeyStatusBody
+}
+
+// SetWebSearchKeyInput is the request for storing a web-search key.
+type SetWebSearchKeyInput struct {
+	Body SetWebSearchKeyBody
+}
+
+// SetWebSearchKeyOutput is the response for storing a web-search key.
+type SetWebSearchKeyOutput struct {
+	Body WebSearchKeyStatusBody
+}
+
+// DeleteWebSearchKeyInput is the request for removing the stored web-search
+// key.
+type DeleteWebSearchKeyInput struct{}
+
+// DeleteWebSearchKeyOutput is the response for removing the stored web-search
+// key.
+type DeleteWebSearchKeyOutput struct {
+	Body WebSearchKeyStatusBody
+}

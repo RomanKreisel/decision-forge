@@ -32,7 +32,7 @@ defines its contents. Missing is the rule that generalizes both.
 
 ### Placement
 
-App-owned, non-content state lives under the project's `.decision-forge/` directory and never inside the ADR directory. The ADR directory holds what a human authors — ADRs, attachments, templates — plus the derived caches of
+App-owned, project-local state lives under the project's `.decision-forge/` directory and never inside the ADR directory. Personal settings that must never enter a repository live in the OS user config directory (see below). The ADR directory holds what a human authors — ADRs, attachments, templates — plus the derived caches of
 [Derived caches are disposable sidecars, never a second source of truth](derived-caches-are-disposable-sidecars-never-a-second-source-of-truth_ecb76c1f-ccb7-4d93-b3ea-ce5aede1b503.md).
 Nothing that exists only for the running app may appear there.
 
@@ -40,9 +40,11 @@ State is therefore invisible to the corpus: not listed, not searched, not linted
 
 ### Not part of the repository
 
-App-owned state is never tracked by Git. `.decision-forge/.gitignore` ignores it, and the writing app ensures the rule exists, so nobody commits it by accident.
+App-owned state is never tracked by Git. `.decision-forge/.gitignore` ignores project-local runtime state (chat transcript, undo journal), and the writing app ensures the rule exists, so nobody commits it by accident.
 
-**One exception:** `.decision-forge/config.yml` is project configuration — hand-editable, tracked, secret-free, and the only configuration file. This record does not change how it is stored.
+Personal preferences and AI/runtime settings are not project-local state: they live outside every repository in the OS user config directory keyed by the project's stable `project_id` (`ui-state.yml`, `ai-settings.yml`). Clones and worktrees with the same project ID share them on that machine; they are never committed and no project `.gitignore` rule protects them because there is nothing in the repository to ignore.
+
+**One exception:** `.decision-forge/config.yml` is shared, hand-editable, tracked project configuration only — corpus layout, templates, labels, attachments, and the project ID. Personal settings live outside the repository.
 
 ### Lifetime and safety
 

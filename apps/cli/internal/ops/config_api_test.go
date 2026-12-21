@@ -19,37 +19,122 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/secrets"
+	"gopkg.in/yaml.v3"
 )
+
+func isPersonalConfigFixtureKey(key string) bool {
+	return strings.HasPrefix(key, "ai_") || key == "sidecar_auto_update" ||
+		key == "watcher_enabled" || key == "watcher_debounce_ms"
+}
+
+func setFixtureMappingValue(mapping *yaml.Node, key string, value any) error {
+	node := &yaml.Node{}
+	if err := node.Encode(value); err != nil {
+		return err
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			mapping.Content[i+1] = node
+			return nil
+		}
+	}
+	mapping.Content = append(mapping.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, node)
+	return nil
+}
 
 func writeProjectConfig(t *testing.T, root, contents string) {
 	t.Helper()
-	dir := config.ConfigDir(root)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(config.ConfigDir(root), 0o755); err != nil {
 		t.Fatalf("mkdir config dir: %v", err)
 	}
-	// Test fixtures describe the legacy combined file; drop the local AI file so
-	// the fixture's AI keys are the ones that take effect.
-	if err := os.Remove(config.AISettingsPath(root)); err != nil && !os.IsNotExist(err) {
-		t.Fatalf("remove ai-settings: %v", err)
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(contents), &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		// Malformed fixtures are written verbatim so load-error tests see them.
+		if err := os.WriteFile(config.ConfigPath(root), []byte(contents), 0o644); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		return
 	}
-	if err := os.WriteFile(config.ConfigPath(root), []byte(contents), 0o644); err != nil {
+	mapping := doc.Content[0]
+	var personal yaml.Node
+	personal.Kind = yaml.MappingNode
+	personal.Tag = "!!map"
+	personal.Content = append(personal.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "version"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "1"},
+	)
+	extracted := false
+	kept := mapping.Content[:0]
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		key := mapping.Content[i].Value
+		if isPersonalConfigFixtureKey(key) {
+			personal.Content = append(personal.Content, mapping.Content[i], mapping.Content[i+1])
+			extracted = true
+			continue
+		}
+		kept = append(kept, mapping.Content[i], mapping.Content[i+1])
+	}
+	mapping.Content = kept
+	hasID := false
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == "project_id" && strings.TrimSpace(mapping.Content[i+1].Value) != "" {
+			hasID = true
+			break
+		}
+	}
+	if !hasID {
+		if err := setFixtureMappingValue(mapping, "project_id", uuid.New().String()); err != nil {
+			t.Fatalf("set fixture project_id: %v", err)
+		}
+	}
+	data, err := yaml.Marshal(&doc)
+	if err != nil {
+		t.Fatalf("marshal config fixture: %v", err)
+	}
+	if err := os.WriteFile(config.ConfigPath(root), data, 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
+	}
+	if extracted {
+		personalDoc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{&personal}}
+		aiData, err := yaml.Marshal(personalDoc)
+		if err != nil {
+			t.Fatalf("marshal personal fixture: %v", err)
+		}
+		writeProjectAISettings(t, root, string(aiData))
 	}
 }
 
 func writeProjectAISettings(t *testing.T, root, contents string) {
 	t.Helper()
-	if err := os.MkdirAll(config.ConfigDir(root), 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
+	id, err := config.ProjectID(root)
+	if err != nil {
+		t.Fatalf("project id: %v", err)
 	}
-	if err := os.WriteFile(config.AISettingsPath(root), []byte(contents), 0o644); err != nil {
+	if id == "" {
+		if _, err := config.EnsureProjectID(root); err != nil {
+			t.Fatalf("ensure project id: %v", err)
+		}
+	}
+	path, err := config.AISettingsPath(root)
+	if err != nil {
+		t.Fatalf("ai settings path: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir ai-settings dir: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatalf("write ai-settings: %v", err)
 	}
 }
 
 func readProjectAISettings(t *testing.T, root string) string {
 	t.Helper()
-	data, err := os.ReadFile(config.AISettingsPath(root))
+	path, err := config.AISettingsPath(root)
+	if err != nil {
+		t.Fatalf("ai settings path: %v", err)
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read ai-settings: %v", err)
 	}
@@ -83,6 +168,20 @@ func newConfigTestServerWithAI(t *testing.T, contents, aiContents string) *confi
 	root := t.TempDir()
 	writeProjectConfig(t, root, contents)
 	writeProjectAISettings(t, root, aiContents)
+	return newConfigTestServerAt(t, root)
+}
+
+// newConfigTestServerRaw writes config.yml verbatim without adding a project_id
+// or extracting personal settings, for tests of projects that have no ID yet.
+func newConfigTestServerRaw(t *testing.T, contents string) *configTestServer {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.MkdirAll(config.ConfigDir(root), 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	if err := os.WriteFile(config.ConfigPath(root), []byte(contents), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
 	return newConfigTestServerAt(t, root)
 }
 
@@ -786,6 +885,102 @@ func getAIKeyStatus(t *testing.T, ts *configTestServer) (api.AIKeyStatusBody, []
 	return status, body
 }
 
+func getWebSearchKeyStatus(t *testing.T, ts *configTestServer) (api.WebSearchKeyStatusBody, []byte) {
+	t.Helper()
+	resp, body := getURL(t, ts.srv.URL+"/api/config/web-search-key")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/config/web-search-key status = %d, body = %s", resp.StatusCode, body)
+	}
+	var status api.WebSearchKeyStatusBody
+	if err := json.Unmarshal(body, &status); err != nil {
+		t.Fatalf("decode web-search key status: %v", err)
+	}
+	return status, body
+}
+
+func TestWebSearchKey_StatusSetDelete(t *testing.T) {
+	const sentinel = "tavily-sentinel-secret-value"
+	ts := newConfigTestServer(t, "version: 1\nadr_dir: docs/adr\nai_provider: openrouter\n")
+
+	status, _ := getWebSearchKeyStatus(t, ts)
+	if status.Provider != "tavily" || status.Configured {
+		t.Errorf("initial status = %+v, want tavily/not configured", status)
+	}
+
+	if resp, body := doJSON(t, http.MethodPut, ts.srv.URL+"/api/config/web-search-key",
+		api.SetWebSearchKeyBody{APIKey: "   "}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("blank PUT status = %d, want 422, body = %s", resp.StatusCode, body)
+	}
+
+	resp, body := doJSON(t, http.MethodPut, ts.srv.URL+"/api/config/web-search-key",
+		api.SetWebSearchKeyBody{APIKey: sentinel}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), sentinel) {
+		t.Errorf("PUT response leaks the key: %s", body)
+	}
+	if set, err := ts.store.IsSet(secrets.WebSearchKeyAccount("tavily")); err != nil || !set {
+		t.Errorf("web-search key set = %v, err = %v, want true", set, err)
+	}
+
+	status, raw := getWebSearchKeyStatus(t, ts)
+	if status.Provider != "tavily" || !status.Configured {
+		t.Errorf("status after set = %+v, want tavily/configured", status)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if len(fields) != 2 {
+		t.Errorf("status body has %d fields, want exactly 2: %s", len(fields), raw)
+	}
+	if strings.Contains(string(raw), sentinel) {
+		t.Errorf("status response leaks the key: %s", raw)
+	}
+
+	for _, path := range []string{"/api/config", "/api/config/web-search-key", "/api/openapi.json"} {
+		_, payload := getURL(t, ts.srv.URL+path)
+		if strings.Contains(string(payload), sentinel) {
+			t.Errorf("GET %s leaks the secret", path)
+		}
+	}
+
+	resp, body = doJSON(t, http.MethodDelete, ts.srv.URL+"/api/config/web-search-key", nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE status = %d, body = %s", resp.StatusCode, body)
+	}
+	status, _ = getWebSearchKeyStatus(t, ts)
+	if status.Configured {
+		t.Error("configured = true after delete")
+	}
+	if resp, body := doJSON(t, http.MethodDelete, ts.srv.URL+"/api/config/web-search-key", nil, nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("second DELETE status = %d, want an idempotent 200, body = %s", resp.StatusCode, body)
+	}
+}
+
+func TestChatWebSearch_TavilyReadsStoredKey(t *testing.T) {
+	root := t.TempDir()
+	writeProjectConfig(t, root, "version: 1\nadr_dir: docs/adr\nai_web_search_provider: tavily\n")
+	startup, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("load startup config: %v", err)
+	}
+	repo := adr.NewFSAdrRepository(startup.AdrDirAbs(root))
+	store := secrets.NewMemoryStore()
+	handler := NewAPIHandler(repo, WithProjectConfig(root), WithSecretStore(store))
+
+	if handler.chatWebSearch().SearchAvailable() {
+		t.Fatal("Tavily search is available without a stored key")
+	}
+	if err := store.Set(secrets.WebSearchKeyAccount("tavily"), "tavily-key"); err != nil {
+		t.Fatalf("store tavily key: %v", err)
+	}
+	if !handler.chatWebSearch().SearchAvailable() {
+		t.Fatal("Tavily search is unavailable with a stored key")
+	}
+}
+
 func TestAIKey_StatusSetDelete(t *testing.T) {
 	ts := newConfigTestServer(t, "version: 1\nadr_dir: docs/adr\nai_provider: openrouter\n")
 
@@ -942,8 +1137,8 @@ func TestAIKey_ProjectScopeUsesProjectAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	if cfg.ProjectID != "" {
-		t.Fatalf("project ID was generated during a read: %q", cfg.ProjectID)
+	if _, err := uuid.Parse(cfg.ProjectID); err != nil {
+		t.Fatalf("project ID = %q, want a stable UUID: %v", cfg.ProjectID, err)
 	}
 
 	status, _ := getAIKeyStatus(t, ts)
@@ -957,13 +1152,6 @@ func TestAIKey_ProjectScopeUsesProjectAccount(t *testing.T) {
 		t.Fatalf("PUT status = %d, body = %s", resp.StatusCode, body)
 	}
 
-	cfg, err = config.Load(ts.root)
-	if err != nil {
-		t.Fatalf("load config after set: %v", err)
-	}
-	if _, err := uuid.Parse(cfg.ProjectID); err != nil {
-		t.Fatalf("project ID = %q, want a UUID: %v", cfg.ProjectID, err)
-	}
 	if set, err := ts.store.IsSet(secrets.GlobalAIKeyAccount("openrouter")); err != nil || set {
 		t.Errorf("global key set = %v, err = %v, want no global write", set, err)
 	}
@@ -987,10 +1175,30 @@ func TestAIKey_ProjectScopeUsesProjectAccount(t *testing.T) {
 	}
 }
 
+func TestAIKey_SetProjectScopeGeneratesProjectID(t *testing.T) {
+	ts := newConfigTestServerRaw(t, "version: 1\nadr_dir: docs/adr\n")
+	if err := os.MkdirAll(filepath.Join(ts.root, "docs", "adr"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := doJSON(t, http.MethodPut, ts.srv.URL+"/api/config/ai-key",
+		api.SetAIKeyBody{APIKey: "project-secret", Provider: "openrouter", Scope: config.AIKeyScopeProject}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", resp.StatusCode, body)
+	}
+	cfg, err := config.Load(ts.root)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if _, err := uuid.Parse(cfg.ProjectID); err != nil {
+		t.Fatalf("project ID = %q, want a generated UUID: %v", cfg.ProjectID, err)
+	}
+	if set, err := ts.store.IsSet(secrets.ProjectAIKeyAccount(cfg.ProjectID, "openrouter")); err != nil || !set {
+		t.Errorf("project key set = %v, err = %v, want true", set, err)
+	}
+}
+
 func TestAIKey_GetProjectScopeDoesNotCreateProjectID(t *testing.T) {
-	ts := newConfigTestServerWithAI(t,
-		"version: 1\nadr_dir: docs/adr\n",
-		"version: 1\nai_provider: openrouter\nai_key_scope: project\n")
+	ts := newConfigTestServerRaw(t, "version: 1\nadr_dir: docs/adr\n")
 
 	resp, body := getURL(t, ts.srv.URL+"/api/config/ai-key?scope=project")
 	if resp.StatusCode != http.StatusOK {
@@ -1006,9 +1214,7 @@ func TestAIKey_GetProjectScopeDoesNotCreateProjectID(t *testing.T) {
 }
 
 func TestConfigUpdate_AddsProjectIDAndPersistsScope(t *testing.T) {
-	ts := newConfigTestServerWithAI(t,
-		"version: 1\nadr_dir: docs/adr\n",
-		"version: 1\nai_provider: openrouter\nai_key_scope: global\n")
+	ts := newConfigTestServerRaw(t, "version: 1\nadr_dir: docs/adr\n")
 	if err := os.MkdirAll(filepath.Join(ts.root, "docs", "adr"), 0o755); err != nil {
 		t.Fatalf("create adr dir: %v", err)
 	}
@@ -1020,8 +1226,8 @@ func TestConfigUpdate_AddsProjectIDAndPersistsScope(t *testing.T) {
 	resp, body := updateConfig(t, ts, etag, api.UpdateConfigBody{
 		AdrDir:         cfg.AdrDir,
 		Templates:      cfg.Templates,
-		AIProvider:     cfg.AIProvider,
-		AIOpencodePlan: cfg.AIOpencodePlan,
+		AIProvider:     config.ProviderOpenRouter,
+		AIOpencodePlan: config.OpenCodePlanGo,
 		AIKeyScope:     config.AIKeyScopeProject,
 		AIEnabled:      cfg.AIEnabled,
 		Attachments:    cfg.Attachments,

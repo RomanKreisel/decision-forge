@@ -166,6 +166,15 @@ func (noopHandler) SetAIKey(context.Context, *api.SetAIKeyInput) (*api.SetAIKeyO
 func (noopHandler) DeleteAIKey(context.Context, *api.DeleteAIKeyInput) (*api.DeleteAIKeyOutput, error) {
 	return nil, nil
 }
+func (noopHandler) GetWebSearchKeyStatus(context.Context, *api.GetWebSearchKeyStatusInput) (*api.GetWebSearchKeyStatusOutput, error) {
+	return nil, nil
+}
+func (noopHandler) SetWebSearchKey(context.Context, *api.SetWebSearchKeyInput) (*api.SetWebSearchKeyOutput, error) {
+	return nil, nil
+}
+func (noopHandler) DeleteWebSearchKey(context.Context, *api.DeleteWebSearchKeyInput) (*api.DeleteWebSearchKeyOutput, error) {
+	return nil, nil
+}
 
 func (noopHandler) GetMaintenanceStatus(context.Context, *api.MaintenanceStatusInput) (*api.MaintenanceStatusOutput, error) {
 	return nil, nil

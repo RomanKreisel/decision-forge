@@ -19,9 +19,10 @@ export interface ReadyInfo {
 }
 
 /** Initializes a fresh throwaway project for a server helper. */
-export function initProject(dfcliPath: string, projectDir: string): void {
+export function initProject(dfcliPath: string, projectDir: string, extraEnv: NodeJS.ProcessEnv = {}): void {
   const init = spawnSync(dfcliPath, ['init'], {
     cwd: projectDir,
+    env: { ...process.env, ...extraEnv },
     encoding: 'utf8',
     timeout: 60_000,
   });

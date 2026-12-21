@@ -19,7 +19,7 @@
   "settings": {
     "title": "Settings",
     "pageTitle": "Settings — DecisionForge",
-    "hint": "These settings are stored in .decision-forge/config.yml and apply immediately.",
+    "hint": "Project settings are shared via Git. Personal settings stay on this machine for this project.",
     "loading": "Loading settings…",
     "adrDirLabel": "ADR directory",
     "adrDirHint": "Path relative to the project root. Changing it does not move existing ADR files.",
@@ -105,7 +105,8 @@
     "webSearchProviderLabel": "Web search provider",
     "webSearchProvider.wikipedia": "Wikipedia (no key required)",
     "webSearchProvider.tavily": "Tavily (key in OS keychain)",
-    "webSearchProviderHint": "Used by the assistant's web_search tool. Tavily reads its key from the OS keychain; without a key, search is unavailable but fetching pages still works.",
+    "webSearchProviderHint": "Used by the assistant's web_search tool. When Tavily is selected, store its API key below; without a key, search is unavailable but fetching pages still works.",
+    "webSearchKeyLabel": "Tavily API key",
     "chatSystemPromptLabel": "Chat system prompt",
     "chatSystemPromptHint": "Guides the assistant's tone, style, and workflow (including the new-ADR interview). System behavior and tool rules are fixed by the server.",
     "advancedDescription": "Models, prompts and run limits",
@@ -240,7 +241,17 @@
     "apiKeyStatusAria": "API key status",
     "showKey": "Show key",
     "hideKey": "Hide key",
-    "apiKeySaveSeparate": "Use Save key to store the key immediately; Save settings stores the rest of the form."
+    "apiKeySaveSeparate": "Use Save key to store the key immediately; Save settings stores the rest of the form.",
+    "scopeTabsLabel": "Settings scope",
+    "scope": {
+      "project": "Project",
+      "personal": "User",
+      "local": "Local data",
+      "projectStorage": "Shared with everyone via .decision-forge/config.yml (tracked in Git).",
+      "personalStorage": "Stored outside the repository for this project in your OS user config directory, keyed by project ID; never committed.",
+      "localStorage": "Maintenance actions apply immediately to generated files and local state."
+    },
+    "personalSettingsTitle": "Runtime preferences"
   },
   "adr": {
     "link": {

@@ -6,7 +6,7 @@ import (
 )
 
 func TestConcurrentPatchesPreserveAllFields(t *testing.T) {
-	root := t.TempDir()
+	root := newUIProject(t)
 	const writers = 24
 	var wg sync.WaitGroup
 	for i := 0; i < writers; i++ {

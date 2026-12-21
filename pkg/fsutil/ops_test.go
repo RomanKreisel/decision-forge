@@ -165,6 +165,20 @@ func TestWithinRootHelpersRejectFileLinks(t *testing.T) {
 	}
 }
 
+func TestMkdirAllWithinRootCreatesMissingRootChain(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	root := filepath.Join(base, "missing-parent", "missing-root")
+	dir := filepath.Join(root, "project-id")
+	if err := MkdirAllWithinRoot(root, dir, 0o755); err != nil {
+		t.Fatalf("MkdirAllWithinRoot missing root chain: %v", err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		t.Fatalf("created dir = %v, %v", info, err)
+	}
+}
+
 func TestWithinRootHelpersAllowLinkedRootAndMissingTail(t *testing.T) {
 	base := t.TempDir()
 	realRoot := filepath.Join(base, "real-root")
@@ -276,7 +290,7 @@ func TestValidateStateRoot(t *testing.T) {
 			t.Fatalf("err = %v, want ErrUnsafePath", err)
 		}
 	})
-	for _, name := range []string{"config.yml", "ai-settings.yml"} {
+	for _, name := range []string{"config.yml"} {
 		t.Run("linked "+name+" rejected", func(t *testing.T) {
 			root := t.TempDir()
 			state := filepath.Join(root, StateDirName)

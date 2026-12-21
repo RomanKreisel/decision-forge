@@ -24,6 +24,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/romankreisel/decision-forge/pkg/rag"
+	"github.com/romankreisel/decision-forge/pkg/secrets"
 	"github.com/romankreisel/decision-forge/pkg/websearch"
 )
 
@@ -155,9 +156,9 @@ func (h *APIHandler) chatWebSearch() *websearch.Service {
 	}
 	var search websearch.SearchProvider
 	switch cfg.AIWebSearchProvider {
-	case "tavily":
+	case string(websearch.ProviderTavily):
 		if h.secrets != nil {
-			if key, keyErr := h.secrets.Get("tavily"); keyErr == nil && key != "" {
+			if key, keyErr := h.secrets.Get(secrets.WebSearchKeyAccount(string(websearch.ProviderTavily))); keyErr == nil && key != "" {
 				search = websearch.NewTavily(key)
 			}
 		}

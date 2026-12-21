@@ -24,15 +24,22 @@ func linkDirForUIStateTest(t *testing.T, target, link string) {
 	}
 }
 
-func TestStateRootLinksFailClosed(t *testing.T) {
-	t.Run("linked state dir", func(t *testing.T) {
-		root := t.TempDir()
+func TestUserConfigLinksFailClosed(t *testing.T) {
+	t.Run("linked settings dir", func(t *testing.T) {
+		root := newUIProject(t)
 		outside := t.TempDir()
 		outsideFile := filepath.Join(outside, "ui-state.yml")
 		if err := os.WriteFile(outsideFile, []byte("theme: dark\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		linkDirForUIStateTest(t, outside, Dir(root))
+		dir, err := Dir(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		linkDirForUIStateTest(t, outside, dir)
 		store := NewStore(root)
 		if _, err := store.Load(); !errors.Is(err, fsutil.ErrUnsafePath) {
 			t.Fatalf("Load err = %v, want ErrUnsafePath", err)
@@ -47,15 +54,19 @@ func TestStateRootLinksFailClosed(t *testing.T) {
 	})
 
 	t.Run("linked ui-state file", func(t *testing.T) {
-		root := t.TempDir()
-		if err := os.MkdirAll(Dir(root), 0o755); err != nil {
+		root := newUIProject(t)
+		preferencesPath, err := Path(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(preferencesPath), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		outsideFile := filepath.Join(t.TempDir(), "ui-state.yml")
 		if err := os.WriteFile(outsideFile, []byte("theme: dark\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(outsideFile, Path(root)); err != nil {
+		if err := os.Symlink(outsideFile, preferencesPath); err != nil {
 			t.Skipf("file symlinks are unavailable: %v", err)
 		}
 		store := NewStore(root)

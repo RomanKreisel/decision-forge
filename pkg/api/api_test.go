@@ -248,6 +248,18 @@ func (stubHandler) DeleteAIKey(context.Context, *DeleteAIKeyInput) (*DeleteAIKey
 	return nil, nil
 }
 
+func (stubHandler) GetWebSearchKeyStatus(context.Context, *GetWebSearchKeyStatusInput) (*GetWebSearchKeyStatusOutput, error) {
+	return nil, nil
+}
+
+func (stubHandler) SetWebSearchKey(context.Context, *SetWebSearchKeyInput) (*SetWebSearchKeyOutput, error) {
+	return nil, nil
+}
+
+func (stubHandler) DeleteWebSearchKey(context.Context, *DeleteWebSearchKeyInput) (*DeleteWebSearchKeyOutput, error) {
+	return nil, nil
+}
+
 func newTestServer(t *testing.T) (*httptest.Server, []byte) {
 	t.Helper()
 	router, spec, err := NewRouter(stubHandler{})
@@ -321,6 +333,7 @@ func TestNewRouter_SingleSpecPaths(t *testing.T) {
 		"/api/config",
 		"/api/ai/models",
 		"/api/config/ai-key",
+		"/api/config/web-search-key",
 		"/api/ai/chat/history",
 		"/api/ai/chat/decision",
 		"/api/ai/changes",
