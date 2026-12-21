@@ -39,16 +39,17 @@ func WriteDefaultTemplate(orgDir string) error {
 	if err != nil {
 		return fmt.Errorf("template path: %w", err)
 	}
-	if info, statErr := os.Lstat(resolved); statErr == nil {
-		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+	_ = resolved
+	if info, statErr := fsutil.StatWithinRoot(absOrgDir, target); statErr == nil {
+		if !info.Mode().IsRegular() {
 			return fmt.Errorf("template path is not a regular file")
 		}
 		return nil
-	} else if !os.IsNotExist(statErr) {
+	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return fmt.Errorf("stat template: %w", statErr)
 	}
 
-	if err := os.MkdirAll(templatesDir, 0755); err != nil {
+	if err := fsutil.MkdirAllWithinRoot(absOrgDir, templatesDir, 0o755); err != nil {
 		return fmt.Errorf("create templates dir: %w", err)
 	}
 	if _, _, err := fsutil.ResolveDirWithinRoot(absOrgDir, templatesDir); err != nil {
@@ -57,7 +58,7 @@ func WriteDefaultTemplate(orgDir string) error {
 	if _, err := fsutil.CheckPathWithinRoot(absOrgDir, target); err != nil {
 		return fmt.Errorf("template path: %w", err)
 	}
-	if err := fsutil.WriteFileExclusive(target, Content, 0644); err != nil {
+	if err := fsutil.WriteFileExclusiveWithinRoot(absOrgDir, target, Content, 0o644); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return nil
 		}

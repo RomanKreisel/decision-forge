@@ -10,6 +10,7 @@ import (
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // TargetStore reads and writes the files a chain points at. The repository and
@@ -96,9 +97,9 @@ func (t *RepositoryTargets) ReadADR(uuid string) (string, string, bool, error) {
 		}
 		return "", "", false, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := fsutil.ReadFileWithinRoot(t.repo.Dir(), path)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return "", "", false, nil
 		}
 		return "", "", false, err

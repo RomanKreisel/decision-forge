@@ -26,6 +26,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/ai/tools"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // Transcript and compaction constants per the plan (constants, not config).
@@ -343,6 +344,7 @@ type Service struct {
 	newRegistry RegistryFactory
 	stateDir    string // project state dir (.decision-forge/chat)
 	projectRoot string // project root for run-scoped context lookups
+	initErr     error  // closed failure from state-root validation at construction
 
 	changes *changes.Store
 	targets changes.TargetStore
@@ -363,11 +365,19 @@ type Service struct {
 // NewService wires the chat service. projectRoot selects the state directory;
 // the change store is shared with the API and the tools.
 func NewService(projectRoot string, newProvider ProviderFactory, newRegistry RegistryFactory, changeStore *changes.Store, targets changes.TargetStore) *Service {
+	stateDir := filepath.Join(projectRoot, ".decision-forge", chatDirName)
+	initErr := fsutil.ValidateStateRoot(projectRoot)
+	if initErr == nil {
+		if _, _, err := fsutil.ResolveDirWithinRoot(projectRoot, stateDir); err != nil {
+			initErr = err
+		}
+	}
 	return &Service{
 		newProvider: newProvider,
 		newRegistry: newRegistry,
-		stateDir:    filepath.Join(projectRoot, ".decision-forge", chatDirName),
+		stateDir:    stateDir,
 		projectRoot: projectRoot,
+		initErr:     initErr,
 		changes:     changeStore,
 		targets:     targets,
 		now:         time.Now,
@@ -388,6 +398,9 @@ func (s *Service) SetClock(now func() time.Time) { s.now = now }
 // governed by the request context: cancelling the request persists the
 // partial assistant turn marked cancelled.
 func (s *Service) Chat(ctx context.Context, message string, runContext *RunContext) (<-chan Event, error) {
+	if s.initErr != nil {
+		return nil, s.initErr
+	}
 	if err := context.Cause(ctx); err != nil && errors.Is(err, context.Canceled) {
 		return nil, ctx.Err()
 	}

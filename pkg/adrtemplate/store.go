@@ -204,9 +204,13 @@ func (s *Store) ReadByName(name string) (Template, error) {
 	if err != nil {
 		return Template{}, err
 	}
-	data, err := os.ReadFile(absPath)
+	absAdrDir, err := filepath.Abs(s.adrDir)
 	if err != nil {
-		if os.IsNotExist(err) {
+		return Template{}, fmt.Errorf("resolve adr dir: %w", err)
+	}
+	data, err := fsutil.ReadFileWithinRoot(absAdrDir, absPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
 			return Template{}, fmt.Errorf("%w: %s", ErrTemplateNotFound, ref.Path)
 		}
 		return Template{}, fmt.Errorf("read template: %w", err)
@@ -350,8 +354,12 @@ func (s *Store) DeleteByName(name, ifMatch string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(absPath); err != nil {
-		if os.IsNotExist(err) {
+	absAdrDir, err := filepath.Abs(s.adrDir)
+	if err != nil {
+		return fmt.Errorf("resolve adr dir: %w", err)
+	}
+	if err := fsutil.RemoveWithinRoot(absAdrDir, absPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("%w: %s", ErrTemplateNotFound, name)
 		}
 		return fmt.Errorf("delete template: %w", err)
@@ -371,21 +379,21 @@ func (s *Store) ensure(ref config.TemplateRef) error {
 	if err != nil {
 		return err
 	}
-	if info, statErr := os.Lstat(absPath); statErr == nil {
-		if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
+	if info, statErr := fsutil.StatWithinRoot(absAdrDir, absPath); statErr == nil {
+		if !info.Mode().IsRegular() {
 			return fmt.Errorf("template %q path is not a regular file", ref.Name)
 		}
 		return nil
-	} else if !os.IsNotExist(statErr) {
+	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return fmt.Errorf("stat template %q: %w", ref.Name, statErr)
 	}
-	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+	if err := fsutil.MkdirAllWithinRoot(absAdrDir, filepath.Dir(absPath), 0o755); err != nil {
 		return fmt.Errorf("create template directory: %w", err)
 	}
 	if _, _, err := fsutil.ResolveDirWithinRoot(absAdrDir, filepath.Dir(absPath)); err != nil {
 		return fmt.Errorf("template %q directory: %w", ref.Name, err)
 	}
-	if err := fsutil.WriteFileExclusive(absPath, Content, 0o644); err != nil {
+	if err := fsutil.WriteFileExclusiveWithinRoot(absAdrDir, absPath, Content, 0o644); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return nil
 		}
@@ -403,7 +411,7 @@ func (s *Store) writeFile(name string, content []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+	if err := fsutil.MkdirAllWithinRoot(absAdrDir, filepath.Dir(absPath), 0o755); err != nil {
 		return fmt.Errorf("create template directory: %w", err)
 	}
 	if _, _, err := fsutil.ResolveDirWithinRoot(absAdrDir, filepath.Dir(absPath)); err != nil {
@@ -412,7 +420,7 @@ func (s *Store) writeFile(name string, content []byte) error {
 	if _, err := fsutil.CheckPathWithinRoot(absAdrDir, absPath); err != nil {
 		return fmt.Errorf("template path: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(absPath, content, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(absAdrDir, absPath, content, 0o644); err != nil {
 		return fmt.Errorf("write template: %w", err)
 	}
 	return nil
@@ -427,7 +435,7 @@ func (s *Store) writeFileExclusive(name string, content []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+	if err := fsutil.MkdirAllWithinRoot(absAdrDir, filepath.Dir(absPath), 0o755); err != nil {
 		return fmt.Errorf("create template directory: %w", err)
 	}
 	if _, _, err := fsutil.ResolveDirWithinRoot(absAdrDir, filepath.Dir(absPath)); err != nil {
@@ -436,5 +444,5 @@ func (s *Store) writeFileExclusive(name string, content []byte) error {
 	if _, err := fsutil.CheckPathWithinRoot(absAdrDir, absPath); err != nil {
 		return fmt.Errorf("template path: %w", err)
 	}
-	return fsutil.WriteFileExclusive(absPath, content, 0o644)
+	return fsutil.WriteFileExclusiveWithinRoot(absAdrDir, absPath, content, 0o644)
 }

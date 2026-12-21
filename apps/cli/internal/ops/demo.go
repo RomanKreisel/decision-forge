@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/demopacks"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // demoStagingDir is the staging directory (relative to .decision-forge/local)
@@ -52,9 +54,12 @@ func printDemoPacks(w io.Writer) error {
 // ensureEmptyADRDir refuses to seed into a directory that already holds ADR
 // Markdown files. Subdirectories (templates, attachments) are allowed.
 func ensureEmptyADRDir(dir string) error {
-	entries, err := os.ReadDir(dir)
+	if err := fsutil.ValidateDirNotLinked(dir); err != nil {
+		return fmt.Errorf("inspect ADR directory %s: %w", dir, err)
+	}
+	entries, err := fsutil.ReadDirWithinRoot(dir, dir)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return fmt.Errorf("inspect ADR directory %s: %w", dir, err)
@@ -80,29 +85,32 @@ func seedDemoPack(root, adrDir string, pack demopacks.Pack, out io.Writer) error
 	}
 
 	staging := filepath.Join(config.ConfigDir(root), "local", demoStagingDir)
-	if err := os.MkdirAll(staging, 0o755); err != nil {
+	if err := config.ValidateStateRoot(root); err != nil {
+		return err
+	}
+	if err := fsutil.MkdirAllWithinRoot(root, staging, 0o755); err != nil {
 		return fmt.Errorf("create demo staging directory: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(staging) }()
+	defer func() { _ = fsutil.RemoveAllWithinRoot(root, staging) }()
 
 	for _, file := range files {
-		if err := os.WriteFile(filepath.Join(staging, file.Name), file.Content, 0o644); err != nil {
+		if err := fsutil.WriteFileAtomicWithinRoot(root, filepath.Join(staging, file.Name), file.Content, 0o644); err != nil {
 			return fmt.Errorf("stage demo ADR %s: %w", file.Name, err)
 		}
 	}
 
 	moved := make([]string, 0, len(files))
 	for _, file := range files {
-		if err := os.Rename(filepath.Join(staging, file.Name), filepath.Join(adrDir, file.Name)); err != nil {
+		if err := fsutil.RenameWithinRoot(root, filepath.Join(staging, file.Name), filepath.Join(adrDir, file.Name)); err != nil {
 			for _, name := range moved {
-				_ = os.Remove(filepath.Join(adrDir, name))
+				_ = fsutil.RemoveWithinRoot(root, filepath.Join(adrDir, name))
 			}
 			return fmt.Errorf("install demo ADR %s: %w", file.Name, err)
 		}
 		moved = append(moved, file.Name)
 	}
 
-	if err := os.WriteFile(filepath.Join(adrDir, demoReadmeName), []byte(demoCorpusReadme(pack, len(files))), 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(root, filepath.Join(adrDir, demoReadmeName), []byte(demoCorpusReadme(pack, len(files))), 0o644); err != nil {
 		return fmt.Errorf("write demo corpus README: %w", err)
 	}
 

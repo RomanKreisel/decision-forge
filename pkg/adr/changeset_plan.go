@@ -159,7 +159,7 @@ func (r *FSAdrRepository) PlanChangeSet(changes []Change) (*ChangeSetPlan, error
 		if p.current != nil {
 			oldBytes = p.current.data
 			if oldBytes == nil {
-				read, _, readErr := readFileStable(p.current.Path)
+				read, _, readErr := readFileStableWithinRoot(r.dir, p.current.Path)
 				if readErr != nil {
 					return nil, fmt.Errorf("read %s: %w", filepath.Base(p.current.Path), readErr)
 				}

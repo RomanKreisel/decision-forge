@@ -10,6 +10,7 @@ import (
 	"github.com/romankreisel/decision-forge/apps/cli/internal/ops"
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/spf13/cobra"
 )
 
@@ -77,11 +78,14 @@ func resolveProjectFromCmd(cmd *cobra.Command) (*ops.Project, error) {
 		if errors.Is(err, config.ErrNoProject) {
 			return nil, fmt.Errorf("DecisionForge project not initialized. Run 'dfcli init' first")
 		}
+		if errors.Is(err, fsutil.ErrUnsafePath) {
+			return nil, fmt.Errorf("refusing unsafe project path (symlink or junction): %w", err)
+		}
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 
 	adrDir := cfg.AdrDirAbs(projectRoot)
-	if !config.IsWithinRoot(projectRoot, adrDir) {
+	if !cfg.AllowLinkedAdrDir && !config.IsWithinRoot(projectRoot, adrDir) {
 		return nil, fmt.Errorf("adr_dir %q resolves outside project root", cfg.AdrDir)
 	}
 

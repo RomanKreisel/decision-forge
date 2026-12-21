@@ -863,6 +863,7 @@ test.describe.serial('web chat', () => {
 
     await send(page, 'edit: try to change the target in read mode');
     await expect(page.locator('[data-testid="chat-turn-assistant"]').last()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-testid="chat-streaming"]')).toHaveCount(0, { timeout: 20_000 });
     await expect(page.locator('[data-testid="chat-change-card"]')).toHaveCount(0);
     await expect.poll(async () => (await getAdr(EDIT_TARGET_ID)).body.body).toContain('Keep the original text.');
 
@@ -878,6 +879,7 @@ test.describe.serial('web chat', () => {
     await gotoApp(page, `/adrs/${EDIT_TARGET_ID}_e2e-chat-edit-target/edit`);
     await editor.ensureMarkdown(page);
     await expect(editor.host(page)).toBeVisible();
+    await expect(editor.host(page)).toContainText('Keep the original text.', { timeout: 20_000 });
     await editor.typeAtEndUntilDirty(page, '\nUnsaved local note');
     await openDrawer(page);
 
@@ -894,6 +896,7 @@ test.describe.serial('web chat', () => {
 
     await dirtyDialog.getByTestId('dirty-target-cancel').click();
     await expect(dirtyDialog).toHaveCount(0);
+    await expect(page.locator('[data-testid="chat-streaming"]')).toHaveCount(0, { timeout: 20_000 });
     await expect.poll(async () => (await getAdr(EDIT_TARGET_ID)).body.body).toContain('Keep the original text.');
     await expect(page.locator('[data-testid="chat-change-card"]')).toHaveCount(0);
 

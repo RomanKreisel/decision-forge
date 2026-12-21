@@ -3,12 +3,12 @@ package export
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 type indexLink struct {
@@ -114,7 +114,7 @@ func (g *generator) writeMachine(pages []*adrPage, pageNames map[string]string) 
 	var full strings.Builder
 	for _, p := range pages {
 		source := g.sourcePath(p.ID)
-		data, err := os.ReadFile(source)
+		data, err := fsutil.ReadFileWithinRoot(g.input.AdrDir, source)
 		if err != nil {
 			g.warnings = append(g.warnings, Warning{Code: "missingSource", ADRID: p.ID, Message: fmt.Sprintf("read source for llms-full: %s", sourceErrorDetail(err))})
 			continue

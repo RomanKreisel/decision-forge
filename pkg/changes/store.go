@@ -43,17 +43,38 @@ var (
 
 // Store persists chains and groups as JSON under .decision-forge/chat/changes.
 type Store struct {
-	root string
-	mu   sync.Mutex
+	root     string
+	baseRoot string
+	mu       sync.Mutex
 }
 
 // NewStore returns the store for a project root.
 func NewStore(projectRoot string) *Store {
-	return &Store{root: Dir(projectRoot)}
+	return &Store{root: Dir(projectRoot), baseRoot: projectRoot}
 }
 
 // NewStoreAt returns a store rooted at an explicit changes directory.
-func NewStoreAt(dir string) *Store { return &Store{root: dir} }
+func NewStoreAt(dir string) *Store { return &Store{root: dir, baseRoot: dir} }
+
+func (s *Store) readFile(path string) ([]byte, error) {
+	return fsutil.ReadFileWithinRoot(s.baseRoot, path)
+}
+
+func (s *Store) readDir(dir string) ([]os.DirEntry, error) {
+	return fsutil.ReadDirWithinRoot(s.baseRoot, dir)
+}
+
+func (s *Store) writeAtomic(path string, data []byte, perm os.FileMode) error {
+	return fsutil.WriteFileAtomicWithinRoot(s.baseRoot, path, data, perm)
+}
+
+func (s *Store) mkdirAll(dir string, perm os.FileMode) error {
+	return fsutil.MkdirAllWithinRoot(s.baseRoot, dir, perm)
+}
+
+func (s *Store) remove(path string) error {
+	return fsutil.RemoveWithinRoot(s.baseRoot, path)
+}
 
 // Dir returns the changes directory for a project root.
 func Dir(projectRoot string) string {
@@ -106,7 +127,7 @@ func (s *Store) Revision() (int64, error) {
 }
 
 func (s *Store) revisionLocked() (int64, error) {
-	data, err := os.ReadFile(s.revisionPath())
+	data, err := s.readFile(s.revisionPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -128,7 +149,7 @@ func (s *Store) bumpRevisionLocked() {
 	if next <= previous {
 		next = previous + 1
 	}
-	_ = fsutil.WriteFileAtomic(s.revisionPath(), []byte(fmt.Sprintf("%d\n", next)), 0o644)
+	_ = s.writeAtomic(s.revisionPath(), []byte(fmt.Sprintf("%d\n", next)), 0o644)
 }
 
 func (s *Store) groupPath(id string) string {
@@ -143,7 +164,7 @@ func (s *Store) ListChains() ([]Chain, error) {
 }
 
 func (s *Store) listChains() ([]Chain, error) {
-	entries, err := os.ReadDir(s.root)
+	entries, err := s.readDir(s.root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -194,7 +215,7 @@ func (s *Store) getChain(id string) (*Chain, error) {
 }
 
 func (s *Store) readChain(path string) (*Chain, error) {
-	data, err := os.ReadFile(path)
+	data, err := s.readFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -222,10 +243,10 @@ func (s *Store) saveChain(chain *Chain) error {
 	if err != nil {
 		return fmt.Errorf("marshal change chain: %w", err)
 	}
-	if err := os.MkdirAll(s.root, 0o755); err != nil {
+	if err := s.mkdirAll(s.root, 0o755); err != nil {
 		return fmt.Errorf("create change store: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(s.chainPath(chain.ID), data, 0o644); err != nil {
+	if err := s.writeAtomic(s.chainPath(chain.ID), data, 0o644); err != nil {
 		return fmt.Errorf("write change chain: %w", err)
 	}
 	s.bumpRevisionLocked()
@@ -516,10 +537,10 @@ func (s *Store) saveGroup(group Group) error {
 	if err != nil {
 		return fmt.Errorf("marshal change group: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Join(s.root, groupsSubdir), 0o755); err != nil {
+	if err := s.mkdirAll(filepath.Join(s.root, groupsSubdir), 0o755); err != nil {
 		return fmt.Errorf("create group store: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(s.groupPath(group.ID), data, 0o644); err != nil {
+	if err := s.writeAtomic(s.groupPath(group.ID), data, 0o644); err != nil {
 		return fmt.Errorf("write change group: %w", err)
 	}
 	s.bumpRevisionLocked()
@@ -535,7 +556,7 @@ func (s *Store) ListGroups() ([]Group, error) {
 
 func (s *Store) listGroupsLocked() ([]Group, error) {
 	dir := filepath.Join(s.root, groupsSubdir)
-	entries, err := os.ReadDir(dir)
+	entries, err := s.readDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -547,7 +568,7 @@ func (s *Store) listGroupsLocked() ([]Group, error) {
 		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".json") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		data, err := s.readFile(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			return nil, err
 		}
@@ -565,7 +586,7 @@ func (s *Store) listGroupsLocked() ([]Group, error) {
 func (s *Store) GetGroup(id string) (*Group, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data, err := os.ReadFile(s.groupPath(id))
+	data, err := s.readFile(s.groupPath(id))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, ErrNotFound
@@ -587,7 +608,7 @@ func (s *Store) DeleteChain(id string) error {
 }
 
 func (s *Store) deleteChainLocked(id string) error {
-	err := os.Remove(s.chainPath(id))
+	err := s.remove(s.chainPath(id))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("delete change chain: %w", err)
 	}
@@ -599,7 +620,7 @@ func (s *Store) deleteChainLocked(id string) error {
 func (s *Store) DeleteGroup(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	err := os.Remove(s.groupPath(id))
+	err := s.remove(s.groupPath(id))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("delete change group: %w", err)
 	}
@@ -616,7 +637,7 @@ func (s *Store) SettleAll() error {
 }
 
 func (s *Store) settleAllLocked() error {
-	if err := os.RemoveAll(s.root); err != nil {
+	if err := fsutil.RemoveAllWithinRoot(s.baseRoot, s.root); err != nil {
 		return fmt.Errorf("clear change store: %w", err)
 	}
 	s.bumpRevisionLocked()
@@ -740,8 +761,11 @@ func EnsureIgnoreRule(projectRoot string) error {
 	if strings.TrimSpace(projectRoot) == "" {
 		return errors.New("project root is empty")
 	}
+	if err := fsutil.ValidateStateRoot(projectRoot); err != nil {
+		return err
+	}
 	path := filepath.Join(projectRoot, ".gitignore")
-	data, err := os.ReadFile(path)
+	data, err := fsutil.ReadFileWithinRoot(projectRoot, path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read project .gitignore: %w", err)
 	}
@@ -763,7 +787,7 @@ func EnsureIgnoreRule(projectRoot string) error {
 		}
 		content += rule + "\n"
 	}
-	if err := fsutil.WriteFileAtomic(path, []byte(content), 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, path, []byte(content), 0o644); err != nil {
 		return fmt.Errorf("write project .gitignore: %w", err)
 	}
 	return nil

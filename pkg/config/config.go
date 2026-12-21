@@ -266,9 +266,16 @@ type Config struct {
 	// ProjectID is the stable UUID that scopes project-local AI keys. It is
 	// generated when the project configuration is saved (which includes AI
 	// settings changes) and never regenerated silently.
-	ProjectID string        `yaml:"project_id,omitempty"`
-	AdrDir    string        `yaml:"adr_dir"`
-	Templates []TemplateRef `yaml:"templates,omitempty"`
+	ProjectID string `yaml:"project_id,omitempty"`
+	AdrDir    string `yaml:"adr_dir"`
+	// AllowLinkedAdrDir opts into a shared corpus whose adr_dir is itself a
+	// symlink or Windows directory junction. It is config-file only; links
+	// inside the resolved corpus are still rejected.
+	AllowLinkedAdrDir bool `yaml:"allow_linked_adr_dir,omitempty" json:"-"`
+	// resolvedAdrDir pins the resolved corpus root when AllowLinkedAdrDir is
+	// enabled so a swapped link cannot redirect later operations.
+	resolvedAdrDir string
+	Templates      []TemplateRef `yaml:"templates,omitempty"`
 	// Labels is the project's label taxonomy. A missing key resolves to the
 	// built-in default; an explicit empty list means no labels are allowed.
 	Labels           []string `yaml:"labels,omitempty"`
@@ -471,10 +478,23 @@ func ConfigPath(projectRoot string) string {
 	return filepath.Join(ConfigDir(projectRoot), "config.yml")
 }
 
-// Exists reports whether a config.yml file exists for the given project root.
+// ValidateStateRoot validates the project's .decision-forge state root and its
+// config files, rejecting symlink or junction components below the project
+// root. The project root itself may be a link.
+func ValidateStateRoot(projectRoot string) error {
+	return fsutil.ValidateStateRoot(projectRoot)
+}
+
+// Exists reports whether a regular config.yml file exists for the given project
+// root. A linked state directory or config file is not treated as an existing
+// project; ValidateStateRoot reports the offending path to callers that need
+// to fail closed.
 func Exists(projectRoot string) bool {
-	_, err := os.Stat(ConfigPath(projectRoot))
-	return err == nil
+	if err := ValidateStateRoot(projectRoot); err != nil {
+		return false
+	}
+	info, err := fsutil.StatWithinRoot(projectRoot, ConfigPath(projectRoot))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // IsWithinRoot reports whether absTarget is equal to or nested within absRoot.
@@ -492,12 +512,18 @@ func AdrDirPath(projectRoot, adrDir string) string {
 
 // AdrDirAbs returns the absolute ADR directory for the given config.
 func (c *Config) AdrDirAbs(projectRoot string) string {
+	if c.resolvedAdrDir != "" {
+		return c.resolvedAdrDir
+	}
 	return AdrDirPath(projectRoot, c.AdrDir)
 }
 
 // Load reads and validates the configuration for the given project root.
 func Load(projectRoot string) (*Config, error) {
-	data, err := os.ReadFile(ConfigPath(projectRoot))
+	if err := ValidateStateRoot(projectRoot); err != nil {
+		return nil, err
+	}
+	data, err := fsutil.ReadFileWithinRoot(projectRoot, ConfigPath(projectRoot))
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
@@ -520,6 +546,9 @@ func CleanDefaultPrompts(projectRoot string) error {
 // read the file can parse those exact bytes so an ETag and the parsed body
 // describe the same content.
 func Parse(data []byte, projectRoot string) (*Config, error) {
+	if err := ValidateStateRoot(projectRoot); err != nil {
+		return nil, err
+	}
 	var rawMap map[string]any
 	if err := yaml.Unmarshal(data, &rawMap); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
@@ -612,20 +641,13 @@ func (c *Config) Validate(projectRoot string) error {
 	if strings.TrimSpace(c.AdrDir) == "" {
 		return fmt.Errorf("adr_dir is required")
 	}
-	absRoot, err := filepath.Abs(projectRoot)
+	_, absAdrDir, err := ResolveAdrDirWithAllowLinked(projectRoot, c.AdrDir, c.AllowLinkedAdrDir)
 	if err != nil {
-		return fmt.Errorf("resolve project root: %w", err)
+		return err
 	}
-	adrDir := filepath.FromSlash(c.AdrDir)
-	if filepath.IsAbs(adrDir) {
-		return fmt.Errorf("adr_dir %q is absolute; expected relative", c.AdrDir)
-	}
-	absAdrDir := filepath.Clean(filepath.Join(absRoot, adrDir))
-	if !IsWithinRoot(absRoot, absAdrDir) {
-		return fmt.Errorf("adr_dir %q resolves outside project root %q", c.AdrDir, absRoot)
-	}
-	if _, _, err := fsutil.ResolveDirWithinRoot(absRoot, absAdrDir); err != nil {
-		return fmt.Errorf("adr_dir %q: %w", c.AdrDir, err)
+	c.resolvedAdrDir = ""
+	if c.AllowLinkedAdrDir {
+		c.resolvedAdrDir = absAdrDir
 	}
 
 	seen := map[string]bool{}
@@ -713,10 +735,25 @@ func LoadFromDirWithRoot(startDir string) (*Config, string, error) {
 	for {
 		cfgDir := filepath.Join(dir, ".decision-forge")
 		cfgPath := filepath.Join(cfgDir, "config.yml")
-		if _, err := os.Stat(cfgPath); err == nil {
-			cfg, err := Load(dir)
-			return cfg, dir, err
-		} else if !os.IsNotExist(err) {
+		if _, err := fsutil.StatWithinRoot(dir, cfgDir); err == nil {
+			if err := ValidateStateRoot(dir); err != nil {
+				return nil, "", err
+			}
+			info, cfgErr := fsutil.StatWithinRoot(cfgDir, cfgPath)
+			switch {
+			case cfgErr == nil:
+				if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+					return nil, "", fmt.Errorf("%w: config %s is not a regular file", fsutil.ErrUnsafePath, cfgPath)
+				}
+				cfg, err := Load(dir)
+				return cfg, dir, err
+			case errors.Is(cfgErr, os.ErrNotExist):
+				// A state directory without config.yml is not a project; keep
+				// walking up.
+			default:
+				return nil, "", fmt.Errorf("stat config: %w", cfgErr)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
 			return nil, "", fmt.Errorf("stat config: %w", err)
 		}
 		parent := filepath.Dir(dir)
@@ -739,7 +776,10 @@ func LoadFromDir(startDir string) (*Config, error) {
 // rejected instead of regenerated, because a new UUID would orphan a
 // project-scoped keychain entry.
 func EnsureProjectID(projectRoot string) (string, error) {
-	data, err := os.ReadFile(ConfigPath(projectRoot))
+	if err := ValidateStateRoot(projectRoot); err != nil {
+		return "", err
+	}
+	data, err := fsutil.ReadFileWithinRoot(projectRoot, ConfigPath(projectRoot))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			// Callers can operate on a parsed config that has not been written
@@ -767,7 +807,7 @@ func EnsureProjectID(projectRoot string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("marshal config: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(ConfigPath(projectRoot), out, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, ConfigPath(projectRoot), out, 0o644); err != nil {
 		return "", fmt.Errorf("write config: %w", err)
 	}
 	return id, nil
@@ -816,13 +856,16 @@ func Save(cfg *Config, projectRoot string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(ConfigDir(projectRoot), 0o755); err != nil {
+	if err := ValidateStateRoot(projectRoot); err != nil {
+		return err
+	}
+	if err := fsutil.MkdirAllWithinRoot(projectRoot, ConfigDir(projectRoot), 0o755); err != nil {
 		return fmt.Errorf("create config directory: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(ConfigPath(projectRoot), data, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, ConfigPath(projectRoot), data, 0o644); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(AISettingsPath(projectRoot), aiData, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, AISettingsPath(projectRoot), aiData, 0o644); err != nil {
 		return fmt.Errorf("write ai-settings: %w", err)
 	}
 	if err := EnsureAISettingsIgnoreRule(projectRoot); err != nil {
@@ -885,6 +928,13 @@ func (c *Config) marshal() ([]byte, error) {
 	removeMappingKey(mapping, "auto_fix_after_apply")
 	if err := setMappingValue(mapping, "attachments", c.Attachments); err != nil {
 		return nil, err
+	}
+	if c.AllowLinkedAdrDir {
+		if err := setMappingValue(mapping, "allow_linked_adr_dir", true); err != nil {
+			return nil, err
+		}
+	} else {
+		removeMappingKey(mapping, "allow_linked_adr_dir")
 	}
 	if len(c.Templates) == 0 {
 		removeMappingKey(mapping, "templates")
@@ -964,10 +1014,19 @@ func removeMappingKey(mapping *yaml.Node, key string) {
 }
 
 // ResolveAdrDir resolves adrDir against projectRoot and returns the absolute
-// project root and ADR directory. It rejects absolute ADR paths and paths that
-// escape the project root; callers that create a project and callers that
-// inspect one before creating it share this rule.
+// project root and ADR directory. It rejects absolute ADR paths, paths that
+// escape the project root, and a linked adr_dir; callers that create a project
+// and callers that inspect one before creating it share this rule.
 func ResolveAdrDir(projectRoot, adrDir string) (absRoot, absAdrDir string, err error) {
+	return ResolveAdrDirWithAllowLinked(projectRoot, adrDir, false)
+}
+
+// ResolveAdrDirWithAllowLinked resolves adrDir against projectRoot. When
+// allowLinked is true, an adr_dir that is itself a symlink or Windows junction
+// is accepted, resolved, and returned pinned to the resolved target; links
+// inside that target are still rejected by the root-scoped filesystem helpers.
+// The resolved target may not be the project root or inside .decision-forge.
+func ResolveAdrDirWithAllowLinked(projectRoot, adrDir string, allowLinked bool) (absRoot, absAdrDir string, err error) {
 	absRoot, err = filepath.Abs(projectRoot)
 	if err != nil {
 		return "", "", fmt.Errorf("resolve project root: %w", err)
@@ -981,15 +1040,39 @@ func ResolveAdrDir(projectRoot, adrDir string) (absRoot, absAdrDir string, err e
 	if !IsWithinRoot(absRoot, absAdrDir) {
 		return "", "", fmt.Errorf("adr_dir %q resolves outside project root %q", adrDir, absRoot)
 	}
-	if _, _, err := fsutil.ResolveDirWithinRoot(absRoot, absAdrDir); err != nil {
+	if !allowLinked {
+		if _, _, err := fsutil.ResolveDirWithinRoot(absRoot, absAdrDir); err != nil {
+			return "", "", fmt.Errorf("adr_dir %q: %w", adrDir, err)
+		}
+		return absRoot, absAdrDir, nil
+	}
+	resolved, err := fsutil.ResolveLinkedDir(absAdrDir)
+	if err != nil {
 		return "", "", fmt.Errorf("adr_dir %q: %w", adrDir, err)
 	}
-	return absRoot, absAdrDir, nil
+	resolvedRoot, rootErr := fsutil.ResolveRoot(absRoot)
+	if rootErr != nil {
+		return "", "", rootErr
+	}
+	if resolved == resolvedRoot {
+		return "", "", fmt.Errorf("adr_dir %q resolves to the project root", adrDir)
+	}
+	stateDir, stateErr := fsutil.ResolveRoot(filepath.Join(resolvedRoot, fsutil.StateDirName))
+	if stateErr != nil {
+		stateDir = filepath.Join(resolvedRoot, fsutil.StateDirName)
+	}
+	if fsutil.IsWithinDir(stateDir, resolved) {
+		return "", "", fmt.Errorf("adr_dir %q resolves inside the project state directory", adrDir)
+	}
+	return absRoot, resolved, nil
 }
 
 // WriteDefaultConfig initializes a new DecisionForge project: it creates the
 // config directory, writes ignore files, and saves a default config.yml.
 func WriteDefaultConfig(projectRoot, adrDir string) error {
+	if err := ValidateStateRoot(projectRoot); err != nil {
+		return err
+	}
 	absRoot, absAdrDir, err := ResolveAdrDir(projectRoot, adrDir)
 	if err != nil {
 		return err
@@ -1006,7 +1089,7 @@ func WriteDefaultConfig(projectRoot, adrDir string) error {
 		absAdrDir,
 	}
 	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0755); err != nil {
+		if err := fsutil.MkdirAllWithinRoot(absRoot, d, 0o755); err != nil {
 			return fmt.Errorf("create directory %s: %w", d, err)
 		}
 	}
@@ -1021,7 +1104,7 @@ func WriteDefaultConfig(projectRoot, adrDir string) error {
 	}
 	for name, content := range ignoreFiles {
 		path := filepath.Join(ConfigDir(absRoot), name)
-		if err := os.WriteFile(path, []byte(content+"\n"), 0644); err != nil {
+		if err := fsutil.WriteFileAtomicWithinRoot(absRoot, path, []byte(content+"\n"), 0o644); err != nil {
 			return fmt.Errorf("write %s: %w", name, err)
 		}
 	}

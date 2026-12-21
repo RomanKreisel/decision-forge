@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,29 +29,35 @@ func (s *Service) sessionPath() string {
 // the file is missing or malformed. A malformed file is recoverable state: a new
 // ID is generated rather than failing the run.
 func (s *Service) sessionID() (string, error) {
-	return ensureSessionID(s.stateDir)
+	if s.initErr != nil {
+		return "", s.initErr
+	}
+	return ensureSessionID(s.projectRoot, s.stateDir)
 }
 
-func ensureSessionID(stateDir string) (string, error) {
+func ensureSessionID(projectRoot, stateDir string) (string, error) {
+	if err := fsutil.ValidateStateRoot(projectRoot); err != nil {
+		return "", err
+	}
 	path := filepath.Join(stateDir, sessionFile)
-	data, err := os.ReadFile(path)
+	data, err := fsutil.ReadFileWithinRoot(projectRoot, path)
 	if err == nil {
 		var record sessionRecord
 		if json.Unmarshal(data, &record) == nil && validSessionID(record.ID) {
 			return record.ID, nil
 		}
-	} else if !os.IsNotExist(err) {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("read chat session: %w", err)
 	}
 	id := newSessionID()
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+	if err := fsutil.MkdirAllWithinRoot(projectRoot, stateDir, 0o755); err != nil {
 		return "", fmt.Errorf("create chat state directory: %w", err)
 	}
 	payload, err := json.Marshal(sessionRecord{ID: id})
 	if err != nil {
 		return "", fmt.Errorf("marshal chat session: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(path, append(payload, '\n'), 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, path, append(payload, '\n'), 0o644); err != nil {
 		return "", fmt.Errorf("write chat session: %w", err)
 	}
 	return id, nil

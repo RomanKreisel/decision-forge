@@ -13,6 +13,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	exporter "github.com/romankreisel/decision-forge/pkg/export"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // ExportOptions configures `dfcli export site`.
@@ -179,32 +180,19 @@ func resolveExportRefs(project *Project, values []string) ([]string, error) {
 }
 
 func guardExportPath(out, projectRoot, adrDir string) error {
-	outAbs, err := filepath.Abs(out)
-	if err != nil {
-		return err
-	}
-	projectAbs, _ := filepath.Abs(projectRoot)
-	adrAbs, _ := filepath.Abs(adrDir)
-	if filepath.Clean(outAbs) == filepath.Clean(projectAbs) {
-		return fmt.Errorf("refusing to export into the project root")
-	}
-	if isWithin(adrAbs, outAbs) {
-		return fmt.Errorf("refusing to export into the ADR directory")
-	}
-	stateDir := filepath.Join(projectAbs, adr.StateDirName)
-	if isWithin(stateDir, outAbs) {
-		return fmt.Errorf("refusing to export into %s", adr.StateDirName)
-	}
-	return nil
-}
-
-func isWithin(parent, child string) bool {
-	rel, err := filepath.Rel(parent, child)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return exporter.ValidateOutputDir(projectRoot, adrDir, out)
 }
 
 func removeManagedExport(out string) error {
-	data, err := os.ReadFile(filepath.Join(out, "export-manifest.json"))
+	absOut, err := filepath.Abs(out)
+	if err != nil {
+		return fmt.Errorf("--force only replaces a managed export: %w", err)
+	}
+	resolved, err := fsutil.ResolveLinkedDir(absOut)
+	if err != nil {
+		return fmt.Errorf("--force only replaces a managed export: %w", err)
+	}
+	data, err := fsutil.ReadFileWithinRoot(resolved, filepath.Join(resolved, "export-manifest.json"))
 	if err != nil {
 		return fmt.Errorf("--force only replaces a managed export: %w", err)
 	}
@@ -216,7 +204,11 @@ func removeManagedExport(out string) error {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return fmt.Errorf("read export manifest: %w", err)
 	}
-	return os.RemoveAll(out)
+	parent := filepath.Dir(resolved)
+	if err := fsutil.RemoveAllWithinRoot(parent, resolved); err != nil {
+		return fmt.Errorf("remove managed export: %w", err)
+	}
+	return nil
 }
 
 func exportSummaries(ctx context.Context, env Env, project *Project, ids map[string]bool, mode exporter.SummaryMode, noCache bool) (map[string]exporter.Summary, string, string, error) {

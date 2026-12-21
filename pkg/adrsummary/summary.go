@@ -242,7 +242,7 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) (Summary, 
 	if err := EnsureGitignore(s.adrDir); err != nil {
 		return Summary{}, fmt.Errorf("prepare summary sidecars: %w", err)
 	}
-	markdown, err := os.ReadFile(adrPath)
+	markdown, err := fsutil.ReadFileWithinRoot(s.adrDir, adrPath)
 	if err != nil {
 		return Summary{}, fmt.Errorf("read ADR file %s: %w", filepath.Base(adrPath), err)
 	}
@@ -749,7 +749,7 @@ func readDocuments(dir string) ([]*document, error) {
 	if err := fsutil.ValidateDirNotLinked(dir); err != nil {
 		return nil, fmt.Errorf("ADR directory: %w", err)
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := fsutil.ReadDirWithinRoot(dir, dir)
 	if err != nil {
 		return nil, fmt.Errorf("read ADR directory: %w", err)
 	}
@@ -758,12 +758,12 @@ func readDocuments(dir string) ([]*document, error) {
 		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".md") || strings.EqualFold(entry.Name(), "README.md") {
 			continue
 		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			continue
-		}
 		path := filepath.Join(dir, entry.Name())
-		markdown, err := os.ReadFile(path)
+		markdown, err := fsutil.ReadFileWithinRoot(dir, path)
 		if err != nil {
+			if errors.Is(err, fsutil.ErrUnsafePath) {
+				return nil, fmt.Errorf("ADR file %s is a symlink or junction; refusing to summarize content outside the ADR directory", entry.Name())
+			}
 			return nil, fmt.Errorf("read ADR file %s: %w", entry.Name(), err)
 		}
 		parsed, err := adr.ParseBytes(markdown)
@@ -802,16 +802,16 @@ func EnsureGitignore(adrDir string) error {
 	if err := fsutil.ValidateDirNotLinked(adrDir); err != nil {
 		return fmt.Errorf("ADR directory: %w", err)
 	}
-	info, err := os.Stat(adrDir)
+	_, exists, err := fsutil.ResolveDirWithinRoot(filepath.Dir(adrDir), adrDir)
 	if err != nil {
 		return fmt.Errorf("stat ADR directory: %w", err)
 	}
-	if !info.IsDir() {
+	if !exists {
 		return fmt.Errorf("ADR path %q is not a directory", adrDir)
 	}
 	path := filepath.Join(adrDir, ".gitignore")
-	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
+	data, err := fsutil.ReadFileWithinRoot(adrDir, path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read corpus .gitignore: %w", err)
 	}
 	for _, line := range strings.Split(string(data), "\n") {
@@ -828,7 +828,7 @@ func EnsureGitignore(adrDir string) error {
 		content += "\n"
 	}
 	content += "# DecisionForge LLM ADR summary sidecars\n" + IgnorePattern + "\n"
-	if err := fsutil.WriteFileAtomic(path, []byte(content), 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(adrDir, path, []byte(content), 0o644); err != nil {
 		return fmt.Errorf("write corpus .gitignore: %w", err)
 	}
 	return nil
@@ -871,7 +871,7 @@ func ensureSidecarDir(adrDir, adrPath string) (string, error) {
 	if exists {
 		return resolved, nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := fsutil.MkdirAllWithinRoot(adrDir, dir, 0o755); err != nil {
 		return "", fmt.Errorf("create summary sidecar directory: %w", err)
 	}
 	resolved, exists, err = fsutil.ResolveDirWithinRoot(adrDir, dir)
@@ -889,11 +889,7 @@ func readPreviewSidecar(adrDir, adrPath, model, contentHash string) (string, boo
 		return "", false
 	}
 	path := previewSidecarPath(adrPath, model)
-	resolved, err := fsutil.ResolveFileWithinRoot(adrDir, path)
-	if err != nil {
-		return "", false
-	}
-	data, err := os.ReadFile(resolved)
+	data, err := fsutil.ReadFileWithinRoot(adrDir, path)
 	if err != nil {
 		return "", false
 	}
@@ -937,7 +933,7 @@ func writePreviewSidecar(adrDir, adrPath, model, contentHash, preview string) er
 		return fmt.Errorf("summary sidecar path: %w", err)
 	}
 	fsutil.HidePath(filepath.Dir(target))
-	return fsutil.WriteFileAtomic(target, data, 0o644)
+	return fsutil.WriteFileAtomicWithinRoot(adrDir, path, data, 0o644)
 }
 
 func readSidecar(adrDir, adrPath, model, contentHash string) (Summary, bool) {
@@ -945,11 +941,7 @@ func readSidecar(adrDir, adrPath, model, contentHash string) (Summary, bool) {
 		return Summary{}, false
 	}
 	path := sidecarPath(adrPath, model)
-	resolved, err := fsutil.ResolveFileWithinRoot(adrDir, path)
-	if err != nil {
-		return Summary{}, false
-	}
-	data, err := os.ReadFile(resolved)
+	data, err := fsutil.ReadFileWithinRoot(adrDir, path)
 	if err != nil {
 		return Summary{}, false
 	}
@@ -993,5 +985,5 @@ func writeSidecar(adrDir, adrPath, model, contentHash string, summary Summary) e
 		return fmt.Errorf("summary sidecar path: %w", err)
 	}
 	fsutil.HidePath(filepath.Dir(target))
-	return fsutil.WriteFileAtomic(target, data, 0o644)
+	return fsutil.WriteFileAtomicWithinRoot(adrDir, path, data, 0o644)
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 	"uuid"
@@ -21,6 +22,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/api"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/romankreisel/decision-forge/pkg/rag"
 	"github.com/romankreisel/decision-forge/pkg/websearch"
 )
@@ -53,6 +55,13 @@ type chatWiring struct {
 // content-write observers that rebase pending undo chains across app writes,
 // and records the chat-state ignore rule so git does not pick it up.
 func newChatWiring(h *APIHandler, projectRoot string) (*chatWiring, error) {
+	if err := config.ValidateStateRoot(projectRoot); err != nil {
+		return nil, err
+	}
+	stateDir := filepath.Join(projectRoot, ".decision-forge")
+	if _, _, err := fsutil.ResolveDirWithinRoot(stateDir, filepath.Join(stateDir, "chat")); err != nil {
+		return nil, err
+	}
 	repo, err := h.projectRepo()
 	if err != nil {
 		return nil, err

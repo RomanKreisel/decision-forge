@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
-	"time"
+
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // DiagnosticKind classifies a corpus entry the app saw but could not use.
@@ -45,111 +45,33 @@ type Diagnostic struct {
 	Message string         `json:"message"`
 }
 
-// stableReadAttempts and stableReadDelay bound the stat-read-stat retry that
-// keeps a half-written external file from being classified as unparseable.
-const (
-	stableReadAttempts = 3
-	stableReadDelay    = 20 * time.Millisecond
-	// maxADRFileBytes caps one ADR file read before parsing. ADRs are small
-	// Markdown documents; a huge or special file must not exhaust memory.
-	maxADRFileBytes = 8 << 20
-)
+// maxADRFileBytes caps one ADR file read before parsing. ADRs are small
+// Markdown documents; a huge or special file must not exhaust memory.
+const maxADRFileBytes = 8 << 20
 
-var (
-	errADRFileSymlink  = errors.New("ADR file is a symlink")
-	errADRFileTooLarge = errors.New("ADR file exceeds the maximum size")
-	errADRFileUnsafe   = errors.New("ADR entry is not a regular file")
-)
-
-// readFileStable reads path and retries when the file changes between the
-// stat before and after the read. It returns the bytes plus the file info of
-// the stable read. Symlinks and non-regular files are rejected, and reads are
-// bounded to maxADRFileBytes.
-func readFileStable(path string) ([]byte, os.FileInfo, error) {
-	var lastErr error
-	for attempt := 0; attempt < stableReadAttempts; attempt++ {
-		before, err := os.Lstat(path)
-		if err != nil {
-			return nil, nil, err
-		}
-		if before.Mode()&os.ModeSymlink != 0 {
-			return nil, nil, errADRFileSymlink
-		}
-		if !before.Mode().IsRegular() {
-			return nil, nil, errADRFileUnsafe
-		}
-		if before.Size() > maxADRFileBytes {
-			return nil, nil, errADRFileTooLarge
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			lastErr = err
-			time.Sleep(stableReadDelay)
-			continue
-		}
-		opened, err := file.Stat()
-		if err != nil {
-			_ = file.Close()
-			lastErr = err
-			time.Sleep(stableReadDelay)
-			continue
-		}
-		if !os.SameFile(before, opened) || opened.Mode()&os.ModeSymlink != 0 || !opened.Mode().IsRegular() {
-			_ = file.Close()
-			lastErr = fmt.Errorf("file changed while it was read")
-			time.Sleep(stableReadDelay)
-			continue
-		}
-		if opened.Size() > maxADRFileBytes {
-			_ = file.Close()
-			return nil, nil, errADRFileTooLarge
-		}
-		data, readErr := io.ReadAll(io.LimitReader(file, maxADRFileBytes+1))
-		closeErr := file.Close()
-		if readErr != nil {
-			lastErr = readErr
-			time.Sleep(stableReadDelay)
-			continue
-		}
-		if closeErr != nil {
-			lastErr = closeErr
-			time.Sleep(stableReadDelay)
-			continue
-		}
-		if int64(len(data)) > maxADRFileBytes {
-			return nil, nil, errADRFileTooLarge
-		}
-		after, err := os.Lstat(path)
-		if err != nil {
-			lastErr = err
-			time.Sleep(stableReadDelay)
-			continue
-		}
-		if after.Mode()&os.ModeSymlink != 0 {
-			return nil, nil, errADRFileSymlink
-		}
-		if !after.Mode().IsRegular() {
-			return nil, nil, errADRFileUnsafe
-		}
-		if before.Size() == after.Size() && before.ModTime().Equal(after.ModTime()) && os.SameFile(before, after) {
-			return data, after, nil
-		}
-		lastErr = fmt.Errorf("file changed while it was read")
-		time.Sleep(stableReadDelay)
+// readFileStableWithinRoot reads path and retries when the file changes between
+// the stat before and after the read, rejecting links and non-regular files and
+// bounding the read to maxADRFileBytes.
+func readFileStableWithinRoot(root, path string) ([]byte, os.FileInfo, error) {
+	data, info, err := fsutil.ReadFileStableWithinRoot(root, path, maxADRFileBytes)
+	if err == nil {
+		return data, info, nil
 	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("file did not settle")
-	}
-	return nil, nil, lastErr
+	return nil, nil, err
 }
 
-// parseFileStable parses one file after a stable read. A read that never
-// settles is reported as an unstable diagnostic rather than as a parse error.
+// readFileStable is the relative-root form used by tests and helpers that
+// already validated their parent directory.
+func readFileStable(path string) ([]byte, os.FileInfo, error) {
+	return readFileStableWithinRoot(filepath.Dir(path), path)
+}
+
+// readErrorDiagnostic classifies a stable-read failure for one corpus entry.
 func readErrorDiagnostic(path string, err error) *Diagnostic {
 	switch {
-	case errors.Is(err, errADRFileSymlink), errors.Is(err, errADRFileUnsafe):
+	case errors.Is(err, fsutil.ErrUnsafePath), errors.Is(err, fsutil.ErrFileNotRegular):
 		return &Diagnostic{Path: path, Kind: DiagnosticSymlink, Message: err.Error()}
-	case errors.Is(err, errADRFileTooLarge):
+	case errors.Is(err, fsutil.ErrFileTooLarge):
 		return &Diagnostic{Path: path, Kind: DiagnosticTooLarge, Message: err.Error()}
 	case os.IsNotExist(err):
 		return &Diagnostic{Path: path, Kind: DiagnosticUnstable, Message: "file disappeared while it was read"}
@@ -183,7 +105,10 @@ func (r *FSAdrRepository) LoadWithDiagnostics() ([]*FSAdr, []Diagnostic, error) 
 	r.snapshotMu.Lock()
 	defer r.snapshotMu.Unlock()
 
-	entries, err := os.ReadDir(r.dir)
+	if err := fsutil.ValidateDirNotLinked(r.dir); err != nil {
+		return nil, nil, fmt.Errorf("read org dir: %w", err)
+	}
+	entries, err := fsutil.ReadDirWithinRoot(r.dir, r.dir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read org dir: %w", err)
 	}
@@ -229,7 +154,7 @@ func (r *FSAdrRepository) LoadWithDiagnostics() ([]*FSAdr, []Diagnostic, error) 
 			continue
 		}
 
-		data, info, readErr := readFileStable(path)
+		data, info, readErr := readFileStableWithinRoot(r.dir, path)
 		if readErr != nil {
 			diagnostics = append(diagnostics, *readErrorDiagnostic(path, readErr))
 			continue

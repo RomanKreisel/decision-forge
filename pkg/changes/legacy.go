@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/romankreisel/decision-forge/pkg/etag"
+	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // legacyEntry is the on-disk shape of the retired proposal revert journal
@@ -43,8 +44,11 @@ type legacyFile struct {
 // was already invalid). The legacy directory is removed after a successful
 // pass. It is safe to call on every startup.
 func (s *Store) MigrateLegacy(projectRoot string, targets TargetStore) error {
+	if err := fsutil.ValidateStateRoot(projectRoot); err != nil {
+		return err
+	}
 	dir := filepath.Join(projectRoot, StateDir, chatStateDir, "revert-journal")
-	entries, err := os.ReadDir(dir)
+	entries, err := fsutil.ReadDirWithinRoot(projectRoot, dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -60,7 +64,7 @@ func (s *Store) MigrateLegacy(projectRoot string, targets TargetStore) error {
 	sort.Strings(names)
 
 	for _, name := range names {
-		data, readErr := os.ReadFile(filepath.Join(dir, name))
+		data, readErr := fsutil.ReadFileWithinRoot(projectRoot, filepath.Join(dir, name))
 		if readErr != nil {
 			return fmt.Errorf("read legacy journal %s: %w", name, readErr)
 		}
@@ -102,7 +106,7 @@ func (s *Store) MigrateLegacy(projectRoot string, targets TargetStore) error {
 
 	// The entries have been converted or are unusable; drop the old directory
 	// so startup does not process it again.
-	if err := os.RemoveAll(dir); err != nil {
+	if err := fsutil.RemoveAllWithinRoot(projectRoot, dir); err != nil {
 		return fmt.Errorf("remove legacy revert journal: %w", err)
 	}
 	return nil

@@ -35,6 +35,28 @@ Out of scope:
 - vulnerabilities in third-party dependencies that are already reported
   upstream (please report those to the upstream project).
 
+## Filesystem link confinement
+
+A cloned repository, extracted archive, or shared folder is untrusted input and
+can contain symbolic links (Unix) or directory junctions (Windows, which do not
+need administrator rights). The app rejects any symlink or junction component at
+or below a trusted root: the project root, `adr_dir`, `.decision-forge`,
+`attachments/`, the `.embeddings/` and `.summaries/` caches, `templates/`, and
+export output. The root itself may be a link and is resolved internally.
+
+Runtime filesystem access goes through the root-scoped helpers in `pkg/fsutil`
+and is enforced by an AST guard test. A linked `.decision-forge`, `config.yml`,
+or `ai-settings.yml` fails closed at startup. A shared corpus whose `adr_dir` is
+itself a symlink or junction fails to load by default for backward
+compatibility with the safer rule; set `allow_linked_adr_dir: true` in
+`config.yml` to opt in. That flag is config-file only, the resolved target is
+pinned at load, and links inside the resolved corpus are still rejected.
+
+Rejecting links closes the "plant once, win later" class, not every
+check-then-open race: a local writer with access to the project can still swap
+a validated path before open/rename. Closing that requires per-component
+`openat`/`O_NOFOLLOW` hardening and is documented as a residual limit.
+
 ## Static site export
 
 `dfcli export site` and the `/export` page produce a public, unauthenticated

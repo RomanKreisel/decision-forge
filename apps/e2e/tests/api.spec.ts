@@ -1,4 +1,6 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from '@playwright/test';
 import {
@@ -46,6 +48,17 @@ import {
 } from '../helpers/api';
 import { loadState } from '../helpers/runtime';
 import { startServer } from '../helpers/server';
+
+function linkDirectoryForLinkTest(target: string, link: string): void {
+  if (process.platform === 'win32') {
+    const result = spawnSync('cmd', ['/c', 'mklink', '/J', link, target], { encoding: 'utf8' });
+    if (result.status !== 0) {
+      throw new Error(`mklink /J failed: ${result.stdout}${result.stderr}`);
+    }
+    return;
+  }
+  symlinkSync(target, link, 'dir');
+}
 
 /**
  * HTTP contract checks against the E2E server. Every mutation cleans up after
@@ -2681,6 +2694,66 @@ test.describe('External-writer safety contract', () => {
       // Remove the damaged file directly so the rest of the suite is unaffected.
       const { unlinkSync } = await import('node:fs');
       unlinkSync(filePath);
+    }
+  });
+
+  test('linked corpus, template, and attachment entries are refused without reading outside', async () => {
+    const server = await startServer();
+    const outside = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-outside-'));
+    try {
+      const configResponse = await server.api<ConfigBody>('/api/config');
+      expect(configResponse.status).toBe(200);
+      expect(configResponse.body as unknown as Record<string, unknown>).not.toHaveProperty('allowLinkedAdrDir');
+      const adrDir = path.join(server.projectDir, configResponse.body.adrDir);
+      const secret = 'OUTSIDE-LINK-SECRET';
+      const outsideFile = path.join(outside, 'secret.md');
+      writeFileSync(outsideFile, secret);
+
+      const adrId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+      writeFileSync(
+        path.join(adrDir, `linked-target_${adrId}.md`),
+        `---\nid: ${adrId}\nstatus: accepted\ndate: 2026-01-01\n---\n\n# Linked Target\n\nBody.\n`,
+      );
+      mkdirSync(path.join(adrDir, 'attachments'), { recursive: true });
+      linkDirectoryForLinkTest(outside, path.join(adrDir, 'attachments', adrId));
+      const attachment = await server.api<Record<string, unknown>>(
+        `/api/adrs/${adrId}/attachments/secret.md`,
+      );
+      expect(attachment.status).toBeGreaterThanOrEqual(400);
+      expect(attachment.status).toBeLessThan(500);
+      expect(attachment.text).not.toContain(secret);
+
+      const linkedCorpusFile = path.join(adrDir, 'linked-entry_bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.md');
+      let linkedFileCreated = false;
+      try {
+        symlinkSync(outsideFile, linkedCorpusFile);
+        linkedFileCreated = true;
+      } catch (error: unknown) {
+        if (process.platform !== 'win32') {
+          throw error;
+        }
+      }
+      if (linkedFileCreated) {
+        const linkedRead = await server.api(`/api/adrs/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff`);
+        expect(linkedRead.status).toBe(404);
+        expect(linkedRead.text).not.toContain(secret);
+        const listed = await server.api<AdrListBody>('/api/adrs');
+        expect(listed.status).toBe(200);
+        expect(listed.body.diagnostics.some(item => item.kind === 'symlink')).toBe(true);
+        expect(listed.text).not.toContain(secret);
+      }
+
+      linkDirectoryForLinkTest(outside, path.join(adrDir, 'linked-templates'));
+      writeFileSync(
+        path.join(server.projectDir, '.decision-forge', 'config.yml'),
+        'version: 1\nadr_dir: docs/adr\ntemplates:\n  - name: Default ADR template\n    path: templates/adr-template.md\n  - name: Linked template\n    path: linked-templates/secret.md\n',
+      );
+      const linkedConfig = await server.api('/api/config');
+      expect(linkedConfig.status).toBe(422);
+      expect(linkedConfig.text).not.toContain(secret);
+    } finally {
+      await server.stop();
+      rmSync(outside, { recursive: true, force: true });
     }
   });
 });
