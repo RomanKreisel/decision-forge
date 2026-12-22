@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { AdrService, AdrServiceImpl } from './adr.service';
+import { DataRefreshService } from './data-refresh.service';
 import { AdrSchemaRejectedError, PreconditionFailedError } from './errors';
 import { useHttpClientBaseUrl } from './api/testing';
 import { LogService, ConsoleLogService } from './log.service';
@@ -86,6 +87,34 @@ describe('AdrServiceImpl', () => {
 
     expectFetchUrl(0, '/api/adrs');
     expect(service.adrs.value()[0]?.title).toBe('First ADR');
+  });
+
+  it('keeps the current list while a corpus-change reload is in flight', async () => {
+    const payload = { items: mockAdrList, diagnostics: [], generation: 1 };
+    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse(payload));
+    service.adrs.reload();
+    await vi.waitFor(() => {
+      expect(service.adrs.value().length).toBe(2);
+    });
+
+    let resolveReload: (response: Response) => void = () => undefined;
+    vi.mocked(globalThis.fetch).mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        resolveReload = resolve;
+      }),
+    );
+    TestBed.inject(DataRefreshService).notifyCorpusChange();
+    TestBed.flushEffects();
+    await vi.waitFor(() => {
+      expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(2);
+    });
+
+    // The reload keeps the previous rows mounted while the request is pending.
+    expect(service.adrs.value().length).toBe(2);
+    resolveReload(mockFetchResponse({ items: [mockAdrList[0]], diagnostics: [], generation: 2 }));
+    await vi.waitFor(() => {
+      expect(service.adrs.value().length).toBe(1);
+    });
   });
 
   it('reports an error when the list request fails', async () => {

@@ -654,6 +654,9 @@ func readProjectFileTool(deps Deps) *Tool {
 			if err := decodeArgs(arguments, &args); err != nil {
 				return agent.ToolResult{}, err
 			}
+			if deps.ProjectRoot == nil {
+				return agent.ToolResult{}, fmt.Errorf("project root is not available")
+			}
 			root, err := deps.ProjectRoot()
 			if err != nil {
 				return agent.ToolResult{}, err

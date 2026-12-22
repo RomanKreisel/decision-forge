@@ -210,21 +210,12 @@ func collectMatches(line string) []LinkMatch {
 		matches = append(matches, LinkMatch{Start: m[0], End: m[1], DestStart: start, DestEnd: end, Destination: dest, Kind: kind})
 	}
 	for _, m := range inlineLinkRe.FindAllStringSubmatchIndex(line, -1) {
-		if len(m) < 4 {
-			continue
-		}
 		add(m, LinkInline)
 	}
 	for _, m := range refLinkRe.FindAllStringSubmatchIndex(line, -1) {
-		if len(m) < 4 {
-			continue
-		}
 		add(m, LinkReference)
 	}
 	for _, m := range autolinkRe.FindAllStringSubmatchIndex(line, -1) {
-		if len(m) < 4 {
-			continue
-		}
 		dest := line[m[2]:m[3]]
 		lower := strings.ToLower(dest)
 		// Keep the existing .md autolinks (ADR references and relative

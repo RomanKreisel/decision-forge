@@ -207,6 +207,7 @@ export class ChangesService {
   /** Reverts every stored change newest-first, stopping on the first conflict. */
   async revertAll(): Promise<boolean> {
     const affected = this.allAdrUuids();
+    let partial = false;
     this.busySignal.set('__all__');
     try {
       const result = await revertAllAiChanges();
@@ -216,7 +217,9 @@ export class ChangesService {
         this.log.warn('revert all failed', result.error ?? status);
         return false;
       }
-      this.errorSignal.set((result.data.failed?.length ?? 0) > 0 ? 'changes.partialRevert' : null);
+      if ((result.data.failed?.length ?? 0) > 0) {
+        partial = true;
+      }
     } catch (err) {
       this.errorSignal.set(this.mutationErrorKey(undefined));
       this.log.warn('revert all failed', err);
@@ -226,6 +229,11 @@ export class ChangesService {
     }
     this.dataRefresh.notifyChangesChange();
     await this.load();
+    // load() clears the error on success; keep the partial-revert warning so
+    // the user sees which conflicts remain. A load failure keeps its own error.
+    if (partial && this.errorSignal() === null) {
+      this.errorSignal.set('changes.partialRevert');
+    }
     this.notifyAdrWrites(affected);
     return true;
   }

@@ -71,10 +71,12 @@ func (w *Wikipedia) Search(ctx context.Context, query string) ([]Result, error) 
 	}
 	results := make([]Result, 0, len(payload.Query.Search))
 	for _, hit := range payload.Query.Search {
+		escapedTitle := url.PathEscape(strings.ReplaceAll(hit.Title, " ", "_"))
+		escapedTitle = strings.NewReplacer("%28", "(", "%29", ")").Replace(escapedTitle)
 		results = append(results, Result{
 			Title:   hit.Title,
-			URL:     "https://en.wikipedia.org/wiki/" + strings.ReplaceAll(url.PathEscape(strings.ReplaceAll(hit.Title, " ", "_")), "%28", "("),
-			Snippet: stripTags(hit.Snippet),
+			URL:     "https://en.wikipedia.org/wiki/" + escapedTitle,
+			Snippet: negativeFst.Replace(stripTags(hit.Snippet)),
 		})
 	}
 	return results, nil

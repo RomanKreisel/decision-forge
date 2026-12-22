@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
-	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // FixOptions scopes the fixer. UUIDs limits the rename step to the given
@@ -86,7 +85,7 @@ func (r *FSAdrRepository) FixCorpus(opts FixOptions) (*FixReport, error) {
 	lock.Lock()
 	defer lock.Unlock()
 
-	entries, diagnostics, err := r.LoadWithDiagnostics()
+	entries, diagnostics, err := r.loadEntries()
 	if err != nil {
 		return nil, err
 	}
@@ -108,16 +107,13 @@ func (r *FSAdrRepository) FixCorpus(opts FixOptions) (*FixReport, error) {
 		if !hasTitleMismatch(entry) {
 			continue
 		}
-		data, readErr := fsutil.ReadFileWithinRoot(r.dir, entry.Path)
+		data, readErr := adrOps.readFileWithinRoot(r.dir, entry.Path)
 		if readErr != nil {
 			return report, fmt.Errorf("read %s before rename: %w", filepath.Base(entry.Path), readErr)
 		}
 		updated := entry.ADR
 		newFilename := CanonicalFilename(&updated)
 		from := filepath.Base(entry.Path)
-		if newFilename == from {
-			continue
-		}
 		rewritten, err := r.renameFile(entry, &updated, ComputeETag(data), newFilename)
 		if err != nil {
 			return report, err
@@ -161,7 +157,7 @@ func (r *FSAdrRepository) notifyAllContentWrites() {
 		return
 	}
 	for _, entry := range entries {
-		data, err := fsutil.ReadFileWithinRoot(r.dir, entry.Path)
+		data, err := adrOps.readFileWithinRoot(r.dir, entry.Path)
 		if err != nil {
 			continue
 		}
@@ -185,7 +181,7 @@ func hasTitleMismatch(entry *FSAdr) bool {
 // supersededBy values to the target's current filename. README.md is never
 // treated as an ADR, matching rewriteReferences.
 func (r *FSAdrRepository) rewriteAllReferences() ([]string, error) {
-	entries, _, err := r.LoadWithDiagnostics()
+	entries, _, err := r.loadEntries()
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +204,7 @@ func (r *FSAdrRepository) rewriteAllReferences() ([]string, error) {
 		if strings.EqualFold(name, "README.md") {
 			continue
 		}
-		data, err := fsutil.ReadFileWithinRoot(r.dir, entry.Path)
+		data, err := adrOps.readFileWithinRoot(r.dir, entry.Path)
 		if err != nil {
 			return rewritten, fmt.Errorf("read %s for reference repair: %w", name, err)
 		}
@@ -282,7 +278,7 @@ func (r *FSAdrRepository) rewriteAllReferences() ([]string, error) {
 // remainingFindings re-lints the corpus after a fix, including the filename
 // checks that the in-memory corpus rules do not know about.
 func (r *FSAdrRepository) remainingFindings() ([]RemainingFinding, error) {
-	entries, _, err := r.LoadWithDiagnostics()
+	entries, _, err := r.loadEntries()
 	if err != nil {
 		return nil, err
 	}

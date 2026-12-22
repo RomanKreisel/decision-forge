@@ -9,9 +9,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -68,7 +66,7 @@ func SetBeforeReplaceHookForTest(fn func(path string)) func() {
 // rename so the new name survives a crash.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".df-*.tmp")
+	tmp, err := fs.createTemp(dir)
 	if err != nil {
 		return fmt.Errorf("create temp file: %w", err)
 	}
@@ -84,7 +82,7 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return failTemp(tmp, tmpPath, fmt.Errorf("sync temp file: %w", err))
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
+		_ = fs.remove(tmpPath)
 		return fmt.Errorf("close temp file: %w", err)
 	}
 
@@ -93,7 +91,7 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	}
 
 	if err := renameWithRetry(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
+		_ = fs.remove(tmpPath)
 		return err
 	}
 	syncDir(dir)
@@ -104,7 +102,7 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 // holds exactly these bytes. It reports whether the file was written, so
 // generators can leave unchanged outputs (and their mtimes) alone.
 func WriteFileIfChanged(path string, data []byte, perm os.FileMode) (bool, error) {
-	existing, err := os.ReadFile(path)
+	existing, err := fs.readFile(path)
 	switch {
 	case err == nil && bytes.Equal(existing, data):
 		return false, nil
@@ -121,15 +119,12 @@ func renameWithRetry(oldPath, newPath string) error {
 	deadline := time.Now().Add(renameRetryBudget)
 	delay := 2 * time.Millisecond
 	for attempt := 0; ; attempt++ {
-		err := os.Rename(oldPath, newPath)
+		err := fs.rename(oldPath, newPath)
 		if err == nil {
 			return nil
 		}
 		if !retryableRename(err) || time.Now().After(deadline) {
-			if retryableRename(err) {
-				return &ErrBusy{Path: newPath, Err: err}
-			}
-			return fmt.Errorf("rename temp file: %w", err)
+			return renameFailed(newPath, err)
 		}
 		jitter := time.Duration(rand.Int63n(int64(delay) + 1))
 		time.Sleep(delay + jitter)
@@ -139,46 +134,13 @@ func renameWithRetry(oldPath, newPath string) error {
 	}
 }
 
-// retryableRename reports whether a rename failure is a transient lock on
-// Windows. ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33), and
-// ERROR_ACCESS_DENIED (5) all mean "another handle is in the way right now".
-func retryableRename(err error) bool {
-	if runtime.GOOS != "windows" {
-		return false
-	}
-	var errno syscall.Errno
-	if !errors.As(err, &errno) {
-		return false
-	}
-	switch uintptr(errno) {
-	case 5, 32, 33:
-		return true
-	default:
-		return false
-	}
-}
-
-// syncDir fsyncs a directory on POSIX so a completed rename survives a crash.
-// Unsupported filesystems and Windows are best-effort no-ops.
-func syncDir(dir string) {
-	if runtime.GOOS == "windows" {
-		return
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	defer d.Close()
-	_ = d.Sync()
-}
-
 // WriteFileExclusive creates path with data and fails if the file already
 // exists. The content is written to a temp file first and linked into place,
 // so a reader never sees a partial file and two racing creates cannot both
 // succeed.
 func WriteFileExclusive(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".df-*.tmp")
+	tmp, err := fs.createTemp(dir)
 	if err != nil {
 		return fmt.Errorf("create temp file: %w", err)
 	}
@@ -193,20 +155,20 @@ func WriteFileExclusive(path string, data []byte, perm os.FileMode) error {
 		return failTemp(tmp, tmpPath, fmt.Errorf("sync temp file: %w", err))
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
+		_ = fs.remove(tmpPath)
 		return fmt.Errorf("close temp file: %w", err)
 	}
 	if beforeReplace != nil {
 		beforeReplace(path)
 	}
-	if err := os.Link(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := fs.link(tmpPath, path); err != nil {
+		_ = fs.remove(tmpPath)
 		if os.IsExist(err) {
 			return os.ErrExist
 		}
 		return fmt.Errorf("link temp file into place: %w", err)
 	}
-	_ = os.Remove(tmpPath)
+	_ = fs.remove(tmpPath)
 	syncDir(dir)
 	return nil
 }
@@ -215,7 +177,7 @@ func WriteFileExclusive(path string, data []byte, perm os.FileMode) error {
 // staleTempAge from dir and returns the removed paths. It never touches a file
 // another process is writing right now.
 func CleanStaleTemp(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+	entries, err := fs.readDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read directory for stale temp files: %w", err)
 	}
@@ -231,7 +193,7 @@ func CleanStaleTemp(dir string) ([]string, error) {
 			continue
 		}
 		path := filepath.Join(dir, name)
-		if err := os.Remove(path); err != nil {
+		if err := fs.remove(path); err != nil {
 			continue
 		}
 		removed = append(removed, path)
@@ -239,8 +201,8 @@ func CleanStaleTemp(dir string) ([]string, error) {
 	return removed, nil
 }
 
-func failTemp(tmp *os.File, tmpPath string, err error) error {
+func failTemp(tmp tempFile, tmpPath string, err error) error {
 	_ = tmp.Close()
-	_ = os.Remove(tmpPath)
+	_ = fs.remove(tmpPath)
 	return err
 }

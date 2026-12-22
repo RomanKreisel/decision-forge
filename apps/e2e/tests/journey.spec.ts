@@ -232,7 +232,11 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     // Clicking a non-title cell still opens the read view: the row overlay
     // spans the whole table row, not only the title cell. Use raw mouse
     // coordinates because the overlay deliberately intercepts the row.
-    const statusCell = await page.locator('.adr-row').first().locator('td.mat-column-status').boundingBox();
+    let statusCell: { x: number; y: number; width: number; height: number } | null = null;
+    await expect.poll(async () => {
+      statusCell = await page.locator('.adr-row').first().locator('td.mat-column-status').boundingBox();
+      return statusCell !== null;
+    }).toBe(true);
     expect(statusCell).not.toBeNull();
     await page.mouse.click(statusCell!.x + statusCell!.width / 2, statusCell!.y + statusCell!.height / 2);
     await expect(page).toHaveURL(/\/adrs\/[0-9a-f-]{36}_/);

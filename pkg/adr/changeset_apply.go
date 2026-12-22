@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // ApplyChangeSet writes a previously planned change set under the project lock.
@@ -33,7 +31,7 @@ func (r *FSAdrRepository) ApplyChangeSet(plan *ChangeSetPlan) error {
 		}
 	}
 
-	entries, diagnostics, err := r.LoadWithDiagnostics()
+	entries, diagnostics, err := r.loadEntries()
 	if err != nil {
 		return err
 	}
@@ -100,31 +98,25 @@ func (r *FSAdrRepository) ApplyChangeSet(plan *ChangeSetPlan) error {
 	}
 
 	partial := func(i int, err error) error {
-		if i < 0 || i > len(plan.Files) {
-			i = len(plan.Files)
-		}
 		return &PartialApplyError{Applied: append([]string(nil), applied...), Pending: pending[i:], Err: err}
 	}
 
 	// Creates and updates may be interleaved in the plan; report pending files
 	// in plan order even though creates are written first.
 	nextPending := func(path string) int {
-		if i, ok := fileIndex[path]; ok {
-			return i
-		}
-		return len(plan.Files)
+		return fileIndex[path]
 	}
 
 	for _, file := range creates {
 		path := filepath.Join(r.dir, file.Path)
-		if err := fsutil.WriteFileExclusiveWithinRoot(r.dir, path, []byte(file.NewContent), 0o644); err != nil {
+		if err := adrOps.writeFileExclusiveWithinRoot(r.dir, path, []byte(file.NewContent), 0o644); err != nil {
 			if err == os.ErrExist {
 				return partial(nextPending(file.Path), fmt.Errorf("%s already exists: %w", file.Path, ErrAlreadyExists))
 			}
 			return partial(nextPending(file.Path), fmt.Errorf("write %s: %w", file.Path, err))
 		}
 		if _, err := parseFileWithinRoot(r.dir, path); err != nil {
-			_ = fsutil.RemoveWithinRoot(r.dir, path)
+			_ = adrOps.removeWithinRoot(r.dir, path)
 			return partial(nextPending(file.Path), fmt.Errorf("verify %s: %w", file.Path, err))
 		}
 		applied = append(applied, file.Path)

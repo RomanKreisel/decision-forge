@@ -87,10 +87,10 @@ func (s *AttachmentStore) checkAttachmentsRoot() error {
 	if strings.TrimSpace(s.adrDir) == "" {
 		return fmt.Errorf("%w: ADR directory is empty", ErrAttachmentInvalid)
 	}
-	if err := fsutil.ValidateDirNotLinked(s.adrDir); err != nil {
+	if err := adrOps.validateDirNotLinked(s.adrDir); err != nil {
 		return fmt.Errorf("%w: ADR directory: %v", ErrAttachmentInvalid, err)
 	}
-	if _, _, err := fsutil.ResolveDirWithinRoot(s.adrDir, s.dir); err != nil {
+	if _, _, err := adrOps.resolveDirWithinRoot(s.adrDir, s.dir); err != nil {
 		return fmt.Errorf("%w: attachments directory: %v", ErrAttachmentInvalid, err)
 	}
 	return nil
@@ -103,13 +103,13 @@ func (s *AttachmentStore) ensureOwnerDir(adrUUID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := fsutil.MkdirAllWithinRoot(s.adrDir, dir, 0o755); err != nil {
+	if err := adrOps.mkdirAllWithinRoot(s.adrDir, dir, 0o755); err != nil {
 		return "", fmt.Errorf("create attachments directory: %w", err)
 	}
 	if err := s.checkAttachmentsRoot(); err != nil {
 		return "", err
 	}
-	if _, exists, err := fsutil.ResolveDirWithinRoot(s.dir, dir); err != nil {
+	if _, exists, err := adrOps.resolveDirWithinRoot(s.dir, dir); err != nil {
 		return "", fmt.Errorf("%w: owner directory: %v", ErrAttachmentInvalid, err)
 	} else if !exists {
 		return "", fmt.Errorf("%w: owner directory was not created", ErrAttachmentInvalid)
@@ -146,7 +146,7 @@ func (s *AttachmentStore) ownerDir(adrUUID string) (string, error) {
 // junction, or whose real resolved path is outside the attachments root. A
 // missing owner directory is allowed so Upload can create it.
 func checkRealOwnerDir(root, dir string) error {
-	if _, _, err := fsutil.ResolveDirWithinRoot(root, dir); err != nil {
+	if _, _, err := adrOps.resolveDirWithinRoot(root, dir); err != nil {
 		return fmt.Errorf("%w: owner directory: %v", ErrAttachmentInvalid, err)
 	}
 	return nil
@@ -187,7 +187,7 @@ func (s *AttachmentStore) List(adrUUID string) ([]Attachment, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := fsutil.ReadDirWithinRoot(s.adrDir, dir)
+	entries, err := adrOps.readDirWithinRoot(s.adrDir, dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return []Attachment{}, nil
 	}
@@ -215,7 +215,7 @@ func (s *AttachmentStore) Get(adrUUID, filename string) (*Attachment, []byte, er
 	if err != nil {
 		return nil, nil, err
 	}
-	info, err := fsutil.StatWithinRoot(s.adrDir, path)
+	info, err := adrOps.statWithinRoot(s.adrDir, path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, ErrAttachmentNotFound
 	}
@@ -228,7 +228,7 @@ func (s *AttachmentStore) Get(adrUUID, filename string) (*Attachment, []byte, er
 	if !info.Mode().IsRegular() {
 		return nil, nil, fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
 	}
-	data, err := fsutil.ReadFileWithinRoot(s.adrDir, path)
+	data, err := adrOps.readFileWithinRoot(s.adrDir, path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil, ErrAttachmentNotFound
@@ -269,7 +269,7 @@ func (s *AttachmentStore) ReplaceChecked(adrUUID, filename string, data []byte, 
 	if len(data) == 0 {
 		return nil, fmt.Errorf("%w: empty file", ErrAttachmentInvalid)
 	}
-	info, err := fsutil.StatWithinRoot(s.adrDir, path)
+	info, err := adrOps.statWithinRoot(s.adrDir, path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrAttachmentNotFound
 	}
@@ -280,7 +280,7 @@ func (s *AttachmentStore) ReplaceChecked(adrUUID, filename string, data []byte, 
 		return nil, fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
 	}
 	if ifMatch != "" {
-		current, readErr := fsutil.ReadFileWithinRoot(s.adrDir, path)
+		current, readErr := adrOps.readFileWithinRoot(s.adrDir, path)
 		if readErr != nil {
 			return nil, fmt.Errorf("read attachment: %w", readErr)
 		}
@@ -290,7 +290,7 @@ func (s *AttachmentStore) ReplaceChecked(adrUUID, filename string, data []byte, 
 		}
 	}
 	contentType, inline := sniffAttachmentType(data)
-	if err := fsutil.WriteFileAtomicWithinRoot(s.adrDir, path, data, 0o644); err != nil {
+	if err := adrOps.writeFileAtomicWithinRoot(s.adrDir, path, data, 0o644); err != nil {
 		return nil, fmt.Errorf("write attachment: %w", err)
 	}
 	return newAttachment(adrUUID, filename, data, contentType, inline), nil
@@ -318,7 +318,7 @@ func (s *AttachmentStore) RestoreChecked(adrUUID, filename string, data []byte, 
 	if err != nil {
 		return nil, err
 	}
-	current, readErr := fsutil.ReadFileWithinRoot(s.adrDir, path)
+	current, readErr := adrOps.readFileWithinRoot(s.adrDir, path)
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 		return nil, fmt.Errorf("read attachment: %w", readErr)
 	}
@@ -344,15 +344,15 @@ func (s *AttachmentStore) restoreLocked(adrUUID, filename string, data []byte) (
 	if _, err := s.ensureOwnerDir(adrUUID); err != nil {
 		return nil, err
 	}
-	if info, statErr := fsutil.StatWithinRoot(s.adrDir, path); statErr == nil && !info.Mode().IsRegular() {
+	if info, statErr := adrOps.statWithinRoot(s.adrDir, path); statErr == nil && !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
 	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-		if _, exists, dirErr := fsutil.ResolveDirWithinRoot(s.adrDir, filepath.Dir(path)); dirErr != nil || !exists {
+		if _, exists, dirErr := adrOps.resolveDirWithinRoot(s.adrDir, filepath.Dir(path)); dirErr != nil || !exists {
 			return nil, fmt.Errorf("%w: %v", ErrAttachmentInvalid, statErr)
 		}
 	}
 	contentType, inline := sniffAttachmentType(data)
-	if err := fsutil.WriteFileAtomicWithinRoot(s.adrDir, path, data, 0o644); err != nil {
+	if err := adrOps.writeFileAtomicWithinRoot(s.adrDir, path, data, 0o644); err != nil {
 		return nil, fmt.Errorf("write attachment: %w", err)
 	}
 	return newAttachment(adrUUID, filename, data, contentType, inline), nil
@@ -365,7 +365,7 @@ func (s *AttachmentStore) Rename(adrUUID, oldName, newName string) (*Attachment,
 	if err != nil {
 		return nil, err
 	}
-	info, err := fsutil.StatWithinRoot(s.adrDir, oldPath)
+	info, err := adrOps.statWithinRoot(s.adrDir, oldPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrAttachmentNotFound
 	}
@@ -388,20 +388,20 @@ func (s *AttachmentStore) Rename(adrUUID, oldName, newName string) (*Attachment,
 	if !isWithinDir(dir, newPath) {
 		return nil, fmt.Errorf("%w: path escapes owner folder", ErrAttachmentInvalid)
 	}
-	if _, err := fsutil.CheckPathWithinRoot(s.adrDir, newPath); err != nil {
+	if _, err := adrOps.checkPathWithinRoot(s.adrDir, newPath); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrAttachmentInvalid, err)
 	}
 	if filename != oldName {
-		if _, statErr := fsutil.StatWithinRoot(s.adrDir, newPath); statErr == nil {
+		if _, statErr := adrOps.statWithinRoot(s.adrDir, newPath); statErr == nil {
 			return nil, fmt.Errorf("%w: target name already exists", ErrAttachmentInvalid)
 		} else if !errors.Is(statErr, os.ErrNotExist) {
 			return nil, fmt.Errorf("%w: %v", ErrAttachmentInvalid, statErr)
 		}
 	}
-	if err := fsutil.RenameWithinRoot(s.adrDir, oldPath, newPath); err != nil {
+	if err := adrOps.renameWithinRoot(s.adrDir, oldPath, newPath); err != nil {
 		return nil, fmt.Errorf("rename attachment: %w", err)
 	}
-	data, err := fsutil.ReadFileWithinRoot(s.adrDir, newPath)
+	data, err := adrOps.readFileWithinRoot(s.adrDir, newPath)
 	if err != nil {
 		return nil, fmt.Errorf("read attachment: %w", err)
 	}
@@ -424,7 +424,7 @@ func (s *AttachmentStore) DeleteChecked(adrUUID, filename, ifMatch string) error
 	if err != nil {
 		return err
 	}
-	info, err := fsutil.StatWithinRoot(s.adrDir, path)
+	info, err := adrOps.statWithinRoot(s.adrDir, path)
 	if errors.Is(err, os.ErrNotExist) {
 		return ErrAttachmentNotFound
 	}
@@ -435,7 +435,7 @@ func (s *AttachmentStore) DeleteChecked(adrUUID, filename, ifMatch string) error
 		return fmt.Errorf("%w: not a regular file", ErrAttachmentInvalid)
 	}
 	if ifMatch != "" {
-		current, readErr := fsutil.ReadFileWithinRoot(s.adrDir, path)
+		current, readErr := adrOps.readFileWithinRoot(s.adrDir, path)
 		if readErr != nil {
 			return fmt.Errorf("read attachment: %w", readErr)
 		}
@@ -443,7 +443,7 @@ func (s *AttachmentStore) DeleteChecked(adrUUID, filename, ifMatch string) error
 			return fmt.Errorf("%w: if-match hash does not match current content", ErrAttachmentConflict)
 		}
 	}
-	if err := fsutil.RemoveWithinRoot(s.adrDir, path); err != nil {
+	if err := adrOps.removeWithinRoot(s.adrDir, path); err != nil {
 		return fmt.Errorf("remove attachment: %w", err)
 	}
 	return nil
@@ -456,14 +456,14 @@ func (s *AttachmentStore) DeleteAll(adrUUID string) error {
 	if err != nil {
 		return err
 	}
-	_, exists, err := fsutil.ResolveDirWithinRoot(s.dir, dir)
+	_, exists, err := adrOps.resolveDirWithinRoot(s.dir, dir)
 	if err != nil {
 		return fmt.Errorf("%w: owner directory: %v", ErrAttachmentInvalid, err)
 	}
 	if !exists {
 		return nil
 	}
-	if err := fsutil.RemoveAllWithinRoot(s.adrDir, dir); err != nil {
+	if err := adrOps.removeAllWithinRoot(s.adrDir, dir); err != nil {
 		return fmt.Errorf("remove attachment folder: %w", err)
 	}
 	return nil
@@ -475,7 +475,7 @@ func (s *AttachmentStore) Inventory() (AttachmentInventory, error) {
 	if err := s.checkAttachmentsRoot(); err != nil {
 		return inventory, err
 	}
-	entries, err := fsutil.ReadDirWithinRoot(s.dir, s.dir)
+	entries, err := adrOps.readDirWithinRoot(s.dir, s.dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return inventory, nil
 	}
@@ -484,7 +484,7 @@ func (s *AttachmentStore) Inventory() (AttachmentInventory, error) {
 	}
 	for _, entry := range entries {
 		entryPath := filepath.Join(s.dir, entry.Name())
-		info, lstatErr := fsutil.StatWithinRoot(s.dir, entryPath)
+		info, lstatErr := adrOps.statWithinRoot(s.dir, entryPath)
 		if lstatErr != nil {
 			continue
 		}
@@ -496,14 +496,14 @@ func (s *AttachmentStore) Inventory() (AttachmentInventory, error) {
 			if err := checkRealOwnerDir(s.dir, entryPath); err != nil {
 				continue
 			}
-			files, readErr := fsutil.ReadDirWithinRoot(s.dir, entryPath)
+			files, readErr := adrOps.readDirWithinRoot(s.dir, entryPath)
 			if readErr != nil {
 				continue
 			}
 			names := map[string]bool{}
 			for _, file := range files {
 				filePath := filepath.Join(entryPath, file.Name())
-				fileInfo, fileErr := fsutil.StatWithinRoot(s.dir, filePath)
+				fileInfo, fileErr := adrOps.statWithinRoot(s.dir, filePath)
 				if fileErr != nil || !fileInfo.Mode().IsRegular() {
 					continue
 				}
@@ -556,11 +556,11 @@ func newAttachment(owner, filename string, data []byte, contentType string, inli
 
 func readAttachment(root, owner, dir, filename string) (*Attachment, error) {
 	path := filepath.Join(dir, filename)
-	info, err := fsutil.StatWithinRoot(root, path)
+	info, err := adrOps.statWithinRoot(root, path)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, ErrAttachmentNotFound
 	}
-	data, err := fsutil.ReadFileWithinRoot(root, path)
+	data, err := adrOps.readFileWithinRoot(root, path)
 	if err != nil {
 		return nil, err
 	}
@@ -579,20 +579,20 @@ func writeUniqueAttachment(root, dir, base, ext string, data []byte) (string, er
 		}
 		filename := name + ext
 		path := filepath.Join(dir, filename)
-		file, err := fsutil.OpenFileWithinRoot(root, path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		file, err := adrOps.openFileWithinRoot(root, path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}
 		if err != nil {
 			return "", fmt.Errorf("create attachment: %w", err)
 		}
-		if _, writeErr := file.Write(data); writeErr != nil {
-			_ = file.Close()
-			_ = fsutil.RemoveWithinRoot(root, path)
+		if _, writeErr := adrOps.attachmentFileWrite(file, data); writeErr != nil {
+			_ = adrOps.attachmentFileClose(file)
+			_ = adrOps.removeWithinRoot(root, path)
 			return "", fmt.Errorf("write attachment: %w", writeErr)
 		}
-		if closeErr := file.Close(); closeErr != nil {
-			_ = fsutil.RemoveWithinRoot(root, path)
+		if closeErr := adrOps.attachmentFileClose(file); closeErr != nil {
+			_ = adrOps.removeWithinRoot(root, path)
 			return "", fmt.Errorf("write attachment: %w", closeErr)
 		}
 		return filename, nil
@@ -640,11 +640,11 @@ func sniffAttachmentType(data []byte) (string, bool) {
 }
 
 func isWithinDir(root, target string) bool {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := adrOps.absPath(root)
 	if err != nil {
 		return false
 	}
-	absTarget, err := filepath.Abs(target)
+	absTarget, err := adrOps.absPath(target)
 	if err != nil {
 		return false
 	}

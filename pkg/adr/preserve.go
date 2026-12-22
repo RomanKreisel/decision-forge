@@ -55,7 +55,7 @@ func marshalingMapping(doc *yaml.Node) (*yaml.Node, error) {
 // key is absent. Comments attached to the previous value survive.
 func setNodeValue(mapping *yaml.Node, key string, value any) error {
 	node := &yaml.Node{}
-	if err := node.Encode(value); err != nil {
+	if err := adrOps.encodeFrontmatterValue(key, node, value); err != nil {
 		return fmt.Errorf("encode frontmatter value %q: %w", key, err)
 	}
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
@@ -148,7 +148,7 @@ func marshalPreserving(a *ADR) ([]byte, error) {
 	}
 
 	var fmBuf bytes.Buffer
-	enc := yaml.NewEncoder(&fmBuf)
+	enc := adrOps.newYAMLEncoder(&fmBuf)
 	enc.SetIndent(2)
 	if err := enc.Encode(doc); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrLossyWrite, err)

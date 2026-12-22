@@ -79,6 +79,10 @@ test.describe('Web UI preferences and accessibility', () => {
 
   test('skip link moves focus to main content', async ({ page }) => {
     await gotoApp(page, '/');
+    // Wait for the initial route-change focus handler to run before focusing
+    // the skip link; otherwise a delayed NavigationEnd can move focus back to
+    // main content right after skip.focus().
+    await expect(page.locator('#main-content')).toBeFocused();
     const skip = page.locator('a.df-skip-link');
     await expect(skip).toHaveAttribute('href', '#main-content');
     await skip.focus();

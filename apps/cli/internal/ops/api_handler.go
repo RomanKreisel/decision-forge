@@ -570,6 +570,9 @@ func (h *APIHandler) attachmentStore() (*adr.AttachmentStore, error) {
 }
 
 func mapAttachmentError(err error) error {
+	if err == nil {
+		return nil
+	}
 	switch {
 	case errors.Is(err, adr.ErrAttachmentConflict):
 		return api.ProblemError(412, "attachment/conflict", err.Error())
