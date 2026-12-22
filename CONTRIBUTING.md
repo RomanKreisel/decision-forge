@@ -35,7 +35,9 @@ npm run dev         # backend watcher + Angular dev server with HMR
   `tools/` listed separately) and `npm run test:web-ui` (front-end). Locally
   the tables are printed and saved under `.cache/coverage/`; in CI they appear
   in the workflow run summary and as downloadable `coverage-go`/`coverage-web`
-  artifacts.
+  artifacts. The Pages workflow publishes the browseable HTML reports under
+  https://romankreisel.github.io/decision-forge/coverage/ on every merge to
+  `main`.
 
   While iterating, `npm run check:unit` runs everything except the E2E suite in
   about a minute (the stages run in parallel), and `npm run check:fast` runs

@@ -203,6 +203,7 @@ npm run check       # full gate: codegen, lint, ADR lint, and all tests
 - [Project page, screenshots & demo](https://romankreisel.github.io/decision-forge/)
 - [Decision records](docs/adr/)
 - [Published ADR site (static export)](https://romankreisel.github.io/decision-forge/adr/index.html)
+- [Unit-test coverage](https://romankreisel.github.io/decision-forge/coverage/)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 - [License (MIT)](LICENSE.txt)
