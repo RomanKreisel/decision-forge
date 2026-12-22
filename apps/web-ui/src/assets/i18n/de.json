@@ -71,6 +71,7 @@
     "modelOption": "{{name}} ({{id}}) · {{context}} Tokens · Eingabe {{input}}/M · Ausgabe {{output}}/M",
     "apiKeyLabel": "{{provider}}-API-Schlüssel",
     "apiKeyHint": "Wird im Schlüsselbund des Betriebssystems gespeichert und nie wieder angezeigt.",
+    "apiKeyLink": "{{provider}}-API-Schlüssel erstellen oder verwalten",
     "apiKeyScopeLabel": "Schlüsselbereich",
     "apiKeyScopeGlobal": "Global (dieser Benutzer)",
     "apiKeyScopeProject": "Dieses Projekt",

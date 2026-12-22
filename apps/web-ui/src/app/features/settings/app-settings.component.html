@@ -383,7 +383,7 @@
               (selectionChange)="setWebSearchProvider($event.value)"
             >
               @for (provider of cfg.webSearchProviders; track provider) {
-                <mat-option [value]="provider">{{ 'settings.webSearchProvider.' + provider | transloco }}</mat-option>
+                <mat-option [value]="provider">{{ webSearchProviderLabel(provider) }}</mat-option>
               }
             </mat-select>
             <mat-hint>{{ 'settings.webSearchProviderHint' | transloco }}</mat-hint>
@@ -394,6 +394,16 @@
               <h3>{{ 'settings.webSearchKeyLabel' | transloco }}</h3>
               <p class="hint">{{ 'settings.apiKeyHint' | transloco }}</p>
               <p class="hint">{{ 'settings.apiKeySaveSeparate' | transloco }}</p>
+              @if (activeWebSearchProviderKeyURL()) {
+                <p class="hint">
+                  <a
+                    class="web-search-provider-link"
+                    [href]="activeWebSearchProviderKeyURL()"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >{{ 'settings.apiKeyLink' | transloco: { provider: webSearchProviderLabel(aiWebSearchProvider()) } }}</a>
+                </p>
+              }
 
               @if (webSearchKeyStatusError()) {
                 <p class="hint warn" role="alert">{{ 'errors.config.keyStatusFailed' | transloco }}</p>
@@ -700,6 +710,16 @@
             <h3>{{ 'settings.apiKeyLabel' | transloco: { provider: providerLabel(aiProvider()) } }}</h3>
             <p class="hint">{{ 'settings.apiKeyHint' | transloco }}</p>
             <p class="hint">{{ 'settings.apiKeySaveSeparate' | transloco }}</p>
+            @if (activeProviderKeyURL()) {
+              <p class="hint">
+                <a
+                  class="ai-provider-key-link"
+                  [href]="activeProviderKeyURL()"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >{{ 'settings.apiKeyLink' | transloco: { provider: providerLabel(aiProvider()) } }}</a>
+              </p>
+            }
 
             <div class="field">
               <span class="field-label">{{ 'settings.apiKeyScopeLabel' | transloco }}</span>

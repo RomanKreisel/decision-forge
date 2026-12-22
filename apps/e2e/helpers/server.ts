@@ -18,6 +18,8 @@ export interface ServerOptions {
   init?: boolean;
   /** Existing project directory to serve instead of creating one. */
   projectDir?: string;
+  /** Extra environment for `dfcli init` and `dfcli web` (for example a key fallback). */
+  env?: NodeJS.ProcessEnv;
   /**
    * Leave the one-time session bootstrap to the browser, so a test can load
    * the real `#bootstrap=` fragment. `cookie` stays empty and `api` requests
@@ -48,7 +50,7 @@ export interface ScratchServer {
  */
 export async function startServer(options: ServerOptions = {}): Promise<ScratchServer> {
   const state = loadState();
-  const env = { DECISION_FORGE_USER_CONFIG_DIR: state.userConfigDir };
+  const env = { DECISION_FORGE_USER_CONFIG_DIR: state.userConfigDir, ...options.env };
   const ownProject = options.projectDir === undefined;
   const projectDir = options.projectDir ?? mkdtempSync(path.join(os.tmpdir(), 'df-e2e-server-'));
   if (ownProject && options.init !== false) {

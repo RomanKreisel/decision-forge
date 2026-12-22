@@ -24,7 +24,6 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/romankreisel/decision-forge/pkg/rag"
-	"github.com/romankreisel/decision-forge/pkg/secrets"
 	"github.com/romankreisel/decision-forge/pkg/websearch"
 )
 
@@ -147,8 +146,9 @@ func (h *APIHandler) chatRegistryFactory(wiring *chatWiring, run tools.RunInfo) 
 }
 
 // chatWebSearch resolves the configured web-search provider for one run. The
-// Wikipedia provider needs no key; Tavily reads the "tavily" keychain
-// account, and a missing key disables search (fetch stays available).
+// Wikipedia provider needs no key; Tavily reads this project's keychain
+// account and then falls back to TAVILY_API_KEY, and a missing key disables
+// search (fetch stays available).
 func (h *APIHandler) chatWebSearch() *websearch.Service {
 	cfg, err := h.loadConfig()
 	if err != nil {
@@ -157,10 +157,8 @@ func (h *APIHandler) chatWebSearch() *websearch.Service {
 	var search websearch.SearchProvider
 	switch cfg.AIWebSearchProvider {
 	case string(websearch.ProviderTavily):
-		if h.secrets != nil {
-			if key, keyErr := h.secrets.Get(secrets.WebSearchKeyAccount(string(websearch.ProviderTavily))); keyErr == nil && key != "" {
-				search = websearch.NewTavily(key)
-			}
+		if key, ok := h.resolvedWebSearchKey(cfg); ok {
+			search = websearch.NewTavily(key)
 		}
 	default:
 		search = websearch.NewWikipedia()

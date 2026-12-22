@@ -14,12 +14,13 @@ export interface ConfigResource {
   etag: string;
 }
 
-function normalizeConfig(config: Omit<ProjectConfig, 'labels' | 'templates' | 'serverPrompts' | 'supportedAiProviders' | 'webSearchProviders' | 'aiProviderDescriptors'> & {
+function normalizeConfig(config: Omit<ProjectConfig, 'labels' | 'templates' | 'serverPrompts' | 'supportedAiProviders' | 'webSearchProviders' | 'webSearchProviderDescriptors' | 'aiProviderDescriptors'> & {
   labels: string[] | null;
   templates: ProjectConfig['templates'] | null;
   serverPrompts: ProjectConfig['serverPrompts'] | null;
   supportedAiProviders: string[] | null;
   webSearchProviders: string[] | null;
+  webSearchProviderDescriptors?: ProjectConfig['webSearchProviderDescriptors'] | null;
   aiProviderDefaults?: ProjectConfig['aiProviderDefaults'] | null;
   aiProviderDescriptors?: ProjectConfig['aiProviderDescriptors'] | null;
 }): ProjectConfig {
@@ -30,6 +31,7 @@ function normalizeConfig(config: Omit<ProjectConfig, 'labels' | 'templates' | 's
     serverPrompts: config.serverPrompts ?? [],
     supportedAiProviders: config.supportedAiProviders ?? [],
     webSearchProviders: config.webSearchProviders ?? [],
+    webSearchProviderDescriptors: config.webSearchProviderDescriptors ?? [],
     aiProviderDefaults: config.aiProviderDefaults ?? {},
     aiProviderDescriptors: config.aiProviderDescriptors ?? [],
   };

@@ -1,7 +1,8 @@
-import type { AiKeyStatusBody, AiModelBody, AiPromptBody, AiProviderDescriptorBody, AiTestResultBody, ConfigBody, ConfigTemplateRefBody, WebSearchKeyStatusBody } from '../api/generated';
+import type { AiKeyStatusBody, AiModelBody, AiPromptBody, AiProviderDescriptorBody, AiTestResultBody, ConfigBody, ConfigTemplateRefBody, WebSearchKeyStatusBody, WebSearchProviderDescriptorBody } from '../api/generated';
 
 export type ProjectConfigTemplate = ConfigTemplateRefBody;
 export type AiProviderDescriptor = AiProviderDescriptorBody;
+export type WebSearchProviderDescriptor = WebSearchProviderDescriptorBody;
 
 /** The project configuration as loaded from the API, with list fields normalized. */
 export type ProjectConfig = Omit<
@@ -10,6 +11,7 @@ export type ProjectConfig = Omit<
   | 'serverPrompts'
   | 'supportedAiProviders'
   | 'webSearchProviders'
+  | 'webSearchProviderDescriptors'
   | 'aiProvider'
   | 'aiOpencodePlan'
   | 'aiKeyScope'
@@ -28,6 +30,7 @@ export type ProjectConfig = Omit<
   serverPrompts: AiPromptBody[];
   supportedAiProviders: string[];
   webSearchProviders: string[];
+  webSearchProviderDescriptors: WebSearchProviderDescriptor[];
 };
 
 /** Read-only model defaults for one provider. */

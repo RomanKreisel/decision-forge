@@ -151,9 +151,10 @@ func readProjectConfig(t *testing.T, root string) string {
 }
 
 type configTestServer struct {
-	srv   *httptest.Server
-	root  string
-	store *secrets.MemoryStore
+	srv     *httptest.Server
+	root    string
+	store   *secrets.MemoryStore
+	handler *APIHandler
 }
 
 func newConfigTestServer(t *testing.T, contents string) *configTestServer {
@@ -161,6 +162,13 @@ func newConfigTestServer(t *testing.T, contents string) *configTestServer {
 	root := t.TempDir()
 	writeProjectConfig(t, root, contents)
 	return newConfigTestServerAt(t, root)
+}
+
+func newConfigTestServerWithStore(t *testing.T, contents string, store *secrets.MemoryStore) *configTestServer {
+	t.Helper()
+	root := t.TempDir()
+	writeProjectConfig(t, root, contents)
+	return newConfigTestServerAtStore(t, root, store)
 }
 
 func newConfigTestServerWithAI(t *testing.T, contents, aiContents string) *configTestServer {
@@ -187,13 +195,17 @@ func newConfigTestServerRaw(t *testing.T, contents string) *configTestServer {
 
 func newConfigTestServerAt(t *testing.T, root string) *configTestServer {
 	t.Helper()
+	return newConfigTestServerAtStore(t, root, secrets.NewMemoryStore())
+}
+
+func newConfigTestServerAtStore(t *testing.T, root string, store *secrets.MemoryStore) *configTestServer {
+	t.Helper()
 	startup, err := config.Load(root)
 	if err != nil {
 		t.Fatalf("load startup config: %v", err)
 	}
 	repo := adr.NewFSAdrRepository(startup.AdrDirAbs(root))
-	store := secrets.NewMemoryStore()
-	router, _, err := api.NewRouter(NewAPIHandler(repo,
+	handler := NewAPIHandler(repo,
 		WithProjectConfig(root),
 		WithSecretStore(store),
 		// Config API tests must not depend on a live provider catalog. A nil
@@ -202,13 +214,14 @@ func newConfigTestServerAt(t *testing.T, root string) *configTestServer {
 		WithAIProviderFactory(func(_ context.Context, cfg aiRuntimeFactoryConfig) (*aiRuntime, error) {
 			return &aiRuntime{ProviderName: cfg.Provider, Plan: cfg.Plan}, nil
 		}),
-	))
+	)
+	router, _, err := api.NewRouter(handler)
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
-	return &configTestServer{srv: srv, root: root, store: store}
+	return &configTestServer{srv: srv, root: root, store: store, handler: handler}
 }
 
 func getConfigBody(t *testing.T, ts *configTestServer) (api.ConfigBody, string) {
@@ -299,14 +312,27 @@ func TestConfig_GetRoundTrip(t *testing.T) {
 	for _, descriptor := range cfg.AIProviderDescriptors {
 		descriptors[descriptor.ID] = descriptor
 	}
-	if openRouter, ok := descriptors[config.ProviderOpenRouter]; !ok || !openRouter.Selectable || openRouter.LabelKey == "" || openRouter.Keyless {
-		t.Errorf("OpenRouter descriptor = %+v, want selectable labelled keyed provider", openRouter)
+	if openRouter, ok := descriptors[config.ProviderOpenRouter]; !ok || !openRouter.Selectable || openRouter.LabelKey == "" || openRouter.Keyless || openRouter.KeyURL != "https://openrouter.ai/keys" {
+		t.Errorf("OpenRouter descriptor = %+v, want selectable labelled keyed provider with its key page", openRouter)
 	}
-	if openCode, ok := descriptors[config.ProviderOpenCode]; !ok || !openCode.Selectable || openCode.DefaultPlan != config.OpenCodePlanGo || len(openCode.Plans) != 2 || len(openCode.PlanLabelKeys) != 2 {
-		t.Errorf("OpenCode descriptor = %+v, want selectable provider with plans and label keys", openCode)
+	if openCode, ok := descriptors[config.ProviderOpenCode]; !ok || !openCode.Selectable || openCode.DefaultPlan != config.OpenCodePlanGo || len(openCode.Plans) != 2 || len(openCode.PlanLabelKeys) != 2 || openCode.KeyURL != "https://opencode.ai/auth" {
+		t.Errorf("OpenCode descriptor = %+v, want selectable provider with plans, label keys, and its key page", openCode)
 	}
-	if fake, ok := descriptors[config.ProviderFake]; !ok || fake.Selectable || !fake.Keyless {
+	if fake, ok := descriptors[config.ProviderFake]; !ok || fake.Selectable || !fake.Keyless || fake.KeyURL != "" {
 		t.Errorf("fake descriptor = %+v, want config-only keyless provider", fake)
+	}
+	if len(cfg.WebSearchProviderDescriptors) != len(config.WebSearchProviderDescriptors()) {
+		t.Errorf("webSearchProviderDescriptors = %+v, want one per web-search provider", cfg.WebSearchProviderDescriptors)
+	}
+	webDescriptors := make(map[string]api.WebSearchProviderDescriptorBody, len(cfg.WebSearchProviderDescriptors))
+	for _, descriptor := range cfg.WebSearchProviderDescriptors {
+		webDescriptors[descriptor.ID] = descriptor
+	}
+	if wikipedia, ok := webDescriptors[config.DefaultAIWebSearchProvider]; !ok || wikipedia.RequiresKey || wikipedia.KeyURL != "" {
+		t.Errorf("Wikipedia descriptor = %+v, want a keyless provider without a key page", wikipedia)
+	}
+	if tavily, ok := webDescriptors[config.WebSearchProviderTavily]; !ok || !tavily.RequiresKey || tavily.KeyURL != "https://app.tavily.com/home" {
+		t.Errorf("Tavily descriptor = %+v, want a key-backed provider with its key page", tavily)
 	}
 	untrustedRule := false
 	for _, prompt := range cfg.ServerPrompts {
@@ -899,8 +925,14 @@ func getWebSearchKeyStatus(t *testing.T, ts *configTestServer) (api.WebSearchKey
 }
 
 func TestWebSearchKey_StatusSetDelete(t *testing.T) {
+	t.Setenv(config.TavilyAPIKeyEnv, "")
 	const sentinel = "tavily-sentinel-secret-value"
 	ts := newConfigTestServer(t, "version: 1\nadr_dir: docs/adr\nai_provider: openrouter\n")
+	cfg, err := config.Load(ts.root)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	projectAccount := secrets.WebSearchKeyAccount(cfg.ProjectID, config.WebSearchProviderTavily)
 
 	status, _ := getWebSearchKeyStatus(t, ts)
 	if status.Provider != "tavily" || status.Configured {
@@ -920,8 +952,11 @@ func TestWebSearchKey_StatusSetDelete(t *testing.T) {
 	if strings.Contains(string(body), sentinel) {
 		t.Errorf("PUT response leaks the key: %s", body)
 	}
-	if set, err := ts.store.IsSet(secrets.WebSearchKeyAccount("tavily")); err != nil || !set {
-		t.Errorf("web-search key set = %v, err = %v, want true", set, err)
+	if set, err := ts.store.IsSet(projectAccount); err != nil || !set {
+		t.Errorf("project web-search key set = %v, err = %v, want true", set, err)
+	}
+	if set, err := ts.store.IsSet("tavily"); err != nil || set {
+		t.Errorf("bare tavily account set = %v, err = %v, want false", set, err)
 	}
 
 	status, raw := getWebSearchKeyStatus(t, ts)
@@ -954,12 +989,116 @@ func TestWebSearchKey_StatusSetDelete(t *testing.T) {
 	if status.Configured {
 		t.Error("configured = true after delete")
 	}
+	if set, err := ts.store.IsSet(projectAccount); err != nil || set {
+		t.Errorf("project web-search key set after delete = %v, err = %v, want false", set, err)
+	}
 	if resp, body := doJSON(t, http.MethodDelete, ts.srv.URL+"/api/config/web-search-key", nil, nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("second DELETE status = %d, want an idempotent 200, body = %s", resp.StatusCode, body)
 	}
 }
 
-func TestChatWebSearch_TavilyReadsStoredKey(t *testing.T) {
+func TestWebSearchKey_EnvFallbackAndProjectIsolation(t *testing.T) {
+	t.Setenv(config.TavilyAPIKeyEnv, "")
+	store := secrets.NewMemoryStore()
+	ts := newConfigTestServerWithStore(t, "version: 1\nadr_dir: docs/adr\n", store)
+	other := newConfigTestServerWithStore(t, "version: 1\nadr_dir: docs/adr\n", store)
+
+	resp, body := doJSON(t, http.MethodPut, ts.srv.URL+"/api/config/web-search-key",
+		api.SetWebSearchKeyBody{APIKey: "project-sentinel"}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), "project-sentinel") {
+		t.Errorf("PUT response leaks the key: %s", body)
+	}
+	otherStatus, _ := getWebSearchKeyStatus(t, other)
+	if otherStatus.Configured {
+		t.Errorf("other project status = %+v, want not configured", otherStatus)
+	}
+
+	const envSentinel = "tavily-env-sentinel-secret"
+	t.Setenv(config.TavilyAPIKeyEnv, envSentinel)
+	envStatus, raw := getWebSearchKeyStatus(t, other)
+	if envStatus.Provider != "tavily" || !envStatus.Configured {
+		t.Errorf("env fallback status = %+v, want tavily/configured", envStatus)
+	}
+	if strings.Contains(string(raw), envSentinel) {
+		t.Errorf("env fallback status leaks the key: %s", raw)
+	}
+
+	cfg, err := config.Load(other.root)
+	if err != nil {
+		t.Fatalf("load other config: %v", err)
+	}
+	if key, ok := other.handler.resolvedWebSearchKey(cfg); !ok || key != envSentinel {
+		t.Errorf("resolvedWebSearchKey = (%q, %v), want environment fallback", key, ok)
+	}
+	account := secrets.WebSearchKeyAccount(cfg.ProjectID, config.WebSearchProviderTavily)
+	if err := other.store.Set(account, "stored-overrides-env"); err != nil {
+		t.Fatalf("set stored key: %v", err)
+	}
+	if key, ok := other.handler.resolvedWebSearchKey(cfg); !ok || key != "stored-overrides-env" {
+		t.Errorf("resolvedWebSearchKey = (%q, %v), want the stored project key", key, ok)
+	}
+
+	deleteResp, deleteBody := doJSON(t, http.MethodDelete, other.srv.URL+"/api/config/web-search-key", nil, nil)
+	if deleteResp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE status = %d, body = %s", deleteResp.StatusCode, deleteBody)
+	}
+	var deleted api.WebSearchKeyStatusBody
+	if err := json.Unmarshal(deleteBody, &deleted); err != nil {
+		t.Fatalf("decode delete status: %v", err)
+	}
+	if !deleted.Configured {
+		t.Errorf("delete status = %+v, want configured via environment fallback", deleted)
+	}
+	if strings.Contains(string(deleteBody), envSentinel) {
+		t.Errorf("delete response leaks the environment key: %s", deleteBody)
+	}
+}
+
+func TestWebSearchKey_GetDoesNotCreateProjectID(t *testing.T) {
+	t.Setenv(config.TavilyAPIKeyEnv, "")
+	ts := newConfigTestServerRaw(t, "version: 1\nadr_dir: docs/adr\n")
+
+	status, body := getWebSearchKeyStatus(t, ts)
+	if status.Provider != "tavily" || status.Configured {
+		t.Errorf("status = %+v, want tavily/not configured, body = %s", status, body)
+	}
+	cfg, err := config.Load(ts.root)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if cfg.ProjectID != "" {
+		t.Fatalf("GET generated a project ID: %q", cfg.ProjectID)
+	}
+}
+
+func TestWebSearchKey_SetGeneratesProjectID(t *testing.T) {
+	t.Setenv(config.TavilyAPIKeyEnv, "")
+	ts := newConfigTestServerRaw(t, "version: 1\nadr_dir: docs/adr\n")
+	if err := os.MkdirAll(filepath.Join(ts.root, "docs", "adr"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := doJSON(t, http.MethodPut, ts.srv.URL+"/api/config/web-search-key",
+		api.SetWebSearchKeyBody{APIKey: "project-secret"}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", resp.StatusCode, body)
+	}
+	cfg, err := config.Load(ts.root)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if _, err := uuid.Parse(cfg.ProjectID); err != nil {
+		t.Fatalf("project ID = %q, want a generated UUID: %v", cfg.ProjectID, err)
+	}
+	if set, err := ts.store.IsSet(secrets.WebSearchKeyAccount(cfg.ProjectID, config.WebSearchProviderTavily)); err != nil || !set {
+		t.Errorf("project web-search key set = %v, err = %v, want true", set, err)
+	}
+}
+
+func TestChatWebSearch_TavilyReadsStoredProjectKeyAndEnvFallback(t *testing.T) {
+	t.Setenv(config.TavilyAPIKeyEnv, "")
 	root := t.TempDir()
 	writeProjectConfig(t, root, "version: 1\nadr_dir: docs/adr\nai_web_search_provider: tavily\n")
 	startup, err := config.Load(root)
@@ -971,13 +1110,31 @@ func TestChatWebSearch_TavilyReadsStoredKey(t *testing.T) {
 	handler := NewAPIHandler(repo, WithProjectConfig(root), WithSecretStore(store))
 
 	if handler.chatWebSearch().SearchAvailable() {
-		t.Fatal("Tavily search is available without a stored key")
+		t.Fatal("Tavily search is available without a stored or environment key")
 	}
-	if err := store.Set(secrets.WebSearchKeyAccount("tavily"), "tavily-key"); err != nil {
-		t.Fatalf("store tavily key: %v", err)
+	if err := store.Set("tavily", "legacy-bare-key"); err != nil {
+		t.Fatalf("store bare tavily key: %v", err)
+	}
+	if handler.chatWebSearch().SearchAvailable() {
+		t.Fatal("Tavily search read the legacy bare account instead of the project account")
+	}
+	if err := store.Set(secrets.WebSearchKeyAccount(startup.ProjectID, config.WebSearchProviderTavily), "tavily-key"); err != nil {
+		t.Fatalf("store project tavily key: %v", err)
 	}
 	if !handler.chatWebSearch().SearchAvailable() {
-		t.Fatal("Tavily search is unavailable with a stored key")
+		t.Fatal("Tavily search is unavailable with a stored project key")
+	}
+
+	t.Setenv(config.TavilyAPIKeyEnv, "tavily-env-key")
+	envRoot := t.TempDir()
+	writeProjectConfig(t, envRoot, "version: 1\nadr_dir: docs/adr\nai_web_search_provider: tavily\n")
+	envStartup, err := config.Load(envRoot)
+	if err != nil {
+		t.Fatalf("load env startup config: %v", err)
+	}
+	envHandler := NewAPIHandler(adr.NewFSAdrRepository(envStartup.AdrDirAbs(envRoot)), WithProjectConfig(envRoot), WithSecretStore(secrets.NewMemoryStore()))
+	if !envHandler.chatWebSearch().SearchAvailable() {
+		t.Fatal("Tavily search is unavailable with TAVILY_API_KEY set")
 	}
 }
 

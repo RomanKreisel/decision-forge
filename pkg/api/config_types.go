@@ -52,6 +52,7 @@ type AIProviderDefaultsBody struct {
 type AIProviderDescriptorBody struct {
 	ID            string                 `json:"id" doc:"Stable provider identifier"`
 	LabelKey      string                 `json:"labelKey,omitempty" doc:"UI translation key for the provider label"`
+	KeyURL        string                 `json:"keyURL,omitempty" doc:"Provider page where an API key can be created or managed"`
 	Defaults      AIProviderDefaultsBody `json:"defaults" doc:"Default models for this provider"`
 	DefaultPlan   string                 `json:"defaultPlan,omitempty" doc:"Default plan for providers with selectable plans"`
 	Plans         []string               `json:"plans,omitempty" doc:"Supported plans for this provider"`
@@ -60,41 +61,51 @@ type AIProviderDescriptorBody struct {
 	Keyless       bool                   `json:"keyless,omitempty" doc:"Whether the provider needs no API key (tests/demo only)"`
 }
 
+// WebSearchProviderDescriptorBody is read-only web-search provider metadata
+// used by Settings for labels and provider key links.
+type WebSearchProviderDescriptorBody struct {
+	ID          string `json:"id" doc:"Stable web-search provider identifier"`
+	LabelKey    string `json:"labelKey,omitempty" doc:"UI translation key for the provider label"`
+	KeyURL      string `json:"keyURL,omitempty" doc:"Provider page where an API key can be created or managed"`
+	RequiresKey bool   `json:"requiresKey" doc:"Whether the provider needs an API key"`
+}
+
 // ConfigBody is the project configuration editable from the web UI.
 type ConfigBody struct {
-	Version                 int                               `json:"version" doc:"Config schema version (read-only metadata)"`
-	ProjectID               string                            `json:"projectId" doc:"Stable project UUID used to scope project-local AI keys (read-only)"`
-	AdrDir                  string                            `json:"adrDir" doc:"ADR directory relative to the project root"`
-	Templates               []ConfigTemplateRefBody           `json:"templates" doc:"Configured ADR templates"`
-	Labels                  []string                          `json:"labels" doc:"Project label taxonomy; an empty list disables labels"`
-	AIProvider              string                            `json:"aiProvider" doc:"Selected AI provider; empty until the user chooses one"`
-	AIOpencodePlan          string                            `json:"aiOpencodePlan" doc:"OpenCode plan used when aiProvider is opencode"`
-	AIKeyScope              string                            `json:"aiKeyScope" enum:"global,project" doc:"Keychain account scope for the selected provider (global or project)"`
-	AIProviderDefaults      map[string]AIProviderDefaultsBody `json:"aiProviderDefaults" required:"false" doc:"Read-only per-provider model defaults"`
-	AIEnabled               bool                              `json:"aiEnabled" doc:"Whether project AI features are enabled"`
-	AIEmbeddingModel        string                            `json:"aiEmbeddingModel" doc:"Embedding model used to embed complete ADRs and chat search queries"`
-	AIChatModel             string                            `json:"aiChatModel" doc:"Chat model used by the assistant for the selected provider"`
-	AISummaryModel          string                            `json:"aiSummaryModel" doc:"Model used to generate cached ADR summaries and labels for the selected provider"`
-	AIChatSystemPrompt      string                            `json:"aiChatSystemPrompt" doc:"Chat system prompt; fixed tool rules remain server-owned"`
-	AICompactionPrompt      string                            `json:"aiCompactionPrompt" required:"false" doc:"Non-streaming compaction prompt"`
-	AISearchModel           string                            `json:"aiSearchModel" doc:"Model used to re-order semantic-search candidates and write an optional answer"`
-	AISearchPrompt          string                            `json:"aiSearchPrompt" doc:"Editable prompt for the semantic-search rerank stage"`
-	AISearchAnswerPrompt    string                            `json:"aiSearchAnswerPrompt" doc:"Editable prompt for the semantic-search answer stage"`
-	AICostCapUSD            float64                           `json:"aiCostCapUsd" doc:"Editable per-run cost cap in USD; 0 disables the cap"`
-	AIRunTimeoutSeconds     int                               `json:"aiRunTimeoutSeconds" doc:"Editable per-run wall-clock timeout in seconds; 0 disables the timeout"`
-	AIWebSearchProvider     string                            `json:"aiWebSearchProvider" enum:"wikipedia,tavily" doc:"Web-search provider used by the chat web_search tool"`
-	Attachments             ConfigAttachmentsBody             `json:"attachments" doc:"Attachment policy"`
-	WatcherEnabled          *bool                             `json:"watcherEnabled" required:"false" doc:"Whether the corpus watcher and corpus.changed events are enabled (default true)"`
-	SidecarAutoUpdate       bool                              `json:"sidecarAutoUpdate" doc:"Whether the web server automatically updates missing or outdated sidecars in the background (default true)"`
-	WatcherDebounceMS       int                               `json:"watcherDebounceMs" required:"false" doc:"Quiet window in milliseconds before a corpus.changed event (default 250)"`
-	AIAutoKeepOldestChanges bool                              `json:"aiAutoKeepOldestChanges" required:"false" doc:"Keep the oldest pending change when the undo cap is reached (default true)"`
-	PendingChangeLimit      int                               `json:"pendingChangeLimit" required:"false" doc:"Pending change-set count at which the auto-keep policy starts"`
-	PromptDefaults          AIPromptDefaultsBody              `json:"promptDefaults" required:"false" doc:"Built-in defaults for the editable prompts"`
-	PromptLimits            AIPromptLimitsBody                `json:"promptLimits" required:"false" doc:"Enforced UTF-8 byte limits for the editable prompts"`
-	ServerPrompts           []AIPromptBody                    `json:"serverPrompts" doc:"Read-only built-in and fixed AI prompts"`
-	WebSearchProviders      []string                          `json:"webSearchProviders" doc:"Web-search providers supported by this build (read-only metadata)"`
-	SupportedAIProviders    []string                          `json:"supportedAiProviders" doc:"AI providers supported by this build (read-only metadata)"`
-	AIProviderDescriptors   []AIProviderDescriptorBody        `json:"aiProviderDescriptors" required:"false" doc:"Provider metadata for the Settings picker (read-only)"`
+	Version                      int                               `json:"version" doc:"Config schema version (read-only metadata)"`
+	ProjectID                    string                            `json:"projectId" doc:"Stable project UUID used to scope project-local AI keys (read-only)"`
+	AdrDir                       string                            `json:"adrDir" doc:"ADR directory relative to the project root"`
+	Templates                    []ConfigTemplateRefBody           `json:"templates" doc:"Configured ADR templates"`
+	Labels                       []string                          `json:"labels" doc:"Project label taxonomy; an empty list disables labels"`
+	AIProvider                   string                            `json:"aiProvider" doc:"Selected AI provider; empty until the user chooses one"`
+	AIOpencodePlan               string                            `json:"aiOpencodePlan" doc:"OpenCode plan used when aiProvider is opencode"`
+	AIKeyScope                   string                            `json:"aiKeyScope" enum:"global,project" doc:"Keychain account scope for the selected provider (global or project)"`
+	AIProviderDefaults           map[string]AIProviderDefaultsBody `json:"aiProviderDefaults" required:"false" doc:"Read-only per-provider model defaults"`
+	AIEnabled                    bool                              `json:"aiEnabled" doc:"Whether project AI features are enabled"`
+	AIEmbeddingModel             string                            `json:"aiEmbeddingModel" doc:"Embedding model used to embed complete ADRs and chat search queries"`
+	AIChatModel                  string                            `json:"aiChatModel" doc:"Chat model used by the assistant for the selected provider"`
+	AISummaryModel               string                            `json:"aiSummaryModel" doc:"Model used to generate cached ADR summaries and labels for the selected provider"`
+	AIChatSystemPrompt           string                            `json:"aiChatSystemPrompt" doc:"Chat system prompt; fixed tool rules remain server-owned"`
+	AICompactionPrompt           string                            `json:"aiCompactionPrompt" required:"false" doc:"Non-streaming compaction prompt"`
+	AISearchModel                string                            `json:"aiSearchModel" doc:"Model used to re-order semantic-search candidates and write an optional answer"`
+	AISearchPrompt               string                            `json:"aiSearchPrompt" doc:"Editable prompt for the semantic-search rerank stage"`
+	AISearchAnswerPrompt         string                            `json:"aiSearchAnswerPrompt" doc:"Editable prompt for the semantic-search answer stage"`
+	AICostCapUSD                 float64                           `json:"aiCostCapUsd" doc:"Editable per-run cost cap in USD; 0 disables the cap"`
+	AIRunTimeoutSeconds          int                               `json:"aiRunTimeoutSeconds" doc:"Editable per-run wall-clock timeout in seconds; 0 disables the timeout"`
+	AIWebSearchProvider          string                            `json:"aiWebSearchProvider" enum:"wikipedia,tavily" doc:"Web-search provider used by the chat web_search tool"`
+	Attachments                  ConfigAttachmentsBody             `json:"attachments" doc:"Attachment policy"`
+	WatcherEnabled               *bool                             `json:"watcherEnabled" required:"false" doc:"Whether the corpus watcher and corpus.changed events are enabled (default true)"`
+	SidecarAutoUpdate            bool                              `json:"sidecarAutoUpdate" doc:"Whether the web server automatically updates missing or outdated sidecars in the background (default true)"`
+	WatcherDebounceMS            int                               `json:"watcherDebounceMs" required:"false" doc:"Quiet window in milliseconds before a corpus.changed event (default 250)"`
+	AIAutoKeepOldestChanges      bool                              `json:"aiAutoKeepOldestChanges" required:"false" doc:"Keep the oldest pending change when the undo cap is reached (default true)"`
+	PendingChangeLimit           int                               `json:"pendingChangeLimit" required:"false" doc:"Pending change-set count at which the auto-keep policy starts"`
+	PromptDefaults               AIPromptDefaultsBody              `json:"promptDefaults" required:"false" doc:"Built-in defaults for the editable prompts"`
+	PromptLimits                 AIPromptLimitsBody                `json:"promptLimits" required:"false" doc:"Enforced UTF-8 byte limits for the editable prompts"`
+	ServerPrompts                []AIPromptBody                    `json:"serverPrompts" doc:"Read-only built-in and fixed AI prompts"`
+	WebSearchProviders           []string                          `json:"webSearchProviders" doc:"Web-search providers supported by this build (read-only metadata)"`
+	WebSearchProviderDescriptors []WebSearchProviderDescriptorBody `json:"webSearchProviderDescriptors" required:"false" doc:"Web-search provider metadata for Settings labels and key links (read-only)"`
+	SupportedAIProviders         []string                          `json:"supportedAiProviders" doc:"AI providers supported by this build (read-only metadata)"`
+	AIProviderDescriptors        []AIProviderDescriptorBody        `json:"aiProviderDescriptors" required:"false" doc:"Provider metadata for the Settings picker (read-only)"`
 }
 
 // TransformSchema fills the provider and plan enum values from the provider

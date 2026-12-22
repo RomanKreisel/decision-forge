@@ -96,6 +96,16 @@ func ProviderEnvKey(providerID string) string {
 	return descriptor.EnvKey
 }
 
+// ProviderKeyURL returns the provider page where users can create or manage
+// an API key, or "" when the provider publishes no such page.
+func ProviderKeyURL(providerID string) string {
+	descriptor, ok := provider.DescriptorFor(providerID)
+	if !ok {
+		return ""
+	}
+	return descriptor.KeyURL
+}
+
 // ProviderKeyless reports whether a provider needs no API key (fake/test mode).
 func ProviderKeyless(providerID string) bool {
 	descriptor, ok := provider.DescriptorFor(providerID)
@@ -211,8 +221,66 @@ const DefaultAIRunTimeoutSeconds = 1800
 // config omits ai_web_search_provider.
 const DefaultAIWebSearchProvider = "wikipedia"
 
+// WebSearchProviderTavily is the key-backed web-search provider.
+const WebSearchProviderTavily = "tavily"
+
+// TavilyAPIKeyEnv is the process-wide environment fallback for the Tavily
+// web-search key. It carries no project ID and is shared by every project on
+// the host; a stored project-scoped keychain entry takes precedence.
+const TavilyAPIKeyEnv = "TAVILY_API_KEY"
+
+// WebSearchProviderDescriptor describes one web-search provider for config
+// validation and Settings metadata.
+type WebSearchProviderDescriptor struct {
+	ID          string
+	LabelKey    string
+	KeyURL      string
+	EnvKey      string
+	RequiresKey bool
+}
+
+var webSearchProviderDescriptors = []WebSearchProviderDescriptor{
+	{
+		ID:       DefaultAIWebSearchProvider,
+		LabelKey: "settings.webSearchProvider.wikipedia",
+	},
+	{
+		ID:          WebSearchProviderTavily,
+		LabelKey:    "settings.webSearchProvider.tavily",
+		KeyURL:      "https://app.tavily.com/home",
+		EnvKey:      TavilyAPIKeyEnv,
+		RequiresKey: true,
+	},
+}
+
 // WebSearchProviders lists the web-search providers supported by this build.
-var WebSearchProviders = []string{DefaultAIWebSearchProvider, "tavily"}
+var WebSearchProviders = []string{DefaultAIWebSearchProvider, WebSearchProviderTavily}
+
+// WebSearchProviderDescriptors returns the registered web-search provider
+// descriptors in stable order.
+func WebSearchProviderDescriptors() []WebSearchProviderDescriptor {
+	return append([]WebSearchProviderDescriptor(nil), webSearchProviderDescriptors...)
+}
+
+// WebSearchProviderDescriptorFor returns one web-search provider descriptor.
+func WebSearchProviderDescriptorFor(id string) (WebSearchProviderDescriptor, bool) {
+	for _, descriptor := range webSearchProviderDescriptors {
+		if descriptor.ID == id {
+			return descriptor, true
+		}
+	}
+	return WebSearchProviderDescriptor{}, false
+}
+
+// WebSearchProviderEnvKey returns the environment fallback for one
+// web-search provider, or "" when it needs no key.
+func WebSearchProviderEnvKey(id string) string {
+	descriptor, ok := WebSearchProviderDescriptorFor(id)
+	if !ok {
+		return ""
+	}
+	return descriptor.EnvKey
+}
 
 // DefaultAttachmentMaxFileBytes is the per-file attachment limit when a
 // project config omits attachments.max_file_bytes.

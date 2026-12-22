@@ -71,6 +71,7 @@
     "modelOption": "{{name}} ({{id}}) · {{context}} tokens · input {{input}}/M · output {{output}}/M",
     "apiKeyLabel": "{{provider}} API key",
     "apiKeyHint": "Stored in the operating system keychain and never shown again.",
+    "apiKeyLink": "Create or manage your {{provider}} API key",
     "apiKeyScopeLabel": "Key scope",
     "apiKeyScopeGlobal": "Global (this user)",
     "apiKeyScopeProject": "This project",

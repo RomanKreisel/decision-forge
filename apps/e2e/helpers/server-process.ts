@@ -50,6 +50,9 @@ export function spawnWebServer(
       ...process.env,
       DF_SECRET_STORE: 'memory',
       DF_FAKE_SCRIPTS: path.join(repoRoot, 'apps', 'e2e', 'fixtures', 'chat-scripts'),
+      // Keep the suite independent of a developer's real Tavily key; specs
+      // that exercise the environment fallback override this explicitly.
+      TAVILY_API_KEY: '',
       ...extraEnv,
     },
     stdio: ['pipe', 'pipe', 'pipe'],

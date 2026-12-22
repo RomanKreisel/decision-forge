@@ -52,6 +52,7 @@ const config: ProjectConfig = {
     {
       id: 'openrouter',
       labelKey: 'settings.providerOpenrouter',
+      keyURL: 'https://openrouter.ai/keys',
       selectable: true,
       defaults: {
         chatModel: 'openai/gpt-6-luna',
@@ -63,6 +64,19 @@ const config: ProjectConfig = {
   ],
   supportedAiProviders: ['openrouter'],
   webSearchProviders: ['wikipedia', 'tavily'],
+  webSearchProviderDescriptors: [
+    {
+      id: 'wikipedia',
+      labelKey: 'settings.webSearchProvider.wikipedia',
+      requiresKey: false,
+    },
+    {
+      id: 'tavily',
+      labelKey: 'settings.webSearchProvider.tavily',
+      keyURL: 'https://app.tavily.com/home',
+      requiresKey: true,
+    },
+  ],
 };
 
 const keyStatus: AiKeyStatus = { provider: 'openrouter', scope: 'global', configured: true };
@@ -159,7 +173,7 @@ describe('ConfigService', () => {
   });
 
   it('normalizes null list fields from the API', async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse({ ...config, templates: null, supportedAiProviders: null, webSearchProviders: null, aiProviderDescriptors: null }));
+    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse({ ...config, templates: null, supportedAiProviders: null, webSearchProviders: null, webSearchProviderDescriptors: null, aiProviderDescriptors: null }));
 
     service.config.reload();
     await vi.waitFor(() => {
@@ -168,6 +182,7 @@ describe('ConfigService', () => {
 
     expect(service.config.value()?.config.supportedAiProviders).toEqual([]);
     expect(service.config.value()?.config.webSearchProviders).toEqual([]);
+    expect(service.config.value()?.config.webSearchProviderDescriptors).toEqual([]);
     expect(service.config.value()?.config.aiProviderDescriptors).toEqual([]);
   });
 

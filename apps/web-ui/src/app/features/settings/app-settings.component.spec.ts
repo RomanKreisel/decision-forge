@@ -110,6 +110,7 @@ const loadedConfig: ProjectConfig = {
     {
       id: 'openrouter',
       labelKey: 'settings.providerOpenrouter',
+      keyURL: 'https://openrouter.ai/keys',
       selectable: true,
       defaults: {
         chatModel: 'openai/gpt-6-luna',
@@ -121,6 +122,7 @@ const loadedConfig: ProjectConfig = {
     {
       id: 'opencode',
       labelKey: 'settings.providerOpencode',
+      keyURL: 'https://opencode.ai/auth',
       selectable: true,
       defaultPlan: 'go',
       plans: ['go', 'payg'],
@@ -150,6 +152,19 @@ const loadedConfig: ProjectConfig = {
   ],
   supportedAiProviders: ['openrouter', 'opencode', 'fake'],
   webSearchProviders: ['wikipedia', 'tavily'],
+  webSearchProviderDescriptors: [
+    {
+      id: 'wikipedia',
+      labelKey: 'settings.webSearchProvider.wikipedia',
+      requiresKey: false,
+    },
+    {
+      id: 'tavily',
+      labelKey: 'settings.webSearchProvider.tavily',
+      keyURL: 'https://app.tavily.com/home',
+      requiresKey: true,
+    },
+  ],
 };
 
 const savedConfig: ProjectConfig = {
@@ -343,6 +358,32 @@ describe('AppSettingsComponent', () => {
     expect(selectControl('#aiProvider').value).toBe('opencode');
     expect(component.aiWebSearchProvider()).toBe('tavily');
     expect(selectControl('#webSearchProvider').value).toBe('tavily');
+    expect(component.webSearchProviderLabel('tavily')).toContain('Tavily');
+  });
+
+  it('links to the selected AI and web-search provider key pages', () => {
+    showPersonal();
+    component.aiEnabled.set(true);
+    (component as unknown as { takeSnapshot(): void }).takeSnapshot();
+    fixture.detectChanges();
+
+    expect(query<HTMLAnchorElement>('a.ai-provider-key-link').getAttribute('href')).toBe('https://openrouter.ai/keys');
+
+    component.setProvider('opencode');
+    fixture.detectChanges();
+    expect(query<HTMLAnchorElement>('a.ai-provider-key-link').getAttribute('href')).toBe('https://opencode.ai/auth');
+    expect(query<HTMLAnchorElement>('a.ai-provider-key-link').textContent).toContain('OpenCode');
+
+    expect(fixture.nativeElement.querySelector('a.web-search-provider-link')).toBeNull();
+    component.setWebSearchProvider('tavily');
+    fixture.detectChanges();
+    expect(query<HTMLAnchorElement>('a.web-search-provider-link').getAttribute('href')).toBe('https://app.tavily.com/home');
+    expect(query<HTMLAnchorElement>('a.web-search-provider-link').textContent).toContain('Tavily');
+    expect(query<HTMLAnchorElement>('a.web-search-provider-link').getAttribute('target')).toBe('_blank');
+
+    component.setProvider('fake');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('a.ai-provider-key-link')).toBeNull();
   });
 
   it('disables the model and prompt controls until a key is stored when AI is enabled', () => {

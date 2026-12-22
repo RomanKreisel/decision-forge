@@ -48,6 +48,7 @@ import {
   type ChangeRecordBody,
   type ConfigBody,
   type UiStateBody,
+  type WebSearchKeyStatus,
 } from '../helpers/api';
 import { loadState, userSettingsPath } from '../helpers/runtime';
 import { startServer } from '../helpers/server';
@@ -849,6 +850,56 @@ test.describe('HTTP API contract', () => {
     const removedAgain = await deleteWebSearchKey();
     expect(removedAgain.status).toBe(200);
     expect(removedAgain.body.configured).toBe(false);
+  });
+
+  test('the Tavily key is project-scoped and falls back to TAVILY_API_KEY', async () => {
+    const envKey = 'tavily-env-fallback-secret';
+    const server = await startServer({ env: { TAVILY_API_KEY: envKey } });
+    try {
+      const config = await server.api<ConfigBody>('/api/config');
+      expect(config.status).toBe(200);
+      const openRouter = config.body.aiProviderDescriptors?.find(entry => entry.id === 'openrouter');
+      expect(openRouter?.keyURL).toBe('https://openrouter.ai/keys');
+      const openCode = config.body.aiProviderDescriptors?.find(entry => entry.id === 'opencode');
+      expect(openCode?.keyURL).toBe('https://opencode.ai/auth');
+      const tavilyDescriptor = config.body.webSearchProviderDescriptors?.find(entry => entry.id === 'tavily');
+      expect(tavilyDescriptor).toMatchObject({
+        requiresKey: true,
+        keyURL: 'https://app.tavily.com/home',
+      });
+
+      const fromEnv = await server.api<WebSearchKeyStatus>('/api/config/web-search-key');
+      expect(fromEnv.status).toBe(200);
+      expect(fromEnv.body).toEqual({ provider: 'tavily', configured: true });
+      expect(fromEnv.text).not.toContain(envKey);
+
+      const storedKey = 'tavily-project-overrides-env';
+      const stored = await server.api<WebSearchKeyStatus>('/api/config/web-search-key', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: storedKey }),
+      });
+      expect(stored.status).toBe(200);
+      expect(stored.body).toEqual({ provider: 'tavily', configured: true });
+      expect(stored.text).not.toContain(storedKey);
+
+      // Deleting the project entry falls back to the process-wide variable.
+      const cleared = await server.api<WebSearchKeyStatus>('/api/config/web-search-key', { method: 'DELETE' });
+      expect(cleared.status).toBe(200);
+      expect(cleared.body).toEqual({ provider: 'tavily', configured: true });
+    } finally {
+      await server.stop();
+    }
+
+    // Without the fallback a fresh project starts unconfigured.
+    const bare = await startServer();
+    try {
+      const status = await bare.api<WebSearchKeyStatus>('/api/config/web-search-key');
+      expect(status.status).toBe(200);
+      expect(status.body).toEqual({ provider: 'tavily', configured: false });
+    } finally {
+      await bare.stop();
+    }
   });
 
   test('config accepts an empty provider and reports read-only defaults', async () => {

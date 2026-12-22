@@ -363,6 +363,8 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await page.locator('.settings-save').click();
     await expectSnackbar(page, t('settings.saved'));
     await expect(page.locator('.ai-options')).toBeVisible();
+    await expect(page.locator('.ai-provider-key-link')).toHaveAttribute('href', 'https://openrouter.ai/keys');
+    await expect(page.locator('.ai-provider-key-link')).toHaveAttribute('target', '_blank');
     // The chat model is also editable here, alongside the other advanced models.
     await expect(page.locator('#chatModel')).toHaveCount(1);
     // The writing surface is chosen in the editor's own toggle, not in Settings.
@@ -384,6 +386,8 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await matSelect(page, page.locator('#webSearchProvider'), 'Tavily');
     await expect(page.locator('#webSearchProvider')).toContainText('Tavily');
     await expect(page.locator('[data-testid="web-search-key"]')).toBeVisible();
+    await expect(page.locator('.web-search-provider-link')).toHaveAttribute('href', 'https://app.tavily.com/home');
+    await expect(page.locator('.web-search-provider-link')).toHaveAttribute('target', '_blank');
     await page.locator('.web-search-key-input').fill('e2e-tavily-dummy-key');
     await page.locator('.web-search-key-save').click();
     await expectSnackbar(page, t('settings.apiKeySaved'));
@@ -550,6 +554,8 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
       await expect(page.locator('#aiProvider')).toContainText('OpenCode');
       await expect(page.locator('#aiOpencodePlan')).toContainText('Pay-as-you-go');
       await expect(page.locator('#webSearchProvider')).toContainText('Tavily');
+      await expect(page.locator('.ai-provider-key-link')).toHaveAttribute('href', 'https://opencode.ai/auth');
+      await expect(page.locator('.web-search-provider-link')).toHaveAttribute('href', 'https://app.tavily.com/home');
     } finally {
       const probe = await getConfig();
       await updateConfig(configBody, probe.etag);

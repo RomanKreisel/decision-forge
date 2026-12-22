@@ -32,7 +32,7 @@ import { installBeforeUnloadPrompt } from '../../core/before-unload';
 import type { CanDeactivateComponent, UnsavedChangesDialogResult } from '../../core/has-unsaved-changes.guard';
 import { PageHeadlineService } from '../../core/page-headline.service';
 import { UnsavedChangesDialogComponent } from '../../core/unsaved-changes-dialog.component';
-import type { AIModelOption, AiKeyStatus, AiProviderDescriptor, AiTestResult, ProjectConfigTemplate } from '../../core/model/config.model';
+import type { AIModelOption, AiKeyStatus, AiProviderDescriptor, AiTestResult, ProjectConfigTemplate, WebSearchProviderDescriptor } from '../../core/model/config.model';
 import { ProviderPickerDialogComponent, type ProviderPickerResult } from './provider-picker-dialog/provider-picker-dialog.component';
 import { TestDetailsDialogComponent } from './test-details-dialog.component';
 
@@ -216,7 +216,15 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     (this.webSearchKeyStatusRes.hasValue() ? this.webSearchKeyStatusRes.value() : undefined));
   readonly webSearchKeyStatusError = computed<string | null>(() =>
     this.errorMessage(this.webSearchKeyStatusRes.error()));
-  readonly showsWebSearchKey = computed(() => this.aiWebSearchProvider() === 'tavily');
+  private readonly webSearchProviderDescriptors = computed(() =>
+    new Map<string, WebSearchProviderDescriptor>(
+      (this.config()?.webSearchProviderDescriptors ?? []).map(descriptor => [descriptor.id, descriptor]),
+    ),
+  );
+  readonly showsWebSearchKey = computed(() => {
+    const descriptor = this.webSearchProviderDescriptors().get(this.aiWebSearchProvider());
+    return descriptor ? descriptor.requiresKey : this.aiWebSearchProvider() === 'tavily';
+  });
   readonly activeScope = signal<'project' | 'personal' | 'local'>('project');
   readonly config = computed(() => (this.configRes.hasValue() ? this.configRes.value()?.config : undefined));
   readonly projectId = computed(() => this.config()?.projectId ?? '');
@@ -294,6 +302,9 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   readonly activeProviderDescriptor = computed(() => this.providerDescriptors().get(this.aiProvider()));
   readonly activeProviderPlans = computed(() => this.activeProviderDescriptor()?.plans ?? []);
   readonly activeProviderKeyless = computed(() => this.activeProviderDescriptor()?.keyless === true);
+  readonly activeProviderKeyURL = computed(() => this.activeProviderDescriptor()?.keyURL ?? '');
+  readonly activeWebSearchProviderKeyURL = computed(() =>
+    this.webSearchProviderDescriptors().get(this.aiWebSearchProvider())?.keyURL ?? '');
   /** A staged provider differs from the saved one until Save. */
   readonly providerChangeUnsaved = computed(() => this.aiProvider() !== this.savedProvider());
   readonly providerInvalid = computed(() => this.aiEnabled() && this.aiProvider() === '');
@@ -656,6 +667,14 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   providerLabel(provider: string): string {
     const descriptor = this.providerDescriptors().get(provider);
     return descriptor?.labelKey ? this.transloco.translate(descriptor.labelKey) : provider;
+  }
+
+  webSearchProviderLabel(provider: string): string {
+    const descriptor = this.webSearchProviderDescriptors().get(provider);
+    if (descriptor?.labelKey) {
+      return this.transloco.translate(descriptor.labelKey);
+    }
+    return this.transloco.translate('settings.webSearchProvider.' + provider);
   }
 
   planLabel(plan: string): string {
