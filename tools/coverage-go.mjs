@@ -21,6 +21,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const COVERAGE_THRESHOLD = 75;
 const goRoots = ['./apps/cli/...', './apps/launcher/...', './pkg/...', './tools/...'];
 const outDir = path.join(repoRoot, '.cache', 'coverage');
 const profilePath = path.join(outDir, 'go-coverage.out');
@@ -191,10 +192,27 @@ function buildSummary() {
     target.set(importPath, packages.get(importPath));
   }
 
+  let packageCovered = 0;
+  let packageStatements = 0;
+  for (const [importPath, entry] of stats) {
+    if (isToolPackage(importPath) || entry.total <= 0) {
+      continue;
+    }
+    packageCovered += entry.covered;
+    packageStatements += entry.total;
+  }
+  const packageCoverage = {
+    covered: packageCovered,
+    total: packageStatements,
+    pct: packageStatements === 0 ? 0 : (packageCovered / packageStatements) * 100,
+  };
+
   const markdown = [
     '## Go package coverage',
     '',
     renderTable(appPackages, stats),
+    '',
+    `Statement coverage threshold: **${COVERAGE_THRESHOLD}.0%** (tools excluded).`,
     '',
     '## Go tools coverage',
     '',
@@ -207,6 +225,7 @@ function buildSummary() {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${markdown}\n`, 'utf8');
   }
   process.stdout.write(`\n${markdown}\n`);
+  return packageCoverage;
 }
 
 function writeHtmlReport() {
@@ -224,10 +243,16 @@ function writeHtmlReport() {
 }
 
 let reportError = null;
+let packageCoverage = null;
 try {
   if (testsPassed) {
-    buildSummary();
+    packageCoverage = buildSummary();
     writeHtmlReport();
+    if (packageCoverage.pct < COVERAGE_THRESHOLD) {
+      console.error(
+        `[coverage:go] statement coverage ${packageCoverage.pct.toFixed(1)}% (${String(packageCoverage.covered)}/${String(packageCoverage.total)}) is below the required ${COVERAGE_THRESHOLD}.0% threshold (tools excluded)`,
+      );
+    }
   } else {
     console.error('[coverage:go] tests failed; skipping coverage summary');
   }
@@ -243,5 +268,7 @@ try {
 if (!testsPassed) {
   process.exitCode = testResult.status ?? 1;
 } else if (reportError !== null) {
+  process.exitCode = 1;
+} else if (packageCoverage !== null && packageCoverage.pct < COVERAGE_THRESHOLD) {
   process.exitCode = 1;
 }

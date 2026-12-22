@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const COVERAGE_THRESHOLD = 75;
 const inputPath = path.join(repoRoot, 'apps', 'web-ui', 'coverage', 'coverage-summary.json');
 const outDir = path.join(repoRoot, '.cache', 'coverage');
 const summaryPath = path.join(outDir, 'web-summary.md');
@@ -43,6 +44,8 @@ const metricLabels = [
 ];
 
 const rows = [];
+let statementsCovered = 0;
+let statementsTotal = 0;
 for (const [key, label] of metricLabels) {
   const entry = total[key];
   if (
@@ -54,6 +57,10 @@ for (const [key, label] of metricLabels) {
   ) {
     console.error(`[coverage:web] malformed "${key}" metric in ${inputPath}`);
     process.exit(1);
+  }
+  if (key === 'statements') {
+    statementsCovered = entry.covered;
+    statementsTotal = entry.total;
   }
   const pct =
     entry.total === 0 ? '—' : `${((entry.covered / entry.total) * 100).toFixed(1)}%`;
@@ -67,6 +74,8 @@ const markdown = [
   '| --- | ---: | ---: |',
   ...rows,
   '',
+  `Statement coverage threshold: **${COVERAGE_THRESHOLD}.0%**.`,
+  '',
 ].join('\n');
 
 mkdirSync(outDir, { recursive: true });
@@ -75,3 +84,12 @@ if (process.env.GITHUB_STEP_SUMMARY) {
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${markdown}\n`, 'utf8');
 }
 process.stdout.write(`\n${markdown}\n`);
+
+const statementsPct =
+  statementsTotal === 0 ? 0 : (statementsCovered / statementsTotal) * 100;
+if (statementsPct < COVERAGE_THRESHOLD) {
+  console.error(
+    `[coverage:web] statement coverage ${statementsPct.toFixed(1)}% (${statementsCovered}/${statementsTotal}) is below the required ${COVERAGE_THRESHOLD}.0% threshold`,
+  );
+  process.exit(1);
+}

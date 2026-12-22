@@ -32,7 +32,9 @@ npm run dev         # backend watcher + Angular dev server with HMR
   E2E suite. Do not report success from a partial command.
 
   Unit-test coverage is reported by `npm run test:cli` (per Go package, with
-  `tools/` listed separately) and `npm run test:web-ui` (front-end). Locally
+  `tools/` listed separately) and `npm run test:web-ui` (front-end). Both
+  commands fail when statement coverage falls below 75%; the Go threshold
+  covers the application and library packages and excludes `tools/`. Locally
   the tables are printed and saved under `.cache/coverage/`; in CI they appear
   in the workflow run summary and as downloadable `coverage-go`/`coverage-web`
   artifacts. The Pages workflow publishes the browseable HTML reports under

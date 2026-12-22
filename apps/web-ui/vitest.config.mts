@@ -22,6 +22,11 @@ export default defineConfig({
       // Keep the report at apps/web-ui/coverage so tools/coverage-web-summary.mjs
       // and the CI artifact upload have one stable location.
       reportsDirectory: 'coverage',
+      // Keep the quality gate in sync with tools/coverage-web-summary.mjs:
+      // unit tests fail when front-end statement coverage drops below 75%.
+      thresholds: {
+        statements: 75,
+      },
     },
   },
 });
