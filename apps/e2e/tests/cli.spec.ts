@@ -1028,4 +1028,47 @@ test.describe('dfcli adr lint --fix', () => {
     expect(readFileSync(path.join(out, 'index.html'), 'utf8')).not.toContain('<script');
     expect(readFileSync(path.join(out, 'llms.txt'), 'utf8')).toContain('Exportable Decision');
   });
+
+  test('static site export allows an empty project subdirectory and rejects non-empty output', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-export-in-project-'));
+    try {
+      const dir = path.join(root, 'project');
+      mkdirSync(dir, { recursive: true });
+      dfcliOk(['init'], { cwd: dir });
+      createCleanADR(dir, 'Project Site Decision');
+      const out = path.join(dir, '_site', 'adr');
+
+      dfcliOk(
+        ['export', 'site', '--out', out, '--status', 'all', '--summaries', 'off'],
+        { cwd: dir },
+      );
+      expect(existsSync(path.join(out, 'index.html'))).toBe(true);
+
+      const refused = dfcli(
+        ['export', 'site', '--out', out, '--status', 'all', '--summaries', 'off'],
+        { cwd: dir },
+      );
+      expect(refused.status).not.toBe(0);
+      expect(`${refused.stdout}\n${refused.stderr}`).toContain('not empty');
+
+      const forced = dfcliOk(
+        ['export', 'site', '--out', out, '--status', 'all', '--summaries', 'off', '--force'],
+        { cwd: dir },
+      );
+      expect(forced.stdout).toContain('Exported');
+
+      const foreign = path.join(dir, 'site-foreign');
+      mkdirSync(foreign, { recursive: true });
+      writeFileSync(path.join(foreign, 'keep.txt'), 'keep');
+      const foreignRefused = dfcli(
+        ['export', 'site', '--out', foreign, '--status', 'all', '--summaries', 'off'],
+        { cwd: dir },
+      );
+      expect(foreignRefused.status).not.toBe(0);
+      expect(`${foreignRefused.stdout}\n${foreignRefused.stderr}`).toContain('not empty');
+      expect(readFileSync(path.join(foreign, 'keep.txt'), 'utf8')).toBe('keep');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
