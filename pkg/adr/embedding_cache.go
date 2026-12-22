@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 const (
@@ -33,39 +31,36 @@ func RemoveSummaryCacheSidecars(adrPath string) error {
 func removeSidecars(adrPath, subdir, infix string) error {
 	dir := filepath.Dir(adrPath)
 	prefix := filepath.Base(adrPath) + infix
-	removeFrom := func(targetDir, root string) error {
-		entries, err := fsutil.ReadDirWithinRoot(root, targetDir)
+	removeFrom := func(targetDir, root string) {
+		entries, err := adrOps.readDirWithinRoot(root, targetDir)
 		if err != nil {
 			// Sidecar cleanup is best-effort: an absent or transiently busy
 			// cache directory must never fail an ADR update or delete. A linked
 			// cache directory is refused rather than traversed.
-			return nil
+			return
 		}
 		for _, entry := range entries {
 			name := entry.Name()
 			if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(strings.ToLower(name), ".json") {
 				continue
 			}
-			if _, err := fsutil.ResolveFileWithinRoot(root, filepath.Join(targetDir, name)); err != nil {
+			if _, err := adrOps.resolveFileWithinRoot(root, filepath.Join(targetDir, name)); err != nil {
 				continue
 			}
-			if err := fsutil.RemoveWithinRoot(root, filepath.Join(targetDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := adrOps.removeWithinRoot(root, filepath.Join(targetDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				// Sidecars are disposable. A transient lock from a background
 				// updater must never fail an ADR update or delete; cleanup can
 				// remove the leftover file later.
 				continue
 			}
 		}
-		return nil
 	}
 	cacheDir := filepath.Join(dir, subdir)
-	if err := removeFrom(cacheDir, dir); err != nil {
-		return err
-	}
+	removeFrom(cacheDir, dir)
 	// Legacy summary sidecars never lived beside the ADR, but keeping the
 	// cleanup symmetric makes the helper safe for any future layout.
 	if subdir == embeddingSidecarDir {
-		return removeFrom(dir, dir)
+		removeFrom(dir, dir)
 	}
 	return nil
 }

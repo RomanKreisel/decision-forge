@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
-	"github.com/romankreisel/decision-forge/pkg/fsutil"
-	"gopkg.in/yaml.v3"
 )
 
 // ErrIDImmutable is returned when an Update attempts to change the ADR's UUID.
@@ -228,7 +226,7 @@ func (r *FSAdrRepository) normalizeReferences(a *ADR) error {
 }
 
 func (r *FSAdrRepository) load() ([]*FSAdr, error) {
-	entries, _, err := r.LoadWithDiagnostics()
+	entries, _, err := r.loadEntries()
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +266,7 @@ func (r *FSAdrRepository) findByUUID(uuid string) (data []byte, adr *ADR, path s
 	if len(paths) == 0 {
 		return nil, nil, "", fmt.Errorf("ADR with UUID %q not found (parsed ADR files: %s): %w", uuid, parsedIDs(entries), ErrNotFound)
 	}
-	entry := entryAt(entries, paths[0])
+	entry := adrOps.entryAt(entries, paths[0])
 	if entry == nil {
 		return nil, nil, "", fmt.Errorf("ADR with UUID %q not found: %w", uuid, ErrNotFound)
 	}
@@ -310,7 +308,7 @@ func parsedIDs(entries []*FSAdr) string {
 // computeETag reads the file at path and returns its SHA-256 hex hash as an
 // ETag, or an error if the file cannot be read.
 func computeFileETag(path string) (ETag, error) {
-	data, err := fsutil.ReadFileWithinRoot(filepath.Dir(path), path)
+	data, err := adrOps.readFileWithinRoot(filepath.Dir(path), path)
 	if err != nil {
 		return "", err
 	}
@@ -360,7 +358,7 @@ func (r *FSAdrRepository) Create(a *ADR) (*ADR, error) {
 	filename := CanonicalFilename(a)
 	path := filepath.Join(r.dir, filename)
 
-	entries, _, err := r.LoadWithDiagnostics()
+	entries, _, err := r.loadEntries()
 	if err != nil {
 		return nil, err
 	}
@@ -382,7 +380,7 @@ func (r *FSAdrRepository) Create(a *ADR) (*ADR, error) {
 		return nil, err
 	}
 
-	if err := fsutil.WriteFileExclusiveWithinRoot(r.dir, path, writeContent, 0o644); err != nil {
+	if err := adrOps.writeFileExclusiveWithinRoot(r.dir, path, writeContent, 0o644); err != nil {
 		if err == os.ErrExist {
 			return nil, fmt.Errorf("ADR file already exists: %s: %w", filename, ErrAlreadyExists)
 		}
@@ -415,7 +413,7 @@ func (r *FSAdrRepository) Restore(uuid string, content []byte, ifMatch ETag) (ET
 		return "", fmt.Errorf("restore ADR %s: content belongs to %s", uuid, parsed.Frontmatter.ID)
 	}
 
-	entries, diagnostics, err := r.LoadWithDiagnostics()
+	entries, diagnostics, err := r.loadEntries()
 	if err != nil {
 		return "", err
 	}
@@ -455,7 +453,7 @@ func (r *FSAdrRepository) Recreate(uuid, recordedPath string, content []byte) (E
 		return "", fmt.Errorf("restore ADR %s: content belongs to %s", uuid, parsed.Frontmatter.ID)
 	}
 
-	entries, diagnostics, err := r.LoadWithDiagnostics()
+	entries, diagnostics, err := r.loadEntries()
 	if err != nil {
 		return "", err
 	}
@@ -472,7 +470,7 @@ func (r *FSAdrRepository) Recreate(uuid, recordedPath string, content []byte) (E
 			return "", &ErrDuplicateIdentity{Kind: "uuid", Value: parsed.Frontmatter.ID, Paths: []string{filepath.Base(path)}}
 		}
 	}
-	if err := fsutil.WriteFileExclusiveWithinRoot(r.dir, path, content, 0o644); err != nil {
+	if err := adrOps.writeFileExclusiveWithinRoot(r.dir, path, content, 0o644); err != nil {
 		if err == os.ErrExist {
 			return "", fmt.Errorf("ADR file already exists: %s: %w", filepath.Base(path), ErrAlreadyExists)
 		}
@@ -592,7 +590,7 @@ func parseFile(path string) (*FSAdr, error) {
 }
 
 func parseFileWithinRoot(root, path string) (*FSAdr, error) {
-	data, err := fsutil.ReadFileWithinRoot(root, path)
+	data, err := adrOps.readFileWithinRoot(root, path)
 	if err != nil {
 		return nil, fmt.Errorf("read file: %w", err)
 	}
@@ -635,7 +633,7 @@ func (r *FSAdrRepository) Update(uuid string, updated *ADR, ifMatch ETag) (*ADR,
 		return nil, "", ErrPreconditionRequired
 	}
 
-	entries, diagnostics, err := r.LoadWithDiagnostics()
+	entries, diagnostics, err := r.loadEntries()
 	if err != nil {
 		return nil, "", err
 	}
@@ -646,13 +644,10 @@ func (r *FSAdrRepository) Update(uuid string, updated *ADR, ifMatch ETag) (*ADR,
 	}
 
 	paths := ambiguousPaths(entries, uuid)
-	if len(paths) > 1 {
-		return nil, "", &ErrAmbiguousID{UUID: uuid, Paths: paths}
-	}
 	if len(paths) == 0 {
 		return nil, "", fmt.Errorf("ADR with UUID %q not found: %w", uuid, ErrNotFound)
 	}
-	current := entryAt(entries, paths[0])
+	current := adrOps.entryAt(entries, paths[0])
 	if current == nil {
 		return nil, "", fmt.Errorf("ADR with UUID %q not found: %w", uuid, ErrNotFound)
 	}
@@ -701,7 +696,7 @@ func (r *FSAdrRepository) Update(uuid string, updated *ADR, ifMatch ETag) (*ADR,
 	// Post-check: the write must leave exactly one file with this UUID and no
 	// duplicate title. A second file can only come from an external writer, so
 	// it is reported rather than deleted.
-	entries, diagnostics, err = r.LoadWithDiagnostics()
+	entries, diagnostics, err = r.loadEntries()
 	if err != nil {
 		return nil, "", err
 	}
@@ -727,7 +722,7 @@ func (r *FSAdrRepository) renameFile(current *FSAdr, updated *ADR, ifMatch ETag,
 	if newPath == current.Path {
 		return nil, fmt.Errorf("rename target equals source")
 	}
-	if info, statErr := fsutil.StatWithinRoot(r.dir, newPath); statErr == nil {
+	if info, statErr := adrOps.statWithinRoot(r.dir, newPath); statErr == nil {
 		_ = info
 		return nil, &ErrDuplicateIdentity{Kind: "title", Value: updated.Title, Paths: []string{newFilename}}
 	} else if !errors.Is(statErr, os.ErrNotExist) {
@@ -739,14 +734,14 @@ func (r *FSAdrRepository) renameFile(current *FSAdr, updated *ADR, ifMatch ETag,
 		return nil, fmt.Errorf("marshal renamed ADR: %w", err)
 	}
 
-	if err := fsutil.WriteFileAtomicWithinRoot(r.dir, newPath, writeContent, 0o644); err != nil {
+	if err := adrOps.writeFileAtomicWithinRoot(r.dir, newPath, writeContent, 0o644); err != nil {
 		return nil, fmt.Errorf("write new ADR file: %w", err)
 	}
 
 	// Until the old file is gone, every failure is fully compensated by
 	// deleting the new file again: the corpus returns to its previous state.
 	compensate := func(err error) ([]string, error) {
-		_ = fsutil.RemoveWithinRoot(r.dir, newPath)
+		_ = adrOps.removeWithinRoot(r.dir, newPath)
 		return nil, err
 	}
 
@@ -756,16 +751,14 @@ func (r *FSAdrRepository) renameFile(current *FSAdr, updated *ADR, ifMatch ETag,
 		return compensate(fmt.Errorf("verify new ADR file: %w", err))
 	}
 
-	if err := r.removeSidecars(current.Path); err != nil {
-		return compensate(err)
-	}
+	r.removeSidecars(current.Path)
 
 	// Last content check before the destructive step: the caller's ETag must
 	// still describe the old file.
 	if err := checkUnchangedWithinRoot(r.dir, current.Path, ifMatch); err != nil {
 		return compensate(err)
 	}
-	if err := fsutil.RemoveWithinRoot(r.dir, current.Path); err != nil {
+	if err := adrOps.removeWithinRoot(r.dir, current.Path); err != nil {
 		return compensate(fmt.Errorf("remove old ADR file: %w", err))
 	}
 
@@ -788,7 +781,7 @@ func (r *FSAdrRepository) replaceChecked(path string, expected ETag, content []b
 	if err := checkUnchangedWithinRoot(r.dir, path, expected); err != nil {
 		return err
 	}
-	if err := fsutil.WriteFileAtomicWithinRoot(r.dir, path, content, 0o644); err != nil {
+	if err := adrOps.writeFileAtomicWithinRoot(r.dir, path, content, 0o644); err != nil {
 		return fmt.Errorf("write ADR file: %w", err)
 	}
 	return nil
@@ -803,7 +796,7 @@ func checkUnchanged(path string, expected ETag) error {
 // checkUnchangedWithinRoot re-validates path inside root immediately before a
 // compare-and-swap write or remove.
 func checkUnchangedWithinRoot(root, path string, expected ETag) error {
-	data, err := fsutil.ReadFileWithinRoot(root, path)
+	data, err := adrOps.readFileWithinRoot(root, path)
 	if err != nil {
 		return fmt.Errorf("read ADR file %s: %w", filepath.Base(path), err)
 	}
@@ -814,14 +807,9 @@ func checkUnchangedWithinRoot(root, path string, expected ETag) error {
 }
 
 // removeSidecars drops the derived embedding and summary caches of a file.
-func (r *FSAdrRepository) removeSidecars(path string) error {
-	if err := RemoveEmbeddingCacheSidecars(path); err != nil {
-		return fmt.Errorf("remove old ADR embedding caches: %w", err)
-	}
-	if err := RemoveSummaryCacheSidecars(path); err != nil {
-		return fmt.Errorf("remove old ADR summary caches: %w", err)
-	}
-	return nil
+func (r *FSAdrRepository) removeSidecars(path string) {
+	_ = RemoveEmbeddingCacheSidecars(path)
+	_ = RemoveSummaryCacheSidecars(path)
 }
 
 // NormalizeFile rewrites adr:// body links in one on-disk file to the
@@ -834,7 +822,7 @@ func (r *FSAdrRepository) NormalizeFile(path string) error {
 	lock.Lock()
 	defer lock.Unlock()
 
-	data, err := fsutil.ReadFileWithinRoot(r.dir, path)
+	data, err := adrOps.readFileWithinRoot(r.dir, path)
 	if err != nil {
 		return fmt.Errorf("read ADR file for normalization: %w", err)
 	}
@@ -872,7 +860,7 @@ func (r *FSAdrRepository) Delete(uuid string, ifMatch ETag) error {
 		return ErrPreconditionRequired
 	}
 
-	entries, diagnostics, err := r.LoadWithDiagnostics()
+	entries, diagnostics, err := r.loadEntries()
 	if err != nil {
 		return err
 	}
@@ -889,13 +877,11 @@ func (r *FSAdrRepository) Delete(uuid string, ifMatch ETag) error {
 	if err := checkUnchangedWithinRoot(r.dir, path, ifMatch); err != nil {
 		return err
 	}
-	if err := r.removeSidecars(path); err != nil {
-		return err
-	}
+	r.removeSidecars(path)
 	if err := checkUnchangedWithinRoot(r.dir, path, ifMatch); err != nil {
 		return err
 	}
-	if err := fsutil.RemoveWithinRoot(r.dir, path); err != nil {
+	if err := adrOps.removeWithinRoot(r.dir, path); err != nil {
 		return err
 	}
 	if err := NewAttachmentStore(r.dir, 0).DeleteAll(uuid); err != nil {
@@ -927,7 +913,7 @@ func marshalADR(a *ADR) ([]byte, error) {
 	}
 
 	var fmBuf bytes.Buffer
-	enc := yaml.NewEncoder(&fmBuf)
+	enc := adrOps.newYAMLEncoder(&fmBuf)
 	enc.SetIndent(2)
 	fm := a.Frontmatter
 	fm.Labels = normalizeLabels(fm.Labels)

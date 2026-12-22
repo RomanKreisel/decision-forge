@@ -15,15 +15,15 @@ var ErrUnsafePath = errors.New("unsafe path")
 // IsWithinDir reports whether target is equal to or nested within root after
 // lexical cleaning. It does not resolve symlinks.
 func IsWithinDir(root, target string) bool {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := fs.abs(root)
 	if err != nil {
 		return false
 	}
-	absTarget, err := filepath.Abs(target)
+	absTarget, err := fs.abs(target)
 	if err != nil {
 		return false
 	}
-	rel, err := filepath.Rel(absRoot, absTarget)
+	rel, err := fs.rel(absRoot, absTarget)
 	if err != nil || filepath.IsAbs(rel) {
 		return false
 	}
@@ -34,7 +34,7 @@ func IsWithinDir(root, target string) bool {
 // symlink or a Windows junction; both are followed only to obtain the resolved
 // root path. Missing roots are reported with exists=false.
 func resolveRootDir(absRoot string) (resolved string, exists bool, err error) {
-	info, statErr := os.Lstat(absRoot)
+	info, statErr := fs.lstat(absRoot)
 	if errors.Is(statErr, os.ErrNotExist) {
 		return absRoot, false, nil
 	}
@@ -42,7 +42,7 @@ func resolveRootDir(absRoot string) (resolved string, exists bool, err error) {
 		return "", false, fmt.Errorf("%w: inspect root %s: %v", ErrUnsafePath, absRoot, statErr)
 	}
 	_ = info
-	followed, followErr := os.Stat(absRoot)
+	followed, followErr := fs.stat(absRoot)
 	if followErr != nil {
 		return "", false, fmt.Errorf("%w: resolve root %s: %v", ErrUnsafePath, absRoot, followErr)
 	}
@@ -64,7 +64,7 @@ func resolvePathInternal(path string, allowMissing bool, depth int) (string, err
 	if depth > 64 {
 		return "", fmt.Errorf("%w: too many link levels resolving %s", ErrUnsafePath, path)
 	}
-	absPath, err := filepath.Abs(path)
+	absPath, err := fs.abs(path)
 	if err != nil {
 		return "", err
 	}
@@ -81,7 +81,7 @@ func resolvePathInternal(path string, allowMissing bool, depth int) (string, err
 			continue
 		}
 		next := filepath.Join(current, part)
-		info, statErr := os.Lstat(next)
+		info, statErr := fs.lstat(next)
 		if errors.Is(statErr, os.ErrNotExist) {
 			if !allowMissing {
 				return "", statErr
@@ -99,14 +99,14 @@ func resolvePathInternal(path string, allowMissing bool, depth int) (string, err
 		}
 		target := ""
 		if info.Mode()&os.ModeSymlink != 0 {
-			target, err = os.Readlink(next)
+			target, err = fs.readlink(next)
 			if err != nil {
 				return "", err
 			}
 		} else if !info.IsDir() && !info.Mode().IsRegular() {
 			// Windows directory junctions report neither symlink nor directory
 			// through Lstat; os.Readlink still returns the reparse target.
-			if readTarget, readErr := os.Readlink(next); readErr == nil {
+			if readTarget, readErr := fs.readlink(next); readErr == nil {
 				target = readTarget
 			}
 		}
@@ -141,15 +141,15 @@ func ResolvePathAllowMissing(path string) (string, error) {
 // returned path is resolved when target exists, or the resolved root joined
 // with the missing tail when it does not.
 func CheckPathWithinRoot(root, target string) (string, error) {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := fs.abs(root)
 	if err != nil {
 		return "", fmt.Errorf("%w: resolve root %q: %v", ErrUnsafePath, root, err)
 	}
-	absTarget, err := filepath.Abs(target)
+	absTarget, err := fs.abs(target)
 	if err != nil {
 		return "", fmt.Errorf("%w: resolve target %q: %v", ErrUnsafePath, target, err)
 	}
-	rel, err := filepath.Rel(absRoot, absTarget)
+	rel, err := fs.rel(absRoot, absTarget)
 	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("%w: %s resolves outside %s", ErrUnsafePath, absTarget, absRoot)
 	}
@@ -173,7 +173,7 @@ func CheckPathWithinRoot(root, target string) (string, error) {
 	exists := true
 	for i, part := range parts {
 		current = filepath.Join(current, filepath.FromSlash(part))
-		info, statErr := os.Lstat(current)
+		info, statErr := fs.lstat(current)
 		if errors.Is(statErr, os.ErrNotExist) {
 			exists = false
 			break
@@ -215,11 +215,11 @@ func CheckPathWithinRoot(root, target string) (string, error) {
 // project root remains usable. A missing directory is allowed so callers can
 // create it after validating its parent chain.
 func ValidateDirNotLinked(dir string) error {
-	absDir, err := filepath.Abs(dir)
+	absDir, err := fs.abs(dir)
 	if err != nil {
 		return fmt.Errorf("%w: resolve directory %q: %v", ErrUnsafePath, dir, err)
 	}
-	info, statErr := os.Lstat(absDir)
+	info, statErr := fs.lstat(absDir)
 	if errors.Is(statErr, os.ErrNotExist) {
 		return nil
 	}
@@ -240,7 +240,7 @@ func ResolveDirWithinRoot(root, target string) (resolved string, exists bool, er
 	if err != nil {
 		return "", false, err
 	}
-	info, statErr := os.Lstat(resolved)
+	info, statErr := fs.lstat(resolved)
 	if errors.Is(statErr, os.ErrNotExist) {
 		return resolved, false, nil
 	}
@@ -261,7 +261,7 @@ func ResolveFileWithinRoot(root, target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	info, statErr := os.Lstat(resolved)
+	info, statErr := fs.lstat(resolved)
 	if statErr != nil {
 		return "", statErr
 	}

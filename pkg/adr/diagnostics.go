@@ -53,7 +53,7 @@ const maxADRFileBytes = 8 << 20
 // the stat before and after the read, rejecting links and non-regular files and
 // bounding the read to maxADRFileBytes.
 func readFileStableWithinRoot(root, path string) ([]byte, os.FileInfo, error) {
-	data, info, err := fsutil.ReadFileStableWithinRoot(root, path, maxADRFileBytes)
+	data, info, err := adrOps.readFileStableWithinRoot(root, path, maxADRFileBytes)
 	if err == nil {
 		return data, info, nil
 	}
@@ -105,10 +105,10 @@ func (r *FSAdrRepository) LoadWithDiagnostics() ([]*FSAdr, []Diagnostic, error) 
 	r.snapshotMu.Lock()
 	defer r.snapshotMu.Unlock()
 
-	if err := fsutil.ValidateDirNotLinked(r.dir); err != nil {
+	if err := adrOps.validateDirNotLinked(r.dir); err != nil {
 		return nil, nil, fmt.Errorf("read org dir: %w", err)
 	}
-	entries, err := fsutil.ReadDirWithinRoot(r.dir, r.dir)
+	entries, err := adrOps.readDirWithinRoot(r.dir, r.dir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read org dir: %w", err)
 	}

@@ -27,7 +27,7 @@ var (
 // the in-process project lock. A missing root resolves to its cleaned absolute
 // path.
 func ResolveRoot(root string) (string, error) {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := fs.abs(root)
 	if err != nil {
 		return "", fmt.Errorf("%w: resolve root %q: %v", ErrUnsafePath, root, err)
 	}
@@ -46,7 +46,7 @@ func ResolveRoot(root string) (string, error) {
 // directory. Links below the returned target are still validated by the
 // root-scoped helpers.
 func ResolveLinkedDir(dir string) (string, error) {
-	absDir, err := filepath.Abs(dir)
+	absDir, err := fs.abs(dir)
 	if err != nil {
 		return "", fmt.Errorf("%w: resolve directory %q: %v", ErrUnsafePath, dir, err)
 	}
@@ -54,7 +54,7 @@ func ResolveLinkedDir(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: resolve directory %q: %v", ErrUnsafePath, dir, err)
 	}
-	info, err := os.Stat(resolved)
+	info, err := fs.stat(resolved)
 	if err != nil {
 		return "", fmt.Errorf("%w: inspect directory %q: %v", ErrUnsafePath, dir, err)
 	}
@@ -69,7 +69,7 @@ func ResolveLinkedDir(dir string) (string, error) {
 // it. An existing state directory or config.yml may not be a symlink or
 // Windows directory junction below the project root.
 func ResolveStateRoot(projectRoot string) (string, error) {
-	absRoot, err := filepath.Abs(projectRoot)
+	absRoot, err := fs.abs(projectRoot)
 	if err != nil {
 		return "", fmt.Errorf("%w: resolve project root %q: %v", ErrUnsafePath, projectRoot, err)
 	}
@@ -104,7 +104,7 @@ func ReadFileWithinRoot(root, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.ReadFile(resolved)
+	return fs.readFile(resolved)
 }
 
 // ReadFileLimitWithinRoot reads path like ReadFileWithinRoot, refusing files
@@ -114,14 +114,14 @@ func ReadFileLimitWithinRoot(root, path string, max int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Lstat(resolved)
+	info, err := fs.lstat(resolved)
 	if err != nil {
 		return nil, err
 	}
 	if max > 0 && info.Size() > max {
 		return nil, fmt.Errorf("%w: %s is %d bytes (limit %d)", ErrFileTooLarge, resolved, info.Size(), max)
 	}
-	file, err := os.Open(resolved)
+	file, err := fs.open(resolved)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func OpenWithinRoot(root, path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(resolved)
+	return fs.open(resolved)
 }
 
 // OpenFileWithinRoot opens path inside root with flag and perm after validating
@@ -163,7 +163,7 @@ func OpenFileWithinRoot(root, path string, flag int, perm os.FileMode) (*os.File
 	if err != nil {
 		return nil, err
 	}
-	return os.OpenFile(resolved, flag, perm)
+	return fs.openFile(resolved, flag, perm)
 }
 
 // ReadDirWithinRoot lists dir inside root after validating that dir is a real
@@ -176,7 +176,7 @@ func ReadDirWithinRoot(root, dir string) ([]os.DirEntry, error) {
 	if !exists {
 		return nil, fmt.Errorf("%w: %s", os.ErrNotExist, dir)
 	}
-	return os.ReadDir(resolved)
+	return fs.readDir(resolved)
 }
 
 // MkdirAllWithinRoot creates dir and any missing parents inside root one
@@ -194,13 +194,13 @@ func MkdirAllWithinRoot(root, dir string, perm os.FileMode) error {
 	if !IsWithinDir(resolvedRoot, resolved) {
 		return fmt.Errorf("%w: %s resolves outside %s", ErrUnsafePath, resolved, resolvedRoot)
 	}
-	if dirInfo, statErr := os.Lstat(resolvedRoot); errors.Is(statErr, os.ErrNotExist) {
+	if dirInfo, statErr := fs.lstat(resolvedRoot); errors.Is(statErr, os.ErrNotExist) {
 		// The root itself is the trust anchor (it may even be a link), so its
 		// missing parent chain may be created like the root.
-		if mkErr := os.MkdirAll(resolvedRoot, perm); mkErr != nil {
+		if mkErr := fs.mkdirAll(resolvedRoot, perm); mkErr != nil {
 			return fmt.Errorf("create root directory %s: %w", resolvedRoot, mkErr)
 		}
-		dirInfo, statErr = os.Lstat(resolvedRoot)
+		dirInfo, statErr = fs.lstat(resolvedRoot)
 		if statErr != nil {
 			return fmt.Errorf("%w: inspect root %s: %v", ErrUnsafePath, resolvedRoot, statErr)
 		}
@@ -215,20 +215,20 @@ func MkdirAllWithinRoot(root, dir string, perm os.FileMode) error {
 	if resolved == resolvedRoot {
 		return nil
 	}
-	rel, relErr := filepath.Rel(resolvedRoot, resolved)
+	rel, relErr := fs.rel(resolvedRoot, resolved)
 	if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("%w: %s resolves outside %s", ErrUnsafePath, resolved, resolvedRoot)
 	}
 	current := resolvedRoot
 	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
 		current = filepath.Join(current, filepath.FromSlash(part))
-		info, statErr := os.Lstat(current)
+		info, statErr := fs.lstat(current)
 		switch {
 		case errors.Is(statErr, os.ErrNotExist):
-			if mkErr := os.Mkdir(current, perm); mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
+			if mkErr := fs.mkdir(current, perm); mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
 				return fmt.Errorf("create directory %s: %w", current, mkErr)
 			}
-			info, statErr = os.Lstat(current)
+			info, statErr = fs.lstat(current)
 			if statErr != nil {
 				return fmt.Errorf("%w: inspect %s: %v", ErrUnsafePath, current, statErr)
 			}
@@ -249,7 +249,7 @@ func RemoveWithinRoot(root, path string) error {
 	if err != nil {
 		return err
 	}
-	info, statErr := os.Lstat(resolved)
+	info, statErr := fs.lstat(resolved)
 	if errors.Is(statErr, os.ErrNotExist) {
 		return &os.PathError{Op: "remove", Path: path, Err: os.ErrNotExist}
 	}
@@ -259,7 +259,7 @@ func RemoveWithinRoot(root, path string) error {
 	if info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("%w: path traverses symlink %s", ErrUnsafePath, resolved)
 	}
-	return os.Remove(resolved)
+	return fs.remove(resolved)
 }
 
 // RemoveAllWithinRoot recursively removes dir inside root. It validates the
@@ -277,13 +277,13 @@ func RemoveAllWithinRoot(root, dir string) error {
 }
 
 func removeTree(dir string) error {
-	entries, err := os.ReadDir(dir)
+	entries, err := fs.readDir(dir)
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
 		path := filepath.Join(dir, entry.Name())
-		info, statErr := os.Lstat(path)
+		info, statErr := fs.lstat(path)
 		if errors.Is(statErr, os.ErrNotExist) {
 			continue
 		}
@@ -292,7 +292,7 @@ func removeTree(dir string) error {
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			// A link is removed itself; its target is never touched.
-			if rmErr := os.Remove(path); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			if rmErr := fs.remove(path); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
 				return rmErr
 			}
 			continue
@@ -306,16 +306,16 @@ func removeTree(dir string) error {
 		if !info.Mode().IsRegular() {
 			// Windows junctions report a non-directory, non-regular mode.
 			// os.Remove drops the reparse point without following it.
-			if rmErr := os.Remove(path); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			if rmErr := fs.remove(path); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
 				return rmErr
 			}
 			continue
 		}
-		if rmErr := os.Remove(path); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+		if rmErr := fs.remove(path); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
 			return rmErr
 		}
 	}
-	if err := os.Remove(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := fs.remove(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -328,7 +328,7 @@ func StatWithinRoot(root, path string) (os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.Lstat(resolved)
+	return fs.lstat(resolved)
 }
 
 // WriteFileAtomicWithinRoot validates path inside root and then atomically
@@ -371,7 +371,7 @@ func RenameWithinRoot(root, oldPath, newPath string) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(resolvedOld, resolvedNew)
+	return fs.rename(resolvedOld, resolvedNew)
 }
 
 const (
@@ -384,13 +384,13 @@ const (
 // junctions, and non-regular files are rejected; reads are bounded by maxBytes
 // when maxBytes is positive. It returns the bytes and final file info.
 func ReadFileStableWithinRoot(root, path string, maxBytes int64) ([]byte, os.FileInfo, error) {
-	var lastErr error
+	lastErr := error(fmt.Errorf("file did not settle"))
 	for attempt := 0; attempt < stableReadAttempts; attempt++ {
 		resolved, err := ResolveFileWithinRoot(root, path)
 		if err != nil {
 			return nil, nil, err
 		}
-		before, err := os.Lstat(resolved)
+		before, err := fs.lstat(resolved)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -400,7 +400,7 @@ func ReadFileStableWithinRoot(root, path string, maxBytes int64) ([]byte, os.Fil
 		if maxBytes > 0 && before.Size() > maxBytes {
 			return nil, nil, fmt.Errorf("%w: %s is %d bytes (limit %d)", ErrFileTooLarge, resolved, before.Size(), maxBytes)
 		}
-		file, err := os.Open(resolved)
+		file, err := fs.openStable(resolved)
 		if err != nil {
 			lastErr = err
 			time.Sleep(stableReadDelay)
@@ -442,7 +442,7 @@ func ReadFileStableWithinRoot(root, path string, maxBytes int64) ([]byte, os.Fil
 		if maxBytes > 0 && int64(len(data)) > maxBytes {
 			return nil, nil, fmt.Errorf("%w: %s exceeds %d bytes", ErrFileTooLarge, resolved, maxBytes)
 		}
-		after, err := os.Lstat(resolved)
+		after, err := fs.lstat(resolved)
 		if err != nil {
 			lastErr = err
 			time.Sleep(stableReadDelay)
@@ -456,9 +456,6 @@ func ReadFileStableWithinRoot(root, path string, maxBytes int64) ([]byte, os.Fil
 		}
 		lastErr = fmt.Errorf("file changed while it was read")
 		time.Sleep(stableReadDelay)
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("file did not settle")
 	}
 	return nil, nil, lastErr
 }

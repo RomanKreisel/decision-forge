@@ -52,6 +52,23 @@ var (
 	previewPromptHash   = promptFingerprint(previewSystemPrompt)
 )
 
+// Test seams for operations that cannot be made to fail deterministically
+// through the public API. Production always uses the json/fsutil defaults.
+var (
+	jsonMarshal         = json.Marshal
+	jsonMarshalIndent   = json.MarshalIndent
+	readFileWithinRoot  = fsutil.ReadFileWithinRoot
+	writeFileWithinRoot = fsutil.WriteFileAtomicWithinRoot
+	mkdirAllWithinRoot  = fsutil.MkdirAllWithinRoot
+	checkPathWithinRoot = fsutil.CheckPathWithinRoot
+	// batchCanceled reports whether a refresh was canceled between batches.
+	batchCanceled = func(ctx context.Context) bool { return ctx.Err() != nil }
+	// generateSummaryBatch is the per-batch generation entry point.
+	generateSummaryBatch = func(s *Service, ctx context.Context, batch []*document) (map[string]Summary, []*document, error) {
+		return s.generateWithRetries(ctx, batch)
+	}
+)
+
 func promptFingerprint(prompt string) string {
 	sum := sha256.Sum256([]byte(prompt))
 	return hex.EncodeToString(sum[:])
@@ -242,7 +259,7 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) (Summary, 
 	if err := EnsureGitignore(s.adrDir); err != nil {
 		return Summary{}, fmt.Errorf("prepare summary sidecars: %w", err)
 	}
-	markdown, err := fsutil.ReadFileWithinRoot(s.adrDir, adrPath)
+	markdown, err := readFileWithinRoot(s.adrDir, adrPath)
 	if err != nil {
 		return Summary{}, fmt.Errorf("read ADR file %s: %w", filepath.Base(adrPath), err)
 	}
@@ -255,7 +272,7 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) (Summary, 
 	}
 	digest := sha256.Sum256(markdown)
 	doc := &document{path: adrPath, adr: parsed, hash: hex.EncodeToString(digest[:])}
-	generated, pending, err := s.generateWithRetries(ctx, []*document{doc})
+	generated, pending, err := generateSummaryBatch(s, ctx, []*document{doc})
 	if err != nil {
 		return Summary{}, err
 	}
@@ -366,7 +383,7 @@ func (s *Service) enrichScope(ctx context.Context, force bool, progress Progress
 		go func() {
 			defer wg.Done()
 			for batch := range jobs {
-				if runCtx.Err() != nil {
+				if batchCanceled(runCtx) {
 					return
 				}
 				if err := s.limiter.Acquire(runCtx); err != nil {
@@ -375,7 +392,7 @@ func (s *Service) enrichScope(ctx context.Context, force bool, progress Progress
 					}
 					return
 				}
-				generated, pending, generateErr := s.generateWithRetries(runCtx, batch)
+				generated, pending, generateErr := generateSummaryBatch(s, runCtx, batch)
 				s.limiter.Release()
 
 				mu.Lock()
@@ -488,7 +505,7 @@ func (s *Service) Preview(ctx context.Context, adrID string) (string, error) {
 		ID: fm.ID, Title: target.adr.Title, Status: fm.Status, Date: fm.Date,
 		Body: truncateRunes(target.adr.Body, maxDocumentRunes),
 	}
-	encoded, err := json.Marshal(input)
+	encoded, err := jsonMarshal(input)
 	if err != nil {
 		return "", fmt.Errorf("encode ADR preview input: %w", err)
 	}
@@ -524,7 +541,7 @@ func (s *Service) generate(ctx context.Context, batch []*document) (map[string]S
 		})
 		ids = append(ids, fm.ID)
 	}
-	encoded, err := json.Marshal(inputs)
+	encoded, err := jsonMarshal(inputs)
 	if err != nil {
 		return nil, fmt.Errorf("encode ADR summary input: %w", err)
 	}
@@ -759,7 +776,7 @@ func readDocuments(dir string) ([]*document, error) {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
-		markdown, err := fsutil.ReadFileWithinRoot(dir, path)
+		markdown, err := readFileWithinRoot(dir, path)
 		if err != nil {
 			if errors.Is(err, fsutil.ErrUnsafePath) {
 				return nil, fmt.Errorf("ADR file %s is a symlink or junction; refusing to summarize content outside the ADR directory", entry.Name())
@@ -810,7 +827,7 @@ func EnsureGitignore(adrDir string) error {
 		return fmt.Errorf("ADR path %q is not a directory", adrDir)
 	}
 	path := filepath.Join(adrDir, ".gitignore")
-	data, err := fsutil.ReadFileWithinRoot(adrDir, path)
+	data, err := readFileWithinRoot(adrDir, path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read corpus .gitignore: %w", err)
 	}
@@ -828,7 +845,7 @@ func EnsureGitignore(adrDir string) error {
 		content += "\n"
 	}
 	content += "# DecisionForge LLM ADR summary sidecars\n" + IgnorePattern + "\n"
-	if err := fsutil.WriteFileAtomicWithinRoot(adrDir, path, []byte(content), 0o644); err != nil {
+	if err := writeFileWithinRoot(adrDir, path, []byte(content), 0o644); err != nil {
 		return fmt.Errorf("write corpus .gitignore: %w", err)
 	}
 	return nil
@@ -871,7 +888,7 @@ func ensureSidecarDir(adrDir, adrPath string) (string, error) {
 	if exists {
 		return resolved, nil
 	}
-	if err := fsutil.MkdirAllWithinRoot(adrDir, dir, 0o755); err != nil {
+	if err := mkdirAllWithinRoot(adrDir, dir, 0o755); err != nil {
 		return "", fmt.Errorf("create summary sidecar directory: %w", err)
 	}
 	resolved, exists, err = fsutil.ResolveDirWithinRoot(adrDir, dir)
@@ -889,7 +906,7 @@ func readPreviewSidecar(adrDir, adrPath, model, contentHash string) (string, boo
 		return "", false
 	}
 	path := previewSidecarPath(adrPath, model)
-	data, err := fsutil.ReadFileWithinRoot(adrDir, path)
+	data, err := readFileWithinRoot(adrDir, path)
 	if err != nil {
 		return "", false
 	}
@@ -919,7 +936,7 @@ func writePreviewSidecar(adrDir, adrPath, model, contentHash, preview string) er
 		SchemaVersion: schemaVersion, Model: model, PromptHash: previewPromptHash,
 		SHA256: contentHash, GeneratedAt: time.Now().UTC(), Preview: normalizePreview(preview),
 	}
-	data, err := json.MarshalIndent(cached, "", "  ")
+	data, err := jsonMarshalIndent(cached, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode ADR preview sidecar: %w", err)
 	}
@@ -928,12 +945,12 @@ func writePreviewSidecar(adrDir, adrPath, model, contentHash, preview string) er
 		return err
 	}
 	path := previewSidecarPath(adrPath, model)
-	target, err := fsutil.CheckPathWithinRoot(adrDir, path)
+	target, err := checkPathWithinRoot(adrDir, path)
 	if err != nil {
 		return fmt.Errorf("summary sidecar path: %w", err)
 	}
 	fsutil.HidePath(filepath.Dir(target))
-	return fsutil.WriteFileAtomicWithinRoot(adrDir, path, data, 0o644)
+	return writeFileWithinRoot(adrDir, path, data, 0o644)
 }
 
 func readSidecar(adrDir, adrPath, model, contentHash string) (Summary, bool) {
@@ -941,7 +958,7 @@ func readSidecar(adrDir, adrPath, model, contentHash string) (Summary, bool) {
 		return Summary{}, false
 	}
 	path := sidecarPath(adrPath, model)
-	data, err := fsutil.ReadFileWithinRoot(adrDir, path)
+	data, err := readFileWithinRoot(adrDir, path)
 	if err != nil {
 		return Summary{}, false
 	}
@@ -971,7 +988,7 @@ func writeSidecar(adrDir, adrPath, model, contentHash string, summary Summary) e
 		SchemaVersion: schemaVersion, Model: model, PromptHash: summaryPromptHash,
 		SHA256: contentHash, GeneratedAt: time.Now().UTC(), Summary: normalizeSummary(summary.Summary),
 	}
-	data, err := json.MarshalIndent(cached, "", "  ")
+	data, err := jsonMarshalIndent(cached, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode ADR summary sidecar: %w", err)
 	}
@@ -980,10 +997,10 @@ func writeSidecar(adrDir, adrPath, model, contentHash string, summary Summary) e
 		return err
 	}
 	path := sidecarPath(adrPath, model)
-	target, err := fsutil.CheckPathWithinRoot(adrDir, path)
+	target, err := checkPathWithinRoot(adrDir, path)
 	if err != nil {
 		return fmt.Errorf("summary sidecar path: %w", err)
 	}
 	fsutil.HidePath(filepath.Dir(target))
-	return fsutil.WriteFileAtomicWithinRoot(adrDir, path, data, 0o644)
+	return writeFileWithinRoot(adrDir, path, data, 0o644)
 }

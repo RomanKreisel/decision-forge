@@ -1,10 +1,7 @@
 package adr
 
 import (
-	"path/filepath"
 	"sync"
-
-	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // projectLocks serializes check-and-replace per ADR directory inside one
@@ -22,10 +19,10 @@ func (r *FSAdrRepository) projectLock() *sync.Mutex {
 // and its attachment folder serialize within the process. It is an
 // optimization; cross-process safety still comes from content comparisons.
 func projectLockForDir(dir string) *sync.Mutex {
-	key, err := fsutil.ResolveRoot(dir)
+	key, err := adrOps.resolveRoot(dir)
 	if err != nil {
 		key = dir
-		if abs, absErr := filepath.Abs(dir); absErr == nil {
+		if abs, absErr := adrOps.absPath(dir); absErr == nil {
 			key = abs
 		}
 	}

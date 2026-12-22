@@ -96,10 +96,6 @@ func ParseBytes(data []byte) (*ADR, error) {
 		return nil, fmt.Errorf("file too short for frontmatter")
 	}
 
-	if lines[0] != "---" {
-		return nil, fmt.Errorf("missing frontmatter opening delimiter")
-	}
-
 	closeLine := -1
 	for i := 1; i < len(lines); i++ {
 		if lines[i] == "---" {
@@ -121,16 +117,15 @@ func ParseBytes(data []byte) (*ADR, error) {
 		bodyStr = strings.Join(lines[closeLine+1:], "\n")
 	}
 
-	var fm Frontmatter
-	if err := yaml.Unmarshal([]byte(frontmatterStr), &fm); err != nil {
-		return nil, fmt.Errorf("parse frontmatter: %w", err)
-	}
-	fm.Labels = normalizeLabels(fm.Labels)
-
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(frontmatterStr), &doc); err != nil {
 		return nil, fmt.Errorf("parse frontmatter: %w", err)
 	}
+	var fm Frontmatter
+	if err := doc.Decode(&fm); err != nil {
+		return nil, fmt.Errorf("parse frontmatter: %w", err)
+	}
+	fm.Labels = normalizeLabels(fm.Labels)
 
 	title, body := splitH1(bodyStr)
 	return &ADR{

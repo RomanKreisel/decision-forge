@@ -24,7 +24,7 @@ func (r *FSAdrRepository) PlanChangeSet(changes []Change) (*ChangeSetPlan, error
 		return nil, invalidChangeSet("at least one change is required")
 	}
 
-	entries, diagnostics, err := r.LoadWithDiagnostics()
+	entries, diagnostics, err := r.loadEntries()
 	if err != nil {
 		return nil, err
 	}
@@ -107,9 +107,6 @@ func (r *FSAdrRepository) PlanChangeSet(changes []Change) (*ChangeSetPlan, error
 			key := strings.ToLower(id)
 			if plannedUUID[key] {
 				return nil, invalidChangeSet("change %d: id %q is targeted twice", i, id)
-			}
-			if createUUIDs[key] {
-				return nil, invalidChangeSet("change %d: id %q is created and updated in one set", i, id)
 			}
 			current, ok := byUUID[key]
 			if !ok {

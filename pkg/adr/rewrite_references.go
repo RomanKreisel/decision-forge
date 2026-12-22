@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
-	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
 // rewriteReferences scans all ADR files in orgDir (excluding the ADR at
@@ -29,10 +28,10 @@ import (
 // can roll the whole rename back. Files that cannot be read or parsed are
 // reported through report instead of being skipped silently.
 func rewriteReferences(orgDir, renamedUUID, oldFilename, newFilename string, report func(Diagnostic)) ([]string, error) {
-	if err := fsutil.ValidateDirNotLinked(orgDir); err != nil {
+	if err := adrOps.validateDirNotLinked(orgDir); err != nil {
 		return nil, fmt.Errorf("read org dir for reference rewrite: %w", err)
 	}
-	entries, err := fsutil.ReadDirWithinRoot(orgDir, orgDir)
+	entries, err := adrOps.readDirWithinRoot(orgDir, orgDir)
 	if err != nil {
 		return nil, fmt.Errorf("read org dir for reference rewrite: %w", err)
 	}
@@ -102,7 +101,7 @@ func rewriteReferences(orgDir, renamedUUID, oldFilename, newFilename string, rep
 		if err := checkUnchangedWithinRoot(orgDir, path, ComputeETag(data)); err != nil {
 			return rewritten, err
 		}
-		if err := fsutil.WriteFileAtomicWithinRoot(orgDir, path, newContent, 0o644); err != nil {
+		if err := adrOps.writeFileAtomicWithinRoot(orgDir, path, newContent, 0o644); err != nil {
 			return rewritten, fmt.Errorf("write updated %s: %w", name, err)
 		}
 		rewritten = append(rewritten, name)

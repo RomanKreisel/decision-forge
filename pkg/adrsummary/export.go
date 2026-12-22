@@ -93,7 +93,7 @@ func (s *Service) GenerateIDs(ctx context.Context, ids []string, writeCache bool
 	cacheWritable := writeCache && EnsureGitignore(s.adrDir) == nil
 	var firstErr error
 	for _, batch := range batchDocuments(missing) {
-		generated, _, generateErr := s.generateWithRetries(ctx, batch)
+		generated, _, generateErr := generateSummaryBatch(s, ctx, batch)
 		if generateErr != nil && firstErr == nil {
 			firstErr = generateErr
 		}
