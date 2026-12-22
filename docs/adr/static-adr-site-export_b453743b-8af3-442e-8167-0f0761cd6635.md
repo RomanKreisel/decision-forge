@@ -75,7 +75,7 @@ DecisionForge generates a **frontend-only static ADR site** from one shared gene
 - With summaries off and a fixed output timestamp, the same corpus and options produce byte-identical output; generated summaries are model-dependent and not claimed reproducible.
 - Everything selected is public: body text, notes, role names, and emails. Redaction is out of v1.
 - The CLI and SPA show a publishing-risk warning; the SPA requires an acknowledgment. The exporter is not an access-control mechanism.
-- The exporter refuses to write into the corpus, the config directory, or the project root.
+- The exporter refuses to write into the corpus, the config directory, or the project root itself, and only writes into an empty or not-yet-existing output directory (or replaces a previous managed export with `--force`).
 - Corpus strictness stays in `dfcli adr lint --strict`; export warnings are always reported.
 
 ### API

@@ -69,11 +69,7 @@ can replace a directory with a link between validation and use.
 - **`.gitignore` handling.** Existing ignore files are resolved as regular files
   before reading; missing files are validated before an atomic write. A
   symlinked or junctioned ignore file is never read or written through.
-- **Export output safety.** `export.ValidateOutputDir` resolves project, corpus,
-  state, and output paths (including junctions) and refuses an output equal to
-  or inside a protected path, an ancestor of a protected path, or a filesystem
-  root. The directory sink stages inside a validated root and refuses linked
-  entries, unknown files, and linked roots during swap/removal.
+- **Export output safety.** `export.ValidateOutputDir` resolves project, corpus, state, and output paths (including junctions) and refuses an output equal to the project root, inside the ADR corpus or state directory, an ancestor of a protected path, or a filesystem root. An output inside the project tree is allowed only when the path has no symlink or junction component below the resolved project root. `export.ValidateOutputTarget` additionally requires an empty or not-yet-existing directory, except that `--force` may replace a previous managed export. The directory sink stages inside a validated root and refuses linked entries, unknown files, and linked roots during swap/removal.
 - **Residual limit.** Rejecting links removes the "plant once, win later" class,
   not every TOCTOU race: a local writer with access to the project can still
   swap a validated path before open/rename. Closing that requires

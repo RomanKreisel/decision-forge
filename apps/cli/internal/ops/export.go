@@ -99,6 +99,9 @@ func RunExport(ctx context.Context, env Env, opts ExportOptions) error {
 		}
 		return nil
 	}
+	if err := exporter.ValidateOutputTarget(opts.Out, opts.Force); err != nil {
+		return err
+	}
 	summaries, model, note, err := exportSummaries(ctx, env, project, selectedIDs, mode, opts.NoSummaryCache)
 	if err != nil {
 		return err
