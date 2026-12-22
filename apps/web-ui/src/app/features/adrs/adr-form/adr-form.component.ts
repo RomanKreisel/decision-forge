@@ -464,6 +464,8 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
   private readonly createdId = crypto.randomUUID();
   private prefilledForId: string | null = null;
   private forcePrefill = false;
+  /** Serialized form at the start of a clean reload; null for forced reloads. */
+  private reloadBaseline: string | null = null;
   private targetUuid: string | null = null;
   private initialSnapshot = '';
   private readonly snapshotReady = signal(false);
@@ -738,6 +740,7 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
       this.targetUuid = uuid;
       this.prefilledForId = null;
       this.forcePrefill = false;
+      this.reloadBaseline = null;
       this.snapshotReady.set(false);
     });
 
@@ -797,7 +800,17 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
       if (!this.forcePrefill && this.prefilledForId === detail.id) {
         return;
       }
+      const force = this.forcePrefill;
       this.forcePrefill = false;
+      const baseline = this.reloadBaseline;
+      this.reloadBaseline = null;
+      if (force && baseline !== null && untracked(() => this.serializeForm()) !== baseline) {
+        // The form stayed clean when the reload started, but the user edited
+        // it while the request was in flight. Keep the edits and let the
+        // external-change banner offer the reload instead of clobbering them.
+        this.externalChange.set(true);
+        return;
+      }
       this.prefilledForId = detail.id;
       this.prefillForm(detail);
       this.ensureSlugInUrl(detail);
@@ -1287,12 +1300,22 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
     const dialogRef = this.dialog.open(UnsavedChangesDialogComponent, { width: '420px' });
     const result = (await firstValueFrom(dialogRef.afterClosed())) as UnsavedChangesDialogResult | undefined;
     if (result === 'leave') {
-      this.reloadDetail();
+      this.discardAndReloadDetail();
     }
   }
 
   private reloadDetail(): void {
     this.forcePrefill = true;
+    // Capture the baseline outside the effect's dependency graph so a clean
+    // background reload does not re-trigger when the form signals change.
+    this.reloadBaseline = untracked(() => (this.snapshotReady() ? this.serializeForm() : null));
+    this.adrRes.reload();
+  }
+
+  /** Reloads after the user explicitly chose to discard unsaved edits. */
+  private discardAndReloadDetail(): void {
+    this.forcePrefill = true;
+    this.reloadBaseline = null;
     this.adrRes.reload();
   }
 
@@ -1301,7 +1324,7 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
 
   reloadFromDisk(): void {
     this.externalChange.set(false);
-    this.reloadDetail();
+    this.discardAndReloadDetail();
   }
 
   dismissExternalChange(): void {
@@ -1410,8 +1433,7 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
     });
     const result = (await firstValueFrom(dialogRef.afterClosed())) as ConflictDialogResult | undefined;
     if (result === 'reload') {
-      this.forcePrefill = true;
-      this.adrRes.reload();
+      this.discardAndReloadDetail();
       return;
     }
     if (result === 'overwrite') {

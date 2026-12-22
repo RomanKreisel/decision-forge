@@ -36,6 +36,7 @@ import { translocoProviders } from '../../../core/transloco.config';
 import { PageHeadlineService } from '../../../core/page-headline.service';
 import { ChatStateService } from '../../chat/chat-state.service';
 import { EditorStateService } from '../../../core/editor-state.service';
+import { DataRefreshService } from '../../../core/data-refresh.service';
 import type { AdrDetail, AdrListItem } from '../../../core/model/adr.model';
 import type { ProjectConfig } from '../../../core/model/config.model';
 
@@ -613,6 +614,79 @@ describe('AdrFormComponent', () => {
     expect(component.isDirty()).toBe(true);
     expect(routerMock.navigate).not.toHaveBeenCalled();
     expect(component.form.body().value()).toContain('Alpha Renamed Again');
+  });
+
+  it('keeps edits made while a clean background reload is in flight', async () => {
+    adrResource.setValue({ detail: adrA, etag: '"etag-a"' });
+    mount('adr-a_alpha-decision');
+    await waitFor(() => {
+      expect(component.form.body().value()).toBe(joinAdrDocument(adrA.title, adrA.body));
+    });
+    const refresh = TestBed.inject(DataRefreshService);
+    refresh.notifyCorpusChange();
+    await waitFor(() => expect(adrResource.reload).toHaveBeenCalled());
+
+    // The user starts typing before the reload response arrives.
+    component.form.body().value.set(joinAdrDocument('Alpha Renamed', adrA.body));
+    fixture.detectChanges();
+    adrResource.setValue({
+      detail: { ...adrA, body: '## Context\n\nExternal body.' },
+      etag: '"etag-external"',
+    });
+
+    await waitFor(() => expect(component.externalChange()).toBe(true));
+    expect(component.form.body().value()).toBe(joinAdrDocument('Alpha Renamed', adrA.body));
+    expect(component.isDirty()).toBe(true);
+  });
+
+  it('applies a clean background reload without scheduling another reload', async () => {
+    adrResource.setValue({ detail: adrA, etag: '"etag-a"' });
+    mount('adr-a_alpha-decision');
+    await waitFor(() => {
+      expect(component.form.body().value()).toBe(joinAdrDocument(adrA.title, adrA.body));
+    });
+    adrResource.reload.mockClear();
+    const refresh = TestBed.inject(DataRefreshService);
+    refresh.notifyCorpusChange();
+    await waitFor(() => expect(adrResource.reload).toHaveBeenCalledTimes(1));
+
+    adrResource.setValue({
+      detail: { ...adrA, body: '## Context\n\nFresh body.' },
+      etag: '"etag-b"',
+    });
+    await waitFor(() => {
+      expect(component.form.body().value()).toBe(joinAdrDocument(adrA.title, '## Context\n\nFresh body.'));
+    });
+    fixture.detectChanges();
+    await waitFor(() => expect(adrResource.reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('reloads the external content after the user confirms discarding edits', async () => {
+    adrResource.setValue({ detail: adrA, etag: '"etag-a"' });
+    mount('adr-a_alpha-decision');
+    await waitFor(() => {
+      expect(component.form.body().value()).toBe(joinAdrDocument(adrA.title, adrA.body));
+    });
+    component.form.body().value.set(joinAdrDocument('Alpha Renamed', adrA.body));
+    fixture.detectChanges();
+
+    const refresh = TestBed.inject(DataRefreshService);
+    refresh.notifyCorpusChange();
+    await waitFor(() => expect(component.externalChange()).toBe(true));
+    expect(adrResource.reload).not.toHaveBeenCalled();
+
+    component.reloadFromDisk();
+    expect(component.externalChange()).toBe(false);
+    expect(adrResource.reload).toHaveBeenCalled();
+    adrResource.setValue({
+      detail: { ...adrA, body: '## Context\n\nExternal body.' },
+      etag: '"etag-external"',
+    });
+
+    await waitFor(() => {
+      expect(component.form.body().value()).toBe(joinAdrDocument(adrA.title, '## Context\n\nExternal body.'));
+    });
+    expect(component.isDirty()).toBe(false);
   });
 
   it('saves a title change even when validation reports a filename finding', async () => {
