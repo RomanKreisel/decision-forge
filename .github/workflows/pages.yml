@@ -46,6 +46,11 @@ jobs:
       - name: Build CLI and embedded web UI
         run: npm run build
 
+      - name: Build unit-test coverage reports
+        run: |
+          npm run test:cli
+          npm run test:web-ui
+
       - name: Build static ADR site
         env:
           DECISION_FORGE_USER_CONFIG_DIR: ${{ runner.temp }}/decision-forge-user-config
@@ -66,6 +71,7 @@ jobs:
           mkdir -p _site/docs
           cp -R docs/assets _site/docs/assets
           cp LICENSE.txt _site/LICENSE.txt
+          node tools/coverage-site.mjs _site/coverage
 
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
 
