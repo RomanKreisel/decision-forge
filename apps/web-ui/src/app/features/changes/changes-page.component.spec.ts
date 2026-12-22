@@ -91,6 +91,8 @@ describe('ChangesPageComponent', () => {
   let fixture: ComponentFixture<ChangesPageComponent>;
   let page: ChangesPageComponent;
   let groups: WritableSignal<ChangeGroupBody[]>;
+  let error: WritableSignal<string | null>;
+  let dialogResult: boolean | undefined;
   const reviewMode = signal<'blocks' | 'file'>('blocks');
   let dialogData: unknown[];
   let serviceMock: {
@@ -111,6 +113,8 @@ describe('ChangesPageComponent', () => {
 
   beforeEach(() => {
     groups = signal<ChangeGroupBody[]>([group([recordA, recordB])]);
+    error = signal<string | null>(null);
+    dialogResult = true;
     reviewMode.set('blocks');
     dialogData = [];
     serviceMock = {
@@ -135,7 +139,7 @@ describe('ChangesPageComponent', () => {
         ...translocoProviders,
         provideNoopAnimations(),
         provideRouter([]),
-        { provide: ChangesService, useValue: { ...serviceMock, groups, loading: signal(false), error: signal(null) } as unknown as ChangesService },
+        { provide: ChangesService, useValue: { ...serviceMock, groups, loading: signal(false), error } as unknown as ChangesService },
         { provide: UiPreferencesService, useValue: { reviewMode, setReviewMode: (mode: 'blocks' | 'file') => reviewMode.set(mode) } as unknown as UiPreferencesService },
         {
           provide: PageHeadlineService,
@@ -150,7 +154,7 @@ describe('ChangesPageComponent', () => {
           useValue: {
             open: vi.fn((_component: unknown, config: { data: unknown }) => {
               dialogData.push(config.data);
-              return { afterClosed: () => of(true) };
+              return { afterClosed: () => of(dialogResult) };
             }),
           },
         },
@@ -275,5 +279,118 @@ describe('ChangesPageComponent', () => {
     groups.set([]);
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="changes-empty"]')).toBeTruthy();
+  });
+
+  it('surfaces a journal error banner', () => {
+    error.set('errors.chat.changesFailed');
+    fixture.detectChanges();
+    const banner = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="changes-error"]');
+    expect(banner).toBeTruthy();
+    expect(banner?.getAttribute('role')).toBe('alert');
+  });
+
+  it('falls back to a readable filename when a record has no title', () => {
+    expect(page.fileTitle({ ...recordA, title: undefined })).toBe('wal');
+    expect(page.fileTitle({ ...recordA, title: '  ' })).toBe('wal');
+  });
+
+  it('shows blocked-by references and restore warnings', () => {
+    groups.set([
+      group([
+        {
+          ...recordA,
+          state: 'blocked',
+          blocked: true,
+          blockedBy: ['c2'],
+          blockedReason: 'A later edit conflicts.',
+          restoreWarning: 'This removes two lines.',
+        },
+      ]),
+    ]);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelector('[data-testid="changes-blocked-by"]')?.textContent).toContain('c2');
+    expect(element.querySelector('[data-testid="changes-warning"]')?.textContent).toContain(
+      'This removes two lines.',
+    );
+    expect(element.querySelector('[data-testid="changes-reason"]')?.textContent).toContain(
+      'A later edit conflicts.',
+    );
+  });
+
+  it('marks a trailing newline change in a block and in the whole file', () => {
+    groups.set([
+      group([
+        record('newline', 'pending', 'docs/adr/newline.md', '2026-11-21T10:00:00Z', [
+          block('newline-b', 'pending', 'line\n', 'line'),
+        ]),
+      ]),
+    ]);
+    groups()[0]!.records[0]!.oldContent = 'line\n';
+    groups()[0]!.records[0]!.newContent = 'line';
+    fixture.detectChanges();
+    (
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="changes-show-whole-file"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelector('[data-testid="changes-whole-file-newline"]')?.textContent).toContain(
+      'newline',
+    );
+  });
+
+  it('marks a trailing newline change when only the block carries it', () => {
+    groups.set([
+      group([
+        record('newline', 'pending', 'docs/adr/newline.md', '2026-11-21T10:00:00Z', [
+          block('newline-b', 'pending', 'line\n', 'line'),
+        ]),
+      ]),
+    ]);
+    const onlyRecord = groups()[0]!.records[0]!;
+    onlyRecord.oldContent = '';
+    onlyRecord.newContent = '';
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelector('[data-testid="changes-newline-note"]')?.textContent).toContain('newline');
+  });
+
+  it('does not confirm or mutate bulk actions when nothing is pending', async () => {
+    groups.set([group([{ ...recordA, state: 'kept', blocks: [] }])]);
+    fixture.detectChanges();
+    dialogData = [];
+
+    await page.keepAll();
+    await page.revertAll();
+
+    expect(dialogData).toHaveLength(0);
+    expect(serviceMock.keepAll).not.toHaveBeenCalled();
+    expect(serviceMock.revertAll).not.toHaveBeenCalled();
+  });
+
+  it('does not mutate when the user cancels a confirmation', async () => {
+    dialogResult = false;
+
+    await page.keepAll();
+    await page.keepRecord(recordA);
+    await page.revertAllPending(recordA);
+    await page.revertAll();
+
+    expect(serviceMock.keepAll).not.toHaveBeenCalled();
+    expect(serviceMock.revert).not.toHaveBeenCalled();
+    expect(serviceMock.revertAll).not.toHaveBeenCalled();
+    // Whole-file keep does not require confirmation.
+    expect(serviceMock.keep).toHaveBeenCalledWith('c1');
+  });
+
+  it('ignores selection of an unknown record id', () => {
+    page.selectRecord('does-not-exist');
+    fixture.detectChanges();
+    expect(page.selectedRecordId()).toBe('c2');
   });
 });

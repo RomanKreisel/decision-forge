@@ -350,7 +350,7 @@ func (s *Store) DeleteByName(name, ifMatch string) error {
 	if ifMatch != ETag(current.Content) {
 		return ErrTemplateConflict
 	}
-	_, absPath, err := s.resolve(name)
+	ref, absPath, err := s.resolve(name)
 	if err != nil {
 		return err
 	}
@@ -364,7 +364,7 @@ func (s *Store) DeleteByName(name, ifMatch string) error {
 		}
 		return fmt.Errorf("delete template: %w", err)
 	}
-	s.notifyContentWrite(ContentWrite{Name: name, Path: absPath, Deleted: true})
+	s.notifyContentWrite(ContentWrite{Name: ref.Name, Path: ref.Path, Deleted: true})
 	return nil
 }
 

@@ -89,4 +89,45 @@ describe('AdrLinkPickerComponent', () => {
     expect(component.filtered()).toHaveLength(1);
     expect(component.filtered()[0]!.id).toBe('adr-1');
   });
+
+  it('filters the rendered options as the user types and shows an empty state', () => {
+    const input = fixture.nativeElement.querySelector('input') as HTMLInputElement;
+    input.value = 'second';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const items = fixture.nativeElement.querySelectorAll('.option') as NodeListOf<HTMLElement>;
+    expect(items).toHaveLength(1);
+    expect(items[0]?.textContent).toContain('Second Decision');
+
+    input.value = 'nonexistent';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('.option')).toHaveLength(0);
+    expect(fixture.nativeElement.querySelector('.empty-state')).toBeTruthy();
+  });
+
+  it('clears the search from the inline clear button', () => {
+    const input = fixture.nativeElement.querySelector('input') as HTMLInputElement;
+    input.value = 'second';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    const clear = fixture.nativeElement.querySelector('button[matSuffix]') as HTMLButtonElement;
+    expect(clear).toBeTruthy();
+
+    clear.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('.option')).toHaveLength(3);
+    expect(input.value).toBe('');
+  });
+
+  it('closes without a selection from the cancel action', () => {
+    const cancel = fixture.nativeElement.querySelector('mat-dialog-actions button') as HTMLButtonElement;
+
+    cancel.click();
+
+    expect(dialogRefClose).toHaveBeenCalledWith(undefined);
+  });
 });

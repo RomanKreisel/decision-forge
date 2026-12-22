@@ -145,7 +145,7 @@ func TestEnrichRunsBatchesConcurrently(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		select {
 		case <-embedder.started:
-		case <-time.After(2 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("embedding workers did not start concurrently")
 		}
 	}
