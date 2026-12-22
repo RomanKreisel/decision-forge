@@ -15,5 +15,13 @@ export default defineConfig({
     // otherwise-fast Angular tests time out under that load.
     testTimeout: 15_000,
     hookTimeout: 15_000,
+    coverage: {
+      // Istanbul resolves Angular's compiled decorators, while V8 coverage
+      // skipped an untested component during source-map remapping.
+      provider: 'istanbul',
+      // Keep the report at apps/web-ui/coverage so tools/coverage-web-summary.mjs
+      // and the CI artifact upload have one stable location.
+      reportsDirectory: 'coverage',
+    },
   },
 });

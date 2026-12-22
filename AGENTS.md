@@ -81,8 +81,8 @@ npm run check:fast   # gofmt + go vet + ESLint only (~15-40 s)
 npm run build        # production build + specgen + swagger + dfcli
 npm run dev          # backend watcher (air) + Angular HMR on :4200
 npm run lint:adr     # ADR corpus lint only
-npm run test:cli     # Go tests only
-npm run test:web-ui  # Angular tests only
+npm run test:cli     # Go tests + per-package coverage summary
+npm run test:web-ui  # Angular tests + front-end coverage summary
 npm run test:e2e     # Playwright E2E suite only (apps/e2e)
 npm run test:e2e:only -- tests/journey.spec.ts  # one E2E spec file
 npm run test:e2e:grep -- "web chat"             # E2E tests by title
