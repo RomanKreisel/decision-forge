@@ -1,4 +1,4 @@
-import { Injectable, inject, resource, ResourceParamsStatus, type Signal, type ResourceRef } from '@angular/core';
+import { Injectable, effect, inject, resource, untracked, ResourceParamsStatus, type Signal, type ResourceRef } from '@angular/core';
 import { createAdr, getAdr, listAdrs, suggestAdrLabels, updateAdr, validateAdr, validateAdrEdit } from './api/generated';
 import type {
   AdrListItem,
@@ -45,7 +45,7 @@ export class AdrServiceImpl extends AdrService {
       if (!this.settings.loaded()) {
         throw ResourceParamsStatus.LOADING;
       }
-      return { baseUrl: this.settings.apiBaseUrl(), revision: this.refresh.corpusRevision() };
+      return { baseUrl: this.settings.apiBaseUrl() };
     },
     defaultValue: [] as AdrListItem[],
     loader: async ({ params }) => {
@@ -74,6 +74,35 @@ export class AdrServiceImpl extends AdrService {
     super();
     const logService = inject(LogService);
     this.log = logService.getInstance('AdrService');
+
+    // Reload on corpus changes through `reload()` instead of a params
+    // revision: changing params clears the resource value while loading,
+    // briefly unmounting the list rows during a background refresh.
+    let lastRevision = untracked(() => this.refresh.corpusRevision());
+    let pendingReload = false;
+    effect(() => {
+      const revision = this.refresh.corpusRevision();
+      if (revision === lastRevision) {
+        return;
+      }
+      lastRevision = revision;
+      pendingReload = true;
+      untracked(() => {
+        if (this.adrs.reload()) {
+          pendingReload = false;
+        }
+      });
+    });
+    effect(() => {
+      if (!pendingReload || this.adrs.isLoading()) {
+        return;
+      }
+      untracked(() => {
+        if (this.adrs.reload()) {
+          pendingReload = false;
+        }
+      });
+    });
   }
 
   getAdrResource(adrUuid: Signal<string>): ResourceRef<AdrDetailResource | undefined> {
