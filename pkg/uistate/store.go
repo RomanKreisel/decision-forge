@@ -1,7 +1,8 @@
-// Package uistate owns the project-local UI preference file
-// (.decision-forge/ui-state.yml). Preferences live in project state because
-// the local web UI uses an ephemeral port and therefore a new browser origin on
-// every run, which would reset origin-scoped storage such as localStorage.
+// Package uistate owns one project's UI preference file in the OS user config
+// directory, keyed by project_id and never inside the repository. Preferences
+// live there because the local web UI uses an ephemeral port and therefore a
+// new browser origin on every run, which would reset origin-scoped storage such
+// as localStorage.
 package uistate
 
 import (
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"gopkg.in/yaml.v3"
 )
@@ -91,14 +93,47 @@ type Patch struct {
 // 400 at the API boundary.
 var ErrInvalidValue = errors.New("invalid ui-state value")
 
-// Dir returns the project state directory.
-func Dir(projectRoot string) string {
-	return filepath.Join(projectRoot, ".decision-forge")
+// Dir returns the per-project user settings directory for UI preferences.
+func Dir(projectRoot string) (string, error) {
+	id, err := config.ProjectID(projectRoot)
+	if err != nil {
+		return "", err
+	}
+	if id == "" {
+		return "", config.ErrMissingProjectID
+	}
+	return config.UserConfigDir(id)
 }
 
-// Path returns the YAML preference file path.
-func Path(projectRoot string) string {
-	return filepath.Join(Dir(projectRoot), "ui-state.yml")
+// Path returns the YAML preference file path in the OS user config directory.
+func Path(projectRoot string) (string, error) {
+	dir, err := Dir(projectRoot)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "ui-state.yml"), nil
+}
+
+// location resolves the user-config base (fsutil root), project directory, and
+// preference file. Keeping the base as the fsutil root rejects symlinks or
+// junctions below it, including a linked project settings directory.
+func (s *Store) location() (base, dir, path string, err error) {
+	id, err := config.ProjectID(s.projectRoot)
+	if err != nil {
+		return "", "", "", err
+	}
+	if id == "" {
+		return "", "", "", config.ErrMissingProjectID
+	}
+	base, err = config.UserConfigBaseDir()
+	if err != nil {
+		return "", "", "", err
+	}
+	dir, err = config.UserConfigDir(id)
+	if err != nil {
+		return "", "", "", err
+	}
+	return base, dir, filepath.Join(dir, "ui-state.yml"), nil
 }
 
 // Store reads and writes one project's UI preferences.
@@ -117,12 +152,9 @@ func NewStore(projectRoot string) *Store {
 func (s *Store) Load() (State, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	if err := fsutil.ValidateStateRoot(s.projectRoot); err != nil {
-		return Defaults(), err
-	}
 	mapping, err := s.readMapping()
 	if err != nil {
-		if errors.Is(err, fsutil.ErrUnsafePath) {
+		if errors.Is(err, fsutil.ErrUnsafePath) || errors.Is(err, config.ErrMissingProjectID) {
 			return Defaults(), err
 		}
 		return Defaults(), nil
@@ -139,7 +171,8 @@ func (s *Store) Patch(patch Patch) (State, error) {
 	}
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	if err := fsutil.ValidateStateRoot(s.projectRoot); err != nil {
+	base, dir, path, err := s.location()
+	if err != nil {
 		return State{}, err
 	}
 	mapping, err := s.readMapping()
@@ -184,10 +217,10 @@ func (s *Store) Patch(patch Patch) (State, error) {
 	if err != nil {
 		return State{}, fmt.Errorf("marshal ui-state: %w", err)
 	}
-	if err := fsutil.MkdirAllWithinRoot(s.projectRoot, Dir(s.projectRoot), 0o755); err != nil {
+	if err := fsutil.MkdirAllWithinRoot(base, dir, 0o755); err != nil {
 		return State{}, fmt.Errorf("create ui-state directory: %w", err)
 	}
-	if err := fsutil.WriteFileAtomicWithinRoot(s.projectRoot, Path(s.projectRoot), data, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicWithinRoot(base, path, data, 0o644); err != nil {
 		return State{}, fmt.Errorf("write ui-state: %w", err)
 	}
 	return stateFromMapping(mapping), nil
@@ -218,7 +251,11 @@ func validatePatch(patch Patch) error {
 }
 
 func (s *Store) readMapping() (*yaml.Node, error) {
-	data, err := fsutil.ReadFileWithinRoot(s.projectRoot, Path(s.projectRoot))
+	base, _, path, err := s.location()
+	if err != nil {
+		return nil, err
+	}
+	data, err := fsutil.ReadFileWithinRoot(base, path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return &yaml.Node{Kind: yaml.MappingNode}, nil

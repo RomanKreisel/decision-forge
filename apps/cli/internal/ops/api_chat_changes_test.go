@@ -143,8 +143,18 @@ func TestUIStateAPIRoundTripAndClearChatKeepsIt(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("clear chat status = %d, body = %s", resp.StatusCode, body)
 	}
-	if _, err := os.Stat(filepath.Join(ps.root, ".decision-forge", "ui-state.yml")); err != nil {
-		t.Fatalf("clear chat removed ui-state.yml: %v", err)
+	if _, err := os.Stat(filepath.Join(ps.root, ".decision-forge", "ui-state.yml")); !os.IsNotExist(err) {
+		t.Fatalf("ui-state must not be written into the repository: %v", err)
+	}
+	resp, body = doJSON(t, http.MethodGet, ps.srv.URL+"/api/ui-state", nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET ui-state after clear chat status = %d, body = %s", resp.StatusCode, body)
+	}
+	if err := json.Unmarshal(body, &state); err != nil {
+		t.Fatalf("decode ui-state after clear: %v", err)
+	}
+	if state.Theme != "dark" || state.ChatMode != "read" {
+		t.Fatalf("clear chat changed ui-state: %+v", state)
 	}
 }
 

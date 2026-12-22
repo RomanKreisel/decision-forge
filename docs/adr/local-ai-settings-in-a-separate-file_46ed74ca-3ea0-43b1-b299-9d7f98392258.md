@@ -8,7 +8,11 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  AI settings are local developer state, not shared project configuration. The file is created automatically, is editable by hand, and is validated against the selected provider catalog before settings can be saved or chat can start with an unavailable model.
+  Personal settings are local developer state, not shared project configuration.
+  They live in the OS user config directory keyed by project_id, are created
+  automatically with in-code defaults, and are validated against the selected
+  provider catalog before settings can be saved or chat can start with an
+  unavailable model.
 labels:
   - Data
   - AI
@@ -19,21 +23,30 @@ labels:
 
 ## Context
 
-DecisionForge stores project-wide settings in `.decision-forge/config.yml`: the
-ADR directory and the template registry. That file is intended to be committed
-and shared, so every collaborator works against the same corpus layout.
+DecisionForge stores shared project settings in `.decision-forge/config.yml`:
+the ADR directory, template registry, labels, attachment policy, and the stable
+`project_id`. That file is committed and shared, so every collaborator works
+against the same corpus layout.
 
-AI settings are different. The provider, plan, model IDs, prompts, cost cap, and
-run timeout describe how one developer runs AI on this machine. A teammate may
+AI and personal runtime settings are different. The provider, plan, model IDs,
+prompts, cost cap, run timeout, watcher behavior, and undo-retention policy
+describe how one developer runs DecisionForge on this machine. A teammate may
 use a different provider, a different model, or no AI at all. Committing those
 choices leaks personal preferences, causes pointless merge conflicts, and can
 silently send project content through a provider the user did not choose.
-Credentials already live in the OS keychain for the same reason.
 
-The existing alternatives are unsuitable. Keeping AI settings in `config.yml`
-shares them. Moving them to `.decision-forge/ui-state.yml` hides them from the
-CLI and misclassifies them as browser presentation state. Browser storage is
-origin-scoped and resets because `dfcli web` uses an ephemeral port.
+A project-local gitignored file is not a trust boundary. `.gitignore` prevents
+accidental commits, not deliberate ones: a cloned or extracted repository can
+contain `.decision-forge/ai-settings.yml` outside `.gitignore`, or an attacker
+can change `.gitignore` to include it. Because the app read that file from the
+project directory, a planted file could alter another user's provider, models,
+prompts, and cost caps. App-owned personal state must therefore never live
+inside a git-trackable project directory.
+
+Credentials already live in the OS keychain for the same reason. Browser
+storage is wrong too: `dfcli web` uses an ephemeral port by default, so every
+run starts on a new origin and resets origin-scoped storage. The launcher
+already uses the OS user config directory, so its location is established.
 
 Selected models also age: a provider retires a model, or the user switches
 provider, and a saved model no longer exists. A configuration that names a
@@ -42,24 +55,36 @@ model or failing later inside a chat run.
 
 ## Decision
 
-AI settings live in the project-local, gitignored
-`.decision-forge/ai-settings.yml`.
+Personal AI and runtime settings live in the **OS user config directory**, one
+directory per project keyed by the stable `project_id` from `config.yml`:
+
+- Windows: `%APPDATA%\DecisionForge\settings\<project_id>\ai-settings.yml`
+- Linux/macOS: `<os.UserConfigDir()>/decision-forge/settings/<project_id>/ai-settings.yml`
+  (e.g. `~/.config/decision-forge/settings/<project_id>/ai-settings.yml` on Linux)
+
+`clone` and worktree copies with the same `project_id` share these settings on
+the same machine, while the file can be deleted or moved to break sharing.
+`project_id` is a sharing key for clones and worktrees, not a security boundary.
 
 - The file contains the AI switch, provider, OpenCode plan, chat/summary/search/
-  embedding models, editable prompts, cost cap, run timeout, web-search provider,
-  and the automatic undo-retention policy. Project-wide settings (`adr_dir`,
-  templates, attachments, watcher) stay in `config.yml`.
-- It is created automatically with defaults by `dfcli init` and by any
-  configuration load when it is missing. A CLI command therefore leaves a valid
-  local file behind even when the web UI has never run.
-- Existing `ai_*` keys in `config.yml` are migrated into the new file and removed
-  from the shared file on the first load. The migration preserves custom values
-  and unknown `config.yml` keys.
+  embedding models, editable prompts, cost cap, run timeout, web-search
+  provider, automatic undo-retention policy, sidecar auto-update toggle, and
+  corpus watcher settings (`watcher_enabled`, `watcher_debounce_ms`).
+  Shared project settings (`adr_dir`, templates, labels, attachments, project
+  ID) stay in `config.yml`.
+- It is created automatically with defaults from code by `dfcli init` and by any
+  configuration load when it is missing. A CLI-only project therefore leaves a
+  valid personal file behind even when the web UI has never run.
+- Legacy repo-local `.decision-forge/ai-settings.yml` files and legacy `ai_*` /
+  watcher keys embedded in `config.yml` are **not read or migrated** (pre-1.0).
+  Missing personal settings start from the in-code defaults; saving
+  `config.yml` removes legacy personal keys from the shared file.
+- No project `.gitignore` entry is written for `ai-settings.yml`. The file
+  lives outside the repository and is never committed.
 - The file can be edited in Settings, through `PUT /api/config`, or by hand. The
-  API reads both files and uses a combined ETag so a manual edit invalidates a
-  stale form. Unknown keys and comments in either file survive a save.
-- `.decision-forge/ai-settings.yml` is added to the project `.gitignore`
-  automatically; it is never committed.
+  API reads `config.yml` and the personal file and uses a combined ETag so a
+  manual edit invalidates a stale form. Unknown keys and comments survive a
+  save.
 - Before Settings persist a selection, every selected role (chat, summary,
   search, embedding) is checked against the selected provider's catalog when
   that catalog can be read. Missing or `available: false` models reject the save
@@ -79,10 +104,10 @@ AI settings live in the project-local, gitignored
 | Alternative | Pros | Cons |
 |-------------|------|------|
 | Keep AI settings in `config.yml` | One file; existing contract | Commits personal provider/model choices; merge conflicts; sends content through a teammate's provider |
-| Move AI settings to `ui-state.yml` | Already gitignored | Misclassifies runtime AI configuration as browser presentation state; hides it from CLI semantics |
+| Keep a project-local gitignored `ai-settings.yml` | Beside the project; easy to inspect | `.gitignore` is not a trust boundary: a clone can plant the file and alter the victim's provider, models, prompts, and caps |
+| Move AI settings to `ui-state.yml` | Same user-local location | Misclassifies runtime AI configuration as browser presentation state; couples config ETags to UI preference writes |
 | Browser `localStorage` | No file | Origin-scoped; resets on every `dfcli web` port; unavailable to the CLI |
-| Global user config outside the project | Truly personal | Does not travel with a project checkout; cannot be inspected or repaired beside the project |
-| Separate AI file (chosen) | Personal, gitignored, CLI-visible, hand-editable, migratable | Two configuration files and a combined ETag to maintain |
+| OS user config keyed by `project_id` (chosen) | Personal, outside Git, shared across clones/worktrees, CLI-visible, hand-editable | Path depends on the OS user config directory; no migration from legacy files |
 
 ## Consequences
 
@@ -90,7 +115,9 @@ AI settings live in the project-local, gitignored
 
 - Teammates can share a project without sharing provider choices, models, or run
   limits.
-- The CLI creates and reads the same local settings the web UI uses.
+- A planted repository file cannot alter personal settings; app-owned state
+  lives outside any git-trackable directory.
+- The CLI and web UI read and write the same per-project personal settings.
 - Manual edits are supported, and a stale settings form is detected through the
   combined ETag.
 - Retired models fail visibly at save or at chat start instead of producing a
@@ -98,18 +125,21 @@ AI settings live in the project-local, gitignored
 
 ### Negative
 
-- Configuration code must load, merge, validate, and save two files.
-- A project can have a valid `config.yml` and an invalid local AI file; the
-  settings page must explain and repair that state.
+- Configuration code loads and saves two locations: shared `config.yml` and the
+  OS user config file.
+- A project can have a valid `config.yml` and an invalid personal settings file;
+  the settings page must explain and repair that state.
 - Catalog-based save validation adds a provider request; offline saves are
   intentionally allowed, so an unavailable model can still be written by hand
   until the catalog is reachable.
+- Users upgrading pre-1.0 re-enter personal settings; no legacy migration is
+  attempted.
 
 ### Neutral
 
-- AI settings remain project-scoped even though they are not shared.
-- The file joins `ui-state.yml` and the chat/undo journal as local state; unlike
-  them it is also consumed by non-UI CLI paths.
+- Personal settings remain project-scoped even though they are not shared.
+- The file joins `ui-state.yml` in the OS user config directory; unlike
+  `config.yml`, neither is ever tracked by Git.
 
 ## Relations
 
@@ -117,3 +147,4 @@ AI settings live in the project-local, gitignored
 - [Secrets in the OS Keychain](secrets-in-the-os-keychain_208591fc-0ee5-4c2a-9552-707dacfc864f.md) — credentials stay in the keychain; this file holds no secrets.
 - [AI as a Gated Capability](ai-as-a-gated-capability_a21aed8d-c67f-410e-b380-db6ef15442b1.md) — local opt-in and fail-closed behavior.
 - [Own Agent Loop with an OpenAI-Compatible Client](own-agent-loop-with-an-openai-compatible-client_e64270c4-9dae-4fcd-a0a5-ce5ee816194d.md) — the runtime that consumes these settings.
+- [App-owned state lives under .decision-forge/, never in the ADR directory](app-owned-state-lives-under-decision-forge-never-in-the-adr-directory_5fc1a55e-a58e-4a2e-8146-1f7704452424.md) — personal settings live outside the repository in the OS user config dir; `config.yml` remains shared project config only.

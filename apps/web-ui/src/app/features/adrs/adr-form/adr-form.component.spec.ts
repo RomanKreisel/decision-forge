@@ -135,6 +135,7 @@ const projectConfig: ProjectConfig = {
     {
       id: 'openrouter',
       labelKey: 'settings.providerOpenrouter',
+      keyURL: 'https://openrouter.ai/keys',
       selectable: true,
       defaults: {
         chatModel: 'openai/gpt-6-luna',
@@ -146,6 +147,19 @@ const projectConfig: ProjectConfig = {
   ],
   supportedAiProviders: ['openrouter'],
   webSearchProviders: ['wikipedia', 'tavily'],
+  webSearchProviderDescriptors: [
+    {
+      id: 'wikipedia',
+      labelKey: 'settings.webSearchProvider.wikipedia',
+      requiresKey: false,
+    },
+    {
+      id: 'tavily',
+      labelKey: 'settings.webSearchProvider.tavily',
+      keyURL: 'https://app.tavily.com/home',
+      requiresKey: true,
+    },
+  ],
 };
 
 describe('AdrFormComponent', () => {

@@ -52,6 +52,7 @@ const config: ProjectConfig = {
     {
       id: 'openrouter',
       labelKey: 'settings.providerOpenrouter',
+      keyURL: 'https://openrouter.ai/keys',
       selectable: true,
       defaults: {
         chatModel: 'openai/gpt-6-luna',
@@ -63,9 +64,23 @@ const config: ProjectConfig = {
   ],
   supportedAiProviders: ['openrouter'],
   webSearchProviders: ['wikipedia', 'tavily'],
+  webSearchProviderDescriptors: [
+    {
+      id: 'wikipedia',
+      labelKey: 'settings.webSearchProvider.wikipedia',
+      requiresKey: false,
+    },
+    {
+      id: 'tavily',
+      labelKey: 'settings.webSearchProvider.tavily',
+      keyURL: 'https://app.tavily.com/home',
+      requiresKey: true,
+    },
+  ],
 };
 
 const keyStatus: AiKeyStatus = { provider: 'openrouter', scope: 'global', configured: true };
+const webSearchKeyStatus = { provider: 'tavily', configured: true };
 
 const update = {
   adrDir: 'docs/decisions',
@@ -158,7 +173,7 @@ describe('ConfigService', () => {
   });
 
   it('normalizes null list fields from the API', async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse({ ...config, templates: null, supportedAiProviders: null, webSearchProviders: null, aiProviderDescriptors: null }));
+    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse({ ...config, templates: null, supportedAiProviders: null, webSearchProviders: null, webSearchProviderDescriptors: null, aiProviderDescriptors: null }));
 
     service.config.reload();
     await vi.waitFor(() => {
@@ -167,6 +182,7 @@ describe('ConfigService', () => {
 
     expect(service.config.value()?.config.supportedAiProviders).toEqual([]);
     expect(service.config.value()?.config.webSearchProviders).toEqual([]);
+    expect(service.config.value()?.config.webSearchProviderDescriptors).toEqual([]);
     expect(service.config.value()?.config.aiProviderDescriptors).toEqual([]);
   });
 
@@ -256,8 +272,10 @@ describe('ConfigService', () => {
       expect(service.keyStatus.value()).toEqual(keyStatus);
     });
 
-    expect(lastRequest().url.endsWith('/api/config/ai-key')).toBe(true);
-    expect(lastRequest().method).toBe('GET');
+    const requests = vi.mocked(globalThis.fetch).mock.calls
+      .map(([request]) => request as unknown as Request);
+    expect(requests.some(request =>
+      new URL(request.url).pathname === '/api/config/ai-key' && request.method === 'GET')).toBe(true);
   });
 
   it('stores the key and refreshes the status', async () => {
@@ -302,6 +320,69 @@ describe('ConfigService', () => {
     const requests = vi.mocked(globalThis.fetch).mock.calls;
     await vi.waitFor(() => {
       expect(requests.some(([request]) => (request as unknown as Request).url.endsWith('/api/config/ai-key'))).toBe(true);
+    });
+  });
+
+  it('loads the web-search key status', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse(webSearchKeyStatus));
+
+    service.webSearchKeyStatus.reload();
+    await vi.waitFor(() => {
+      expect(service.webSearchKeyStatus.value()).toEqual(webSearchKeyStatus);
+    });
+
+    const requests = vi.mocked(globalThis.fetch).mock.calls
+      .map(([request]) => request as unknown as Request);
+    expect(requests.some(request =>
+      new URL(request.url).pathname === '/api/config/web-search-key' && request.method === 'GET')).toBe(true);
+  });
+
+  it('stores the web-search key and refreshes the status', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse(webSearchKeyStatus));
+
+    const result = await service.setWebSearchKey('tavily-secret-value');
+
+    expect(result).toEqual(webSearchKeyStatus);
+    const requests = vi.mocked(globalThis.fetch).mock.calls
+      .map(([request]) => request as unknown as Request);
+    const put = requests.find(request =>
+      new URL(request.url).pathname === '/api/config/web-search-key' && request.method === 'PUT');
+    expect(put).toBeDefined();
+    expect(await put?.clone().text()).toBe('{"apiKey":"tavily-secret-value"}');
+    const putIndex = requests.indexOf(put as Request);
+    await vi.waitFor(() => {
+      const current = vi.mocked(globalThis.fetch).mock.calls
+        .map(([request]) => request as unknown as Request);
+      expect(current.slice(putIndex + 1).some(request =>
+        new URL(request.url).pathname === '/api/config/web-search-key' && request.method === 'GET')).toBe(true);
+    });
+  });
+
+  it('maps an empty web-search key rejection to ConfigValidationError', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      mockFetchResponse({ title: 'Unprocessable Entity', status: 422, detail: 'apiKey is required' }, { ok: false, status: 422 }),
+    );
+
+    await expect(service.setWebSearchKey(' ')).rejects.toBeInstanceOf(ConfigValidationError);
+  });
+
+  it('removes the web-search key and refreshes the status', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse({ provider: 'tavily', configured: false }));
+
+    const result = await service.deleteWebSearchKey();
+
+    expect(result.configured).toBe(false);
+    const requests = vi.mocked(globalThis.fetch).mock.calls
+      .map(([request]) => request as unknown as Request);
+    const deleteRequest = requests.find(request =>
+      new URL(request.url).pathname === '/api/config/web-search-key' && request.method === 'DELETE');
+    expect(deleteRequest).toBeDefined();
+    const deleteIndex = requests.indexOf(deleteRequest as Request);
+    await vi.waitFor(() => {
+      const current = vi.mocked(globalThis.fetch).mock.calls
+        .map(([request]) => request as unknown as Request);
+      expect(current.slice(deleteIndex + 1).some(request =>
+        new URL(request.url).pathname === '/api/config/web-search-key' && request.method === 'GET')).toBe(true);
     });
   });
 });

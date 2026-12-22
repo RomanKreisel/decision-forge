@@ -9,6 +9,7 @@ import (
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/changes"
+	"github.com/romankreisel/decision-forge/pkg/uistate"
 )
 
 func newTestService(t *testing.T) (*Service, string) {
@@ -183,7 +184,20 @@ func TestService_CleanupChatState(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(chatDir, "transcript.jsonl"), []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	uiState := filepath.Join(root, ".decision-forge", "ui-state.yml")
+	if err := os.MkdirAll(filepath.Join(root, ".decision-forge"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".decision-forge", "config.yml"),
+		[]byte("version: 1\nadr_dir: docs/adr\nproject_id: 11111111-1111-4111-8111-111111111111\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	uiState, err := uistate.Path(root)
+	if err != nil {
+		t.Fatalf("ui state path: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(uiState), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(uiState, []byte("theme: dark\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

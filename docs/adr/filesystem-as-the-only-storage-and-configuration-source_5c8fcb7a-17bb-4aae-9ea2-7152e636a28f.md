@@ -47,32 +47,45 @@ All durable state is stored as files in the project repository.
 ```
 
 - `adr_dir` in the config selects the ADR directory. It defaults to `docs/adr`.
-- `.decision-forge/config.yml` is the only configuration file. It contains no secrets; API keys are referenced, never stored.
+- `.decision-forge/config.yml` is the only configuration file inside the repository. It is shared, hand-editable, tracked project configuration only: corpus layout, templates, labels, attachments, and `project_id`. It contains no secrets; API keys are referenced, never stored. User preferences and AI setup live outside the repository in the OS user config directory keyed by `project_id`.
 - Embedding vectors are disposable sidecars stored in a hidden `.embeddings/` subdirectory of the ADR directory. They can be deleted at any time and are recreated on demand. The ADR directory's `.gitignore` ignores `.embeddings/`; initialization and cache writes preserve existing ignore rules while ensuring the rule is present.
 - LLM-generated short summaries and labels are disposable sidecars in a hidden `.summaries/` subdirectory, keyed by the raw ADR Markdown SHA-256 and the configured summary model (`ai_summary_model`), which is independent of the chat model. They are generated lazily by `list_adrs` or refreshed in the background while `dfcli web` runs when `sidecar_auto_update` is enabled (default on), and can be deleted at any time. The same directory also caches the two- or three-sentence single-ADR AI preview, keyed by model and content hash like the list summaries. The same `.gitignore` also ignores `.summaries/`.
 - There is **one** project root per setup and no global configuration file.
 
 ### Configuration keys
 
-The v1 configuration is deliberately small and flat:
+The shared v1 configuration in `config.yml` is deliberately small and flat:
 
 ```yaml
 version: 1
+project_id: 00000000-0000-4000-8000-000000000000
 adr_dir: docs/adr
 templates:
   - name: Default ADR template
     path: templates/adr-template.md
-ai_provider: openrouter
-ai_enabled: false
-ai_embedding_model: openai/text-embedding-3-small
-ai_chat_model: openai/gpt-6-luna
-ai_summary_model: openai/gpt-6-luna
-ai_cost_cap_usd: 0.50
-ai_run_timeout_seconds: 1800
-ai_web_search_provider: wikipedia
+labels:
+  - Process
+  - Technology
+attachments:
+  max_file_bytes: 10485760
 ```
 
-Prompt keys are optional and omitted while they equal the built-in default; a later default update therefore reaches projects that never customized the prompt. Keys that nothing reads are not added. `ai_provider` is read by the API-key endpoints (it selects the keychain account) and by the OpenRouter client. The chat surface reads `ai_enabled`, `ai_embedding_model`, `ai_chat_model`, `ai_summary_model`, `ai_chat_system_prompt`, `ai_compaction_prompt`, `ai_cost_cap_usd`, `ai_run_timeout_seconds`, and `ai_web_search_provider`; the Settings page edits the chat, rerank, and answer prompts, while `ai_compaction_prompt` stays config-only. Each prompt is bounded in UTF-8 bytes: the chat system prompt at 8 KiB and the compaction, rerank, and answer prompts at 4 KiB. `GET /api/config` exposes those limits as read-only `promptLimits` metadata so the SPA validates against the same values. Both run limits accept `0`, which disables them; when a key is absent the defaults (0.50 USD, 1800 s) apply. The retired `ai_search_*` keys remain tolerated when hand-written but are removed on save. The attachment policy lives in the deliberate nested block `attachments.max_file_bytes` (default 10 MiB). Further keys — `server.port` — arrive with the feature slices that consume them, in the same flat style.
+Personal AI, watcher, and update-policy settings (`ai_provider`,
+`ai_opencode_plan`, `ai_enabled`, `ai_key_scope`, models, prompts,
+`ai_cost_cap_usd`, `ai_run_timeout_seconds`, `ai_web_search_provider`,
+`sidecar_auto_update`, `ai_auto_keep_oldest_changes`, `watcher_enabled`,
+`watcher_debounce_ms`) live in the per-project `ai-settings.yml` in the OS user
+config directory, never in `config.yml`. Prompt keys are optional and omitted
+while they equal the built-in default; a later default update therefore reaches
+projects that never customized the prompt. Each prompt is bounded in UTF-8
+bytes: the chat system prompt at 8 KiB and the compaction, rerank, and answer
+prompts at 4 KiB. `GET /api/config` exposes those limits as read-only
+`promptLimits` metadata so the SPA validates against the same values. Both run
+limits accept `0`, which disables them; when a key is absent the defaults
+(0.50 USD, 1800 s) apply. The attachment policy lives in the deliberate nested
+block `attachments.max_file_bytes` (default 10 MiB). Further keys —
+`server.port` — arrive with the feature slices that consume them, in the same
+flat style.
 
 Unknown keys are tolerated and preserved on write. The configuration is hand-editable and VCS-tracked, so a tool-driven save must not destroy content the user added; rejecting unknown keys would also make a web-UI save fail for a file that the previous release accepted. Unknown keys are not interpreted. The config API exposes `pendingChangeLimit` and the built-in `promptDefaults` as read-only metadata, so Settings can state the 200-file auto-keep threshold and reset the three editable prompts without duplicating prompt text in the SPA.
 

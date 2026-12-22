@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { adrPayload, createAdr, deleteAdr, getAdr, getConfig, updateConfig } from '../helpers/api';
 import { tDe } from '../helpers/i18n';
-import { editor, gotoApp, header, searchPage } from '../helpers/ui';
+import { editor, gotoApp, header, searchPage, settings } from '../helpers/ui';
 import { loadState } from '../helpers/runtime';
 
 /**
@@ -29,9 +29,17 @@ test.describe('German locale rendering', () => {
   test('the settings page renders in German', async ({ page }) => {
     await gotoApp(page, '/settings');
     await expect(page).toHaveTitle(tDe('settings.pageTitle'));
+    await expect(page.getByTestId('settings-tab-project')).toHaveText(tDe('settings.scope.project'));
+    await expect(page.getByTestId('settings-storage-project')).toContainText(tDe('settings.scope.projectStorage'));
     await expect(page.locator('#adrDir')).toBeVisible();
     await expect(page.getByRole('button', { name: tDe('settings.addTemplate') })).toBeVisible();
     await expect(page.getByRole('button', { name: tDe('settings.save') })).toBeVisible();
+    await settings.openTab(page, 'personal');
+    await expect(page.getByTestId('settings-tab-personal')).toHaveText(tDe('settings.scope.personal'));
+    await expect(page.getByTestId('settings-storage-personal')).toContainText(tDe('settings.scope.personalStorage'));
+    await settings.openTab(page, 'local');
+    await expect(page.getByTestId('settings-tab-local')).toHaveText(tDe('settings.scope.local'));
+    await expect(page.getByTestId('settings-storage-local')).toContainText(tDe('settings.scope.localStorage'));
 
     // The German summary hint wraps to two lines. Dynamic subscript sizing must
     // expand its form field so it cannot overlap the run-limit row.
@@ -54,6 +62,7 @@ test.describe('German locale rendering', () => {
         original.etag,
       );
       await page.reload();
+      await settings.openTab(page, 'personal');
       await page.locator('.advanced-panel mat-expansion-panel-header').click();
       await expect(page.locator('.advanced-panel mat-panel-title')).toHaveText(tDe('settings.advancedPanel'));
       await expect(page.locator('.key-visibility')).toHaveAttribute('aria-label', tDe('settings.showKey'));
@@ -91,6 +100,7 @@ test.describe('German locale rendering', () => {
 test.describe('German locale rendering', () => {
   test('the settings local-data section uses the shared German scope labels', async ({ page }) => {
     await gotoApp(page, '/settings');
+    await settings.openTab(page, 'local');
     const card = page.getByTestId('settings-local-data');
     await expect(card).toBeVisible();
     await expect(card).toContainText(tDe('settings.localData.title'));

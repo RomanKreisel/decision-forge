@@ -146,8 +146,9 @@ func (h *APIHandler) chatRegistryFactory(wiring *chatWiring, run tools.RunInfo) 
 }
 
 // chatWebSearch resolves the configured web-search provider for one run. The
-// Wikipedia provider needs no key; Tavily reads the "tavily" keychain
-// account, and a missing key disables search (fetch stays available).
+// Wikipedia provider needs no key; Tavily reads this project's keychain
+// account and then falls back to TAVILY_API_KEY, and a missing key disables
+// search (fetch stays available).
 func (h *APIHandler) chatWebSearch() *websearch.Service {
 	cfg, err := h.loadConfig()
 	if err != nil {
@@ -155,11 +156,9 @@ func (h *APIHandler) chatWebSearch() *websearch.Service {
 	}
 	var search websearch.SearchProvider
 	switch cfg.AIWebSearchProvider {
-	case "tavily":
-		if h.secrets != nil {
-			if key, keyErr := h.secrets.Get("tavily"); keyErr == nil && key != "" {
-				search = websearch.NewTavily(key)
-			}
+	case string(websearch.ProviderTavily):
+		if key, ok := h.resolvedWebSearchKey(cfg); ok {
+			search = websearch.NewTavily(key)
 		}
 	default:
 		search = websearch.NewWikipedia()

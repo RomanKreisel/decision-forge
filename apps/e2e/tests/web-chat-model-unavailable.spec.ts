@@ -1,8 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { deleteAiKey, getConfig, setAiKey } from '../helpers/api';
-import { loadState } from '../helpers/runtime';
+import { loadState, userSettingsPath } from '../helpers/runtime';
 import { gotoApp } from '../helpers/ui';
 
 /**
@@ -11,7 +10,7 @@ import { gotoApp } from '../helpers/ui';
  */
 test.describe.serial('chat model availability', () => {
   function aiSettingsPath(): string {
-    return path.join(loadState().projectDir, '.decision-forge', 'ai-settings.yml');
+    return userSettingsPath(loadState().projectDir, 'ai-settings.yml');
   }
 
   test('requires an available model before sending', async ({ page }) => {

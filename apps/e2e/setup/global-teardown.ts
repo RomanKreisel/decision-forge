@@ -29,6 +29,14 @@ export default async function globalTeardown(): Promise<void> {
     }
   }
 
+  if (state.userConfigDir && existsSync(state.userConfigDir)) {
+    try {
+      rmSync(state.userConfigDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    } catch (error) {
+      console.warn(`[e2e teardown] could not remove ${state.userConfigDir}: ${String(error)}`);
+    }
+  }
+
   if (existsSync(statePath)) {
     rmSync(statePath, { force: true });
   }

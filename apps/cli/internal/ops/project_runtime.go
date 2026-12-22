@@ -23,25 +23,37 @@ func (h *APIHandler) setWatcherDirs(updater interface{ SetDirs([]string) }) {
 	h.watcherDirsUpdater = updater
 }
 
-// configFilesFingerprint hashes config.yml and ai-settings.yml. Reading the
-// bytes is deliberate: size/mtime are hints and editors or Git can preserve
-// timestamps or write same-size content. The fingerprint is only a cache key;
-// config.Load remains the authoritative parse and validation.
+// configFilesFingerprint hashes config.yml and the personal settings file in
+// the OS user config directory. Reading the bytes is deliberate: size/mtime are
+// hints and editors or Git can preserve timestamps or write same-size content.
+// The fingerprint is only a cache key; config.Load remains the authoritative
+// parse and validation.
 func configFilesFingerprint(projectRoot string) (string, error) {
 	sum := sha256.New()
-	for _, path := range []string{config.ConfigPath(projectRoot), config.AISettingsPath(projectRoot)} {
-		data, err := fsutil.ReadFileWithinRoot(projectRoot, path)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				sum.Write([]byte(path))
-				sum.Write([]byte{0, 1, 0})
-				continue
-			}
+	configData, err := fsutil.ReadFileWithinRoot(projectRoot, config.ConfigPath(projectRoot))
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
-		sum.Write([]byte(path))
+		sum.Write([]byte("config.yml"))
+		sum.Write([]byte{0, 1, 0})
+	} else {
+		sum.Write([]byte("config.yml"))
 		sum.Write([]byte{0})
-		sum.Write(data)
+		sum.Write(configData)
+		sum.Write([]byte{0})
+	}
+	aiData, err := config.ReadAISettingsFile(projectRoot)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, config.ErrMissingProjectID) {
+			return "", err
+		}
+		sum.Write([]byte("ai-settings.yml"))
+		sum.Write([]byte{0, 1, 0})
+	} else {
+		sum.Write([]byte("ai-settings.yml"))
+		sum.Write([]byte{0})
+		sum.Write(aiData)
 		sum.Write([]byte{0})
 	}
 	return hex.EncodeToString(sum.Sum(nil)), nil

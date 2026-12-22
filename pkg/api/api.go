@@ -95,6 +95,9 @@ type ConfigHandler interface {
 	GetAIKeyStatus(ctx context.Context, input *GetAIKeyStatusInput) (*GetAIKeyStatusOutput, error)
 	SetAIKey(ctx context.Context, input *SetAIKeyInput) (*SetAIKeyOutput, error)
 	DeleteAIKey(ctx context.Context, input *DeleteAIKeyInput) (*DeleteAIKeyOutput, error)
+	GetWebSearchKeyStatus(ctx context.Context, input *GetWebSearchKeyStatusInput) (*GetWebSearchKeyStatusOutput, error)
+	SetWebSearchKey(ctx context.Context, input *SetWebSearchKeyInput) (*SetWebSearchKeyOutput, error)
+	DeleteWebSearchKey(ctx context.Context, input *DeleteWebSearchKeyInput) (*DeleteWebSearchKeyOutput, error)
 }
 
 // MaintenanceHandler serves derived-local-state inventory and maintenance.

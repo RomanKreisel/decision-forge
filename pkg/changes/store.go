@@ -754,9 +754,9 @@ func chainHasPending(chain *Chain) bool {
 	return false
 }
 
-// EnsureIgnoreRule appends the chat-state and local settings ignore rules to the
-// project's .gitignore, idempotently. It also covers the UI-state and AI-settings
-// files, which are local to one developer.
+// EnsureIgnoreRule appends the chat-state ignore rule to the project's
+// .gitignore, idempotently. Personal preferences and AI settings live outside
+// the repository and need no project ignore entry.
 func EnsureIgnoreRule(projectRoot string) error {
 	if strings.TrimSpace(projectRoot) == "" {
 		return errors.New("project root is empty")
@@ -769,7 +769,7 @@ func EnsureIgnoreRule(projectRoot string) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read project .gitignore: %w", err)
 	}
-	rules := []string{IgnorePattern, ".decision-forge/ui-state.yml", ".decision-forge/ai-settings.yml"}
+	rules := []string{IgnorePattern}
 	content := string(data)
 	for _, rule := range rules {
 		found := false

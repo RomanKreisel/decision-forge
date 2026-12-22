@@ -40,6 +40,7 @@ function chatConfigMock(aiChatModel = 'openai/gpt-6-luna') {
     {
       id: 'openrouter',
       labelKey: 'settings.providerOpenrouter',
+      keyURL: 'https://openrouter.ai/keys',
       selectable: true,
       defaults: {
         chatModel: 'openai/gpt-6-luna',
@@ -51,6 +52,13 @@ function chatConfigMock(aiChatModel = 'openai/gpt-6-luna') {
   ],
   supportedAiProviders: ['openrouter'],
     webSearchProviders: ['wikipedia'],
+    webSearchProviderDescriptors: [
+      {
+        id: 'wikipedia',
+        labelKey: 'settings.webSearchProvider.wikipedia',
+        requiresKey: false,
+      },
+    ],
   };
   const value = signal<{ config: ProjectConfig; etag: string } | undefined>({ config, etag: '"1"' });
   return {

@@ -65,9 +65,9 @@ func ResolveLinkedDir(dir string) (string, error) {
 }
 
 // ResolveStateRoot validates the project's .decision-forge state root and its
-// own config files. A missing state directory is allowed so init can create it.
-// An existing state directory, config.yml, or ai-settings.yml may not be a
-// symlink or Windows directory junction below the project root.
+// shared config file. A missing state directory is allowed so init can create
+// it. An existing state directory or config.yml may not be a symlink or
+// Windows directory junction below the project root.
 func ResolveStateRoot(projectRoot string) (string, error) {
 	absRoot, err := filepath.Abs(projectRoot)
 	if err != nil {
@@ -81,7 +81,7 @@ func ResolveStateRoot(projectRoot string) (string, error) {
 	if !exists {
 		return resolved, nil
 	}
-	for _, name := range []string{"config.yml", "ai-settings.yml"} {
+	for _, name := range []string{"config.yml"} {
 		path := filepath.Join(resolved, name)
 		if _, fileErr := ResolveFileWithinRoot(resolved, path); fileErr != nil && !errors.Is(fileErr, os.ErrNotExist) {
 			return "", fileErr
@@ -195,8 +195,17 @@ func MkdirAllWithinRoot(root, dir string, perm os.FileMode) error {
 		return fmt.Errorf("%w: %s resolves outside %s", ErrUnsafePath, resolved, resolvedRoot)
 	}
 	if dirInfo, statErr := os.Lstat(resolvedRoot); errors.Is(statErr, os.ErrNotExist) {
-		if mkErr := os.Mkdir(resolvedRoot, perm); mkErr != nil {
+		// The root itself is the trust anchor (it may even be a link), so its
+		// missing parent chain may be created like the root.
+		if mkErr := os.MkdirAll(resolvedRoot, perm); mkErr != nil {
 			return fmt.Errorf("create root directory %s: %w", resolvedRoot, mkErr)
+		}
+		dirInfo, statErr = os.Lstat(resolvedRoot)
+		if statErr != nil {
+			return fmt.Errorf("%w: inspect root %s: %v", ErrUnsafePath, resolvedRoot, statErr)
+		}
+		if dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
+			return fmt.Errorf("%w: root %s is not a regular directory", ErrUnsafePath, resolvedRoot)
 		}
 	} else if statErr != nil {
 		return fmt.Errorf("%w: inspect root %s: %v", ErrUnsafePath, resolvedRoot, statErr)

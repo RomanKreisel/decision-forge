@@ -58,10 +58,13 @@ func (stubPricer) PricePerToken(string) (float64, float64, bool) { return 1, 1, 
 // abort after the first round.
 func TestZeroRunLimitsDisableTheGuards(t *testing.T) {
 	root := t.TempDir()
-	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\nai_enabled: true\nai_cost_cap_usd: 0\nai_run_timeout_seconds: 0\n"), root)
+	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\n"), root)
 	if err != nil {
 		t.Fatalf("parse config: %v", err)
 	}
+	cfg.AIEnabled = true
+	cfg.AICostCapUSD = 0
+	cfg.AIRunTimeoutSeconds = 0
 	dir := t.TempDir()
 	script := map[string]any{
 		"steps":       []map[string]any{{"text": "answer"}},
@@ -118,10 +121,12 @@ func TestZeroRunLimitsDisableTheGuards(t *testing.T) {
 // a half-rendered answer and no message.
 func TestRunTimeoutStillEmitsTerminalError(t *testing.T) {
 	root := t.TempDir()
-	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\nai_enabled: true\nai_run_timeout_seconds: 1\n"), root)
+	cfg, err := config.Parse([]byte("version: 1\nadr_dir: docs/adr\n"), root)
 	if err != nil {
 		t.Fatalf("parse config: %v", err)
 	}
+	cfg.AIEnabled = true
+	cfg.AIRunTimeoutSeconds = 1
 	fakeProvider := fake.MustNew(writeSlowScript(t))
 
 	service := NewService(

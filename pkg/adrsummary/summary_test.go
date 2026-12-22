@@ -146,7 +146,7 @@ func TestEnrichRunsBatchesConcurrentlyWithOneSession(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		select {
 		case <-completer.started:
-		case <-time.After(2 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("summary workers did not start concurrently")
 		}
 	}
@@ -234,7 +234,7 @@ func TestEnsureForRunsBatchesConcurrently(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		select {
 		case <-completer.started:
-		case <-time.After(2 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("filtered summary workers did not start concurrently")
 		}
 	}

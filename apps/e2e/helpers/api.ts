@@ -64,6 +64,21 @@ export interface AiProviderDefaults {
   embeddingModel: string;
 }
 
+export interface AiProviderDescriptor {
+  id: string;
+  labelKey?: string;
+  keyURL?: string;
+  selectable: boolean;
+  keyless?: boolean;
+}
+
+export interface WebSearchProviderDescriptor {
+  id: string;
+  labelKey?: string;
+  keyURL?: string;
+  requiresKey: boolean;
+}
+
 export interface ConfigBody {
   version: number;
   projectId: string;
@@ -73,6 +88,7 @@ export interface ConfigBody {
   aiOpencodePlan: 'go' | 'payg';
   aiKeyScope: 'global' | 'project';
   aiProviderDefaults?: Record<string, AiProviderDefaults>;
+  aiProviderDescriptors?: AiProviderDescriptor[] | null;
   aiEnabled: boolean;
   aiEmbeddingModel: string;
   aiChatModel: string;
@@ -93,6 +109,7 @@ export interface ConfigBody {
   supportedAiProviders: string[] | null;
   templates: ConfigTemplateRef[] | null;
   webSearchProviders: string[] | null;
+  webSearchProviderDescriptors?: WebSearchProviderDescriptor[] | null;
 }
 
 export type ConfigUpdate = Pick<ConfigBody,
@@ -124,6 +141,11 @@ export type ConfigUpdate = Pick<ConfigBody,
 export interface AiKeyStatus {
   provider: string;
   scope: 'global' | 'project';
+  configured: boolean;
+}
+
+export interface WebSearchKeyStatus {
+  provider: string;
   configured: boolean;
 }
 
@@ -359,6 +381,18 @@ export async function deleteAiKey(
   if (scope) params.set('scope', scope);
   const search = params.toString();
   return apiFetch<AiKeyStatus>(`/api/config/ai-key${search ? `?${search}` : ''}`, { method: 'DELETE' });
+}
+
+export async function getWebSearchKeyStatus(): Promise<ApiResponse<WebSearchKeyStatus>> {
+  return apiFetch<WebSearchKeyStatus>('/api/config/web-search-key');
+}
+
+export async function setWebSearchKey(apiKey: string): Promise<ApiResponse<WebSearchKeyStatus>> {
+  return apiFetch<WebSearchKeyStatus>('/api/config/web-search-key', withJson({}, 'PUT', { apiKey }));
+}
+
+export async function deleteWebSearchKey(): Promise<ApiResponse<WebSearchKeyStatus>> {
+  return apiFetch<WebSearchKeyStatus>('/api/config/web-search-key', { method: 'DELETE' });
 }
 
 export async function listAiModels(

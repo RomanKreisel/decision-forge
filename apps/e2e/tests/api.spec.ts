@@ -10,6 +10,7 @@ import {
   createAdr,
   deleteAdr,
   deleteAiKey,
+  deleteWebSearchKey,
   getAdr,
   getAiKeyStatus,
   getChange,
@@ -18,6 +19,7 @@ import {
   getLint,
   fixLint,
   getUiState,
+  getWebSearchKeyStatus,
   getTemplate,
   keepAllChanges,
   keepChange,
@@ -36,6 +38,7 @@ import {
   revertChange,
   revertGroup,
   setAiKey,
+  setWebSearchKey,
   testAiProvider,
   updateAdr,
   updateConfig,
@@ -45,8 +48,9 @@ import {
   type ChangeRecordBody,
   type ConfigBody,
   type UiStateBody,
+  type WebSearchKeyStatus,
 } from '../helpers/api';
-import { loadState } from '../helpers/runtime';
+import { loadState, userSettingsPath } from '../helpers/runtime';
 import { startServer } from '../helpers/server';
 
 function linkDirectoryForLinkTest(target: string, link: string): void {
@@ -548,18 +552,25 @@ test.describe('HTTP API contract', () => {
     expect(validated.text).toContain('decision-makers');
   });
 
-  test('AI settings live in the local ai-settings.yml and are gitignored', async () => {
+  test('AI settings live in the OS user config dir keyed by project_id and are not committed', async () => {
     const state = loadState();
     const configPath = path.join(state.projectDir, '.decision-forge', 'config.yml');
-    const aiPath = path.join(state.projectDir, '.decision-forge', 'ai-settings.yml');
+    const aiPath = userSettingsPath(state.projectDir, 'ai-settings.yml');
     const before = await getConfig();
     expect(before.status).toBe(200);
 
+    expect(aiPath.startsWith(state.userConfigDir)).toBe(true);
     expect(existsSync(aiPath)).toBe(true);
-    expect(readFileSync(configPath, 'utf8')).not.toMatch(/^ai_/m);
-    expect(readFileSync(path.join(state.projectDir, '.gitignore'), 'utf8')).toContain(
-      '.decision-forge/ai-settings.yml',
-    );
+    expect(existsSync(path.join(state.projectDir, '.decision-forge', 'ai-settings.yml'))).toBe(false);
+    expect(existsSync(path.join(state.projectDir, '.decision-forge', 'ui-state.yml'))).toBe(false);
+    const configText = readFileSync(configPath, 'utf8');
+    expect(configText).not.toMatch(/^ai_/m);
+    expect(configText).not.toMatch(/^watcher_/m);
+    if (existsSync(path.join(state.projectDir, '.gitignore'))) {
+      const projectIgnore = readFileSync(path.join(state.projectDir, '.gitignore'), 'utf8');
+      expect(projectIgnore).not.toContain('.decision-forge/ai-settings.yml');
+      expect(projectIgnore).not.toContain('.decision-forge/ui-state.yml');
+    }
 
     // The file is user-editable; a manual change is served on the next read.
     const original = readFileSync(aiPath, 'utf8');
@@ -805,6 +816,89 @@ test.describe('HTTP API contract', () => {
         },
         restore.etag,
       );
+    }
+  });
+
+  test('the web-search key lifecycle never exposes the key value', async () => {
+    try {
+      const cleared = await deleteWebSearchKey();
+      expect(cleared.status).toBe(200);
+      expect(cleared.body.provider).toBe('tavily');
+      expect(cleared.body.configured).toBe(false);
+
+      const initial = await getWebSearchKeyStatus();
+      expect(initial.status).toBe(200);
+      expect(initial.body.provider).toBe('tavily');
+      expect(initial.body.configured).toBe(false);
+
+      const blank = await setWebSearchKey('   ');
+      expect(blank.status).toBe(422);
+
+      const stored = await setWebSearchKey('tavily-spec-dummy-key');
+      expect(stored.status).toBe(200);
+      expect(stored.body.configured).toBe(true);
+      expect(stored.text).not.toContain('tavily-spec-dummy-key');
+
+      const status = await getWebSearchKeyStatus();
+      expect(status.body.configured).toBe(true);
+      expect(status.text).not.toContain('tavily-spec-dummy-key');
+      expect(Object.keys(status.body).sort()).toEqual(['configured', 'provider']);
+    } finally {
+      await deleteWebSearchKey();
+    }
+
+    const removedAgain = await deleteWebSearchKey();
+    expect(removedAgain.status).toBe(200);
+    expect(removedAgain.body.configured).toBe(false);
+  });
+
+  test('the Tavily key is project-scoped and falls back to TAVILY_API_KEY', async () => {
+    const envKey = 'tavily-env-fallback-secret';
+    const server = await startServer({ env: { TAVILY_API_KEY: envKey } });
+    try {
+      const config = await server.api<ConfigBody>('/api/config');
+      expect(config.status).toBe(200);
+      const openRouter = config.body.aiProviderDescriptors?.find(entry => entry.id === 'openrouter');
+      expect(openRouter?.keyURL).toBe('https://openrouter.ai/keys');
+      const openCode = config.body.aiProviderDescriptors?.find(entry => entry.id === 'opencode');
+      expect(openCode?.keyURL).toBe('https://opencode.ai/auth');
+      const tavilyDescriptor = config.body.webSearchProviderDescriptors?.find(entry => entry.id === 'tavily');
+      expect(tavilyDescriptor).toMatchObject({
+        requiresKey: true,
+        keyURL: 'https://app.tavily.com/home',
+      });
+
+      const fromEnv = await server.api<WebSearchKeyStatus>('/api/config/web-search-key');
+      expect(fromEnv.status).toBe(200);
+      expect(fromEnv.body).toEqual({ provider: 'tavily', configured: true });
+      expect(fromEnv.text).not.toContain(envKey);
+
+      const storedKey = 'tavily-project-overrides-env';
+      const stored = await server.api<WebSearchKeyStatus>('/api/config/web-search-key', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: storedKey }),
+      });
+      expect(stored.status).toBe(200);
+      expect(stored.body).toEqual({ provider: 'tavily', configured: true });
+      expect(stored.text).not.toContain(storedKey);
+
+      // Deleting the project entry falls back to the process-wide variable.
+      const cleared = await server.api<WebSearchKeyStatus>('/api/config/web-search-key', { method: 'DELETE' });
+      expect(cleared.status).toBe(200);
+      expect(cleared.body).toEqual({ provider: 'tavily', configured: true });
+    } finally {
+      await server.stop();
+    }
+
+    // Without the fallback a fresh project starts unconfigured.
+    const bare = await startServer();
+    try {
+      const status = await bare.api<WebSearchKeyStatus>('/api/config/web-search-key');
+      expect(status.status).toBe(200);
+      expect(status.body).toEqual({ provider: 'tavily', configured: false });
+    } finally {
+      await bare.stop();
     }
   });
 

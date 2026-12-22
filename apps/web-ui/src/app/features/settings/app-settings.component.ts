@@ -32,7 +32,7 @@ import { installBeforeUnloadPrompt } from '../../core/before-unload';
 import type { CanDeactivateComponent, UnsavedChangesDialogResult } from '../../core/has-unsaved-changes.guard';
 import { PageHeadlineService } from '../../core/page-headline.service';
 import { UnsavedChangesDialogComponent } from '../../core/unsaved-changes-dialog.component';
-import type { AIModelOption, AiKeyStatus, AiProviderDescriptor, AiTestResult, ProjectConfigTemplate } from '../../core/model/config.model';
+import type { AIModelOption, AiKeyStatus, AiProviderDescriptor, AiTestResult, ProjectConfigTemplate, WebSearchProviderDescriptor } from '../../core/model/config.model';
 import { ProviderPickerDialogComponent, type ProviderPickerResult } from './provider-picker-dialog/provider-picker-dialog.component';
 import { TestDetailsDialogComponent } from './test-details-dialog.component';
 
@@ -86,6 +86,13 @@ function utf8ByteLength(value: string): number {
       h1 { margin: 0 0 4px; font: var(--mat-sys-headline-small); color: var(--mat-sys-on-surface); }
       .intro { margin: 0 0 20px; }
       .section { margin-bottom: 20px; }
+      .scope-tabs { display: flex; gap: var(--df-space-2); flex-wrap: wrap; margin: 0 0 var(--df-space-4); border-bottom: 1px solid var(--mat-sys-outline-variant); }
+      .scope-tab { appearance: none; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-large); padding: var(--df-space-2) var(--df-space-3); cursor: pointer; border-radius: var(--df-radius-sm) var(--df-radius-sm) 0 0; }
+      .scope-tab:hover { background: var(--mat-sys-surface-container-high); }
+      .scope-tab.active { color: var(--mat-sys-primary); border-bottom-color: var(--mat-sys-primary); }
+      .scope-tab:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: 2px; }
+      .scope-panel { min-width: 0; }
+      .scope-storage { margin: 0 0 var(--df-space-4); padding: 10px 12px; border-radius: var(--df-radius-sm); background: var(--mat-sys-surface-container-low); color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); }
       .section mat-card-content { padding-top: 8px; }
       /* Consecutive stacked fields need room for the next field's floating
          outline label, which protrudes above its own top edge. */
@@ -132,6 +139,7 @@ function utf8ByteLength(value: string): number {
       .builtin-prompts-section .hint { margin: 4px 0 0; }
       .key-divider { margin: 20px 0; }
       .key-section h3 { margin: 0 0 4px; }
+      .web-search-key-section { margin: 8px 0 var(--df-space-4); }
       .key-scope { display: flex; flex-wrap: wrap; gap: var(--df-space-4); margin: 4px 0 6px; }
       .project-id { font-family: ui-monospace, monospace; }
       .key-status { font-family: monospace; margin: 0 0 12px; }
@@ -203,6 +211,21 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
 
   readonly configRes = this.configService.config;
   readonly keyStatusRes = this.configService.keyStatus;
+  readonly webSearchKeyStatusRes = this.configService.webSearchKeyStatus;
+  readonly webSearchKeyStatus = computed(() =>
+    (this.webSearchKeyStatusRes.hasValue() ? this.webSearchKeyStatusRes.value() : undefined));
+  readonly webSearchKeyStatusError = computed<string | null>(() =>
+    this.errorMessage(this.webSearchKeyStatusRes.error()));
+  private readonly webSearchProviderDescriptors = computed(() =>
+    new Map<string, WebSearchProviderDescriptor>(
+      (this.config()?.webSearchProviderDescriptors ?? []).map(descriptor => [descriptor.id, descriptor]),
+    ),
+  );
+  readonly showsWebSearchKey = computed(() => {
+    const descriptor = this.webSearchProviderDescriptors().get(this.aiWebSearchProvider());
+    return descriptor ? descriptor.requiresKey : this.aiWebSearchProvider() === 'tavily';
+  });
+  readonly activeScope = signal<'project' | 'personal' | 'local'>('project');
   readonly config = computed(() => (this.configRes.hasValue() ? this.configRes.value()?.config : undefined));
   readonly projectId = computed(() => this.config()?.projectId ?? '');
   readonly savedProvider = computed(() => this.config()?.aiProvider ?? '');
@@ -279,6 +302,9 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   readonly activeProviderDescriptor = computed(() => this.providerDescriptors().get(this.aiProvider()));
   readonly activeProviderPlans = computed(() => this.activeProviderDescriptor()?.plans ?? []);
   readonly activeProviderKeyless = computed(() => this.activeProviderDescriptor()?.keyless === true);
+  readonly activeProviderKeyURL = computed(() => this.activeProviderDescriptor()?.keyURL ?? '');
+  readonly activeWebSearchProviderKeyURL = computed(() =>
+    this.webSearchProviderDescriptors().get(this.aiWebSearchProvider())?.keyURL ?? '');
   /** A staged provider differs from the saved one until Save. */
   readonly providerChangeUnsaved = computed(() => this.aiProvider() !== this.savedProvider());
   readonly providerInvalid = computed(() => this.aiEnabled() && this.aiProvider() === '');
@@ -360,6 +386,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   readonly summaryModelDisplay = signal('');
   readonly searchModelDisplay = signal('');
   readonly keyVisible = signal(false);
+  readonly webSearchKeyVisible = signal(false);
   readonly embeddingModels = signal<AIModelOption[]>([]);
   readonly chatModels = signal<AIModelOption[]>([]);
   readonly modelCatalogError = signal(false);
@@ -405,6 +432,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   );
 
   private readonly keyInput = viewChild<ElementRef<HTMLInputElement>>('keyInput');
+  private readonly webSearchKeyInput = viewChild<ElementRef<HTMLInputElement>>('webSearchKeyInput');
   private readonly catalogLoaded = signal(false);
   /** Guards against a slower catalog response for a previous provider. */
   private catalogRequestToken = 0;
@@ -535,6 +563,10 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     }
   }
 
+  setScope(scope: 'project' | 'personal' | 'local'): void {
+    this.activeScope.set(scope);
+  }
+
   /** One button per scope; the dialog lists the counts before deleting. */
   async cleanupScope(scope: MaintenanceScope): Promise<void> {
     const dialogRef = this.dialog.open(ConfirmDialogComponent, {
@@ -635,6 +667,14 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   providerLabel(provider: string): string {
     const descriptor = this.providerDescriptors().get(provider);
     return descriptor?.labelKey ? this.transloco.translate(descriptor.labelKey) : provider;
+  }
+
+  webSearchProviderLabel(provider: string): string {
+    const descriptor = this.webSearchProviderDescriptors().get(provider);
+    if (descriptor?.labelKey) {
+      return this.transloco.translate(descriptor.labelKey);
+    }
+    return this.transloco.translate('settings.webSearchProvider.' + provider);
   }
 
   planLabel(plan: string): string {
@@ -1246,6 +1286,50 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     }
   }
 
+  async saveWebSearchKey(): Promise<void> {
+    const input = this.webSearchKeyInput()?.nativeElement;
+    const apiKey = input?.value ?? '';
+    if (!apiKey.trim()) {
+      this.snackBar.open(this.tApiKeyRequired(), undefined, { duration: 4000 });
+      return;
+    }
+    try {
+      await this.configService.setWebSearchKey(apiKey);
+      if (input) {
+        input.value = '';
+      }
+      this.snackBar.open(this.tApiKeySaved(), undefined, { duration: 3000, panelClass: 'df-snackbar' });
+    } catch (error) {
+      if (error instanceof ConfigValidationError) {
+        this.snackBar.open(`${this.tValidationRejected()}: ${this.validationText(error)}`, undefined, { duration: 6000 });
+        return;
+      }
+      this.snackBar.open(this.tKeyUpdateFailed(), undefined, { duration: 4000 });
+    }
+  }
+
+  async removeWebSearchKey(): Promise<void> {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        titleKey: 'settings.apiKeyRemove',
+        messageKey: 'settings.apiKeyRemoveConfirm',
+        confirmKey: 'settings.apiKeyRemove',
+        confirmColor: 'warn',
+      },
+    });
+    const confirmed = (await firstValueFrom(dialogRef.afterClosed())) as boolean | undefined;
+    if (!confirmed) {
+      return;
+    }
+    try {
+      await this.configService.deleteWebSearchKey();
+      this.snackBar.open(this.tApiKeyRemoved(), undefined, { duration: 3000, panelClass: 'df-snackbar' });
+    } catch {
+      this.snackBar.open(this.tKeyUpdateFailed(), undefined, { duration: 4000 });
+    }
+  }
+
   cancel(): void {
     this.discarding = true;
     void this.router.navigate(['/']);
@@ -1489,4 +1573,6 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   }
 
   toggleKeyVisible(): void { this.keyVisible.update((v) => !v); }
+
+  toggleWebSearchKeyVisible(): void { this.webSearchKeyVisible.update((v) => !v); }
 }

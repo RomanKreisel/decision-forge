@@ -94,11 +94,13 @@ export default async function globalSetup(): Promise<void> {
   // 2. Fresh throwaway project + `dfcli init`, then serve it with the
   //    volatile secret store so AI-key tests never touch the real keychain.
   const projectDir = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-'));
-  console.log(`[e2e setup] fresh project at ${projectDir}`);
+  const userConfigDir = mkdtempSync(path.join(os.tmpdir(), 'df-e2e-userconfig-'));
+  const childEnv = { DECISION_FORGE_USER_CONFIG_DIR: userConfigDir };
+  console.log(`[e2e setup] fresh project at ${projectDir} (user config ${userConfigDir})`);
   let server: WebServerProcess | null = null;
   try {
-    initProject(dfcliPath, projectDir);
-    server = spawnWebServer(dfcliPath, projectDir);
+    initProject(dfcliPath, projectDir, childEnv);
+    server = spawnWebServer(dfcliPath, projectDir, childEnv);
     const ready = await waitForReady(server);
     console.log(`[e2e setup] dfcli web on ${ready.baseUrl} (pid ${String(server.child.pid)})`);
     await waitForHealth(server, ready.baseUrl);
@@ -114,6 +116,7 @@ export default async function globalSetup(): Promise<void> {
     const state: E2eState = {
       baseUrl: ready.baseUrl,
       projectDir,
+      userConfigDir,
       dfcliPath,
       port: ready.port,
       serverPid: server.child.pid ?? -1,
@@ -126,6 +129,7 @@ export default async function globalSetup(): Promise<void> {
       await stopChild(server.child);
     }
     removeProjectDir(projectDir);
+    removeProjectDir(userConfigDir);
     throw error;
   }
 }

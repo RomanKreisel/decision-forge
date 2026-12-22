@@ -334,6 +334,7 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     // AI model controls stay disabled until the project switch is on and a key
     // is stored; the memory secret store keeps this deterministic.
     await openSettings(page);
+    await settings.openTab(page, 'personal');
     await expect(page.locator('.ai-options')).toHaveCount(0);
 
     const providerBefore = await getConfig();
@@ -362,6 +363,8 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await page.locator('.settings-save').click();
     await expectSnackbar(page, t('settings.saved'));
     await expect(page.locator('.ai-options')).toBeVisible();
+    await expect(page.locator('.ai-provider-key-link')).toHaveAttribute('href', 'https://openrouter.ai/keys');
+    await expect(page.locator('.ai-provider-key-link')).toHaveAttribute('target', '_blank');
     // The chat model is also editable here, alongside the other advanced models.
     await expect(page.locator('#chatModel')).toHaveCount(1);
     // The writing surface is chosen in the editor's own toggle, not in Settings.
@@ -378,9 +381,19 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await page.locator('.advanced-panel mat-expansion-panel-header').click();
     await expect(page.locator('#embeddingModel')).toBeEnabled();
 
-    // The web-search provider select lists the built-in providers.
+    // The web-search provider select lists the built-in providers; selecting a
+    // key-backed provider reveals a write-only key field like the AI key.
     await matSelect(page, page.locator('#webSearchProvider'), 'Tavily');
     await expect(page.locator('#webSearchProvider')).toContainText('Tavily');
+    await expect(page.locator('[data-testid="web-search-key"]')).toBeVisible();
+    await expect(page.locator('.web-search-provider-link')).toHaveAttribute('href', 'https://app.tavily.com/home');
+    await expect(page.locator('.web-search-provider-link')).toHaveAttribute('target', '_blank');
+    await page.locator('.web-search-key-input').fill('e2e-tavily-dummy-key');
+    await page.locator('.web-search-key-save').click();
+    await expectSnackbar(page, t('settings.apiKeySaved'));
+    await expect(page.locator('.web-search-key-status')).toHaveText(t('settings.apiKeyConfigured'));
+    await expect(page.locator('body')).not.toContainText('e2e-tavily-dummy-key');
+    await expect(page.locator('.web-search-key-input')).toHaveValue('');
 
     // F1: searchable autocompletes for the embedding and summary models.
     await expect(page.locator('#embeddingModel')).toHaveValue(chosen.body.aiEmbeddingModel);
@@ -464,6 +477,15 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     await expect(page.locator('.row-link').first()).toContainText('PostgreSQL');
 
     await openSettings(page);
+    await settings.openTab(page, 'personal');
+    // The stored web-search key is configured across reloads and can be
+    // removed after confirmation.
+    await expect(page.locator('[data-testid="web-search-key"]')).toBeVisible();
+    await expect(page.locator('.web-search-key-status')).toHaveText(t('settings.apiKeyConfigured'));
+    await page.locator('.web-search-key-remove').click();
+    await dialog(page).getByRole('button', { name: t('settings.apiKeyRemove') }).click();
+    await expectSnackbar(page, t('settings.apiKeyRemoved'));
+    await expect(page.locator('.web-search-key-status')).toHaveText(t('settings.apiKeyNotConfigured'));
     await page.locator('.advanced-panel mat-expansion-panel-header').click();
     await page.locator('#embeddingModel').fill(chosen.body.aiEmbeddingModel);
     await page.locator('#embeddingModel').press('ArrowDown');
@@ -528,13 +550,17 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
         beforeProbe.etag,
       );
       await page.reload();
+      await settings.openTab(page, 'personal');
       await expect(page.locator('#aiProvider')).toContainText('OpenCode');
       await expect(page.locator('#aiOpencodePlan')).toContainText('Pay-as-you-go');
       await expect(page.locator('#webSearchProvider')).toContainText('Tavily');
+      await expect(page.locator('.ai-provider-key-link')).toHaveAttribute('href', 'https://opencode.ai/auth');
+      await expect(page.locator('.web-search-provider-link')).toHaveAttribute('href', 'https://app.tavily.com/home');
     } finally {
       const probe = await getConfig();
       await updateConfig(configBody, probe.etag);
       await page.reload();
+      await settings.openTab(page, 'personal');
     }
     await expect(page.locator('#aiProvider')).toContainText('OpenRouter');
 
@@ -967,11 +993,11 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
 
   test('18 the AI key lifecycle supports global and project scopes', async ({ page }) => {
     await openSettings(page);
+    await expect(page.locator('.project-id')).toHaveValue(/^[0-9a-f-]{36}$/);
+    await settings.openTab(page, 'personal');
     await page.locator('.ai-enabled-toggle').getByRole('switch').click();
     await page.locator('.settings-save').click();
     await expectSnackbar(page, t('settings.saved'));
-
-    await expect(page.locator('.project-id')).toHaveValue(/^[0-9a-f-]{36}$/);
 
     const keyStatus = page.locator('.key-status');
     await expect(keyStatus).toHaveText(t('settings.apiKeyNotConfigured'));
@@ -1217,6 +1243,7 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
 test.describe('Local data settings', () => {
   test('lists every cleanup scope and confirms before clearing', async ({ page }) => {
     await openSettings(page);
+    await settings.openTab(page, 'local');
     const card = page.getByTestId('settings-local-data');
     await expect(card).toBeVisible();
     for (const scope of ['cache', 'orphans', 'chat-state']) {
@@ -1226,7 +1253,10 @@ test.describe('Local data settings', () => {
     await expect(page.getByTestId('settings-recalculate-cache')).toBeDisabled();
     await expect(page.getByTestId('settings-update-missing-sidecars')).toBeVisible();
     await expect(page.getByTestId('settings-update-missing-sidecars')).toBeDisabled();
+    await expect(card.getByTestId('settings-sidecar-auto-update')).toHaveCount(0);
+    await settings.openTab(page, 'personal');
     await expect(page.getByTestId('settings-sidecar-auto-update')).toBeVisible();
+    await settings.openTab(page, 'local');
     await expect(card.locator('[data-scope="cache"] .scope-count')).toHaveText(
       /^\d+ file\(s\), \d+(\.\d{1,2})? KiB$/,
     );
@@ -1258,6 +1288,7 @@ test.describe('Local data settings', () => {
       );
       await setAiKey('e2e-fake-key');
       await openSettings(page);
+      await settings.openTab(page, 'local');
       const recalculate = page.getByTestId('settings-recalculate-cache');
       await expect(recalculate).toBeEnabled();
       await recalculate.click();

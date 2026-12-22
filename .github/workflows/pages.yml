@@ -46,18 +46,19 @@ jobs:
       - name: Build CLI and embedded web UI
         run: npm run build
 
-      - name: Configure AI summaries
+      - name: Build static ADR site
+        env:
+          DECISION_FORGE_USER_CONFIG_DIR: ${{ runner.temp }}/decision-forge-user-config
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          cat > .decision-forge/ai-settings.yml <<'YAML'
+          project_id="$(awk -F': *' '/^project_id:/{print $2}' .decision-forge/config.yml)"
+          mkdir -p "$DECISION_FORGE_USER_CONFIG_DIR/$project_id"
+          cat > "$DECISION_FORGE_USER_CONFIG_DIR/$project_id/ai-settings.yml" <<'YAML'
           version: 1
           ai_enabled: true
           ai_provider: openrouter
           YAML
-
-      - name: Build static ADR site
-        env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: ./dfcli export site --out _site/adr --status all --summaries require --base-url https://romankreisel.github.io/decision-forge/adr/
+          ./dfcli export site --out _site/adr --status all --summaries require --base-url https://romankreisel.github.io/decision-forge/adr/
 
       - name: Assemble Pages site
         run: |

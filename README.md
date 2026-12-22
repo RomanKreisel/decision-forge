@@ -66,6 +66,10 @@ the default ADR template, and the ADR directory:
 dfcli init
 ```
 
+Shared project configuration lives in `.decision-forge/config.yml`. Personal
+preferences and AI setup live in your OS user config directory, keyed by the
+project's `project_id`, never inside the repository.
+
 ### Try it with a demo corpus
 
 To explore DecisionForge without writing ADRs first, seed a bundled demo pack:
@@ -107,8 +111,9 @@ launcher opens projects without a console window.
 ### Try AI with OpenRouter's free models
 
 To test the AI features without a paid subscription, create an OpenRouter API
-key and configure it in Settings → AI: choose **OpenRouter**, save the key, and
-enable AI for the project. No payment method is required for the free models.
+key and configure it in Settings → User: choose
+**OpenRouter**, save the key, and enable AI for the project. No payment method
+is required for the free models.
 
 Expand **Advanced** and set the chat, ADR summary, and search models to
 `openrouter/free`. This router selects an available free model that supports the

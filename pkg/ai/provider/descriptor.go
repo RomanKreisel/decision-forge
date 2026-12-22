@@ -25,6 +25,7 @@ type Descriptor struct {
 	ID            string
 	LabelKey      string
 	EnvKey        string
+	KeyURL        string
 	DefaultPlan   string
 	Plans         []string
 	PlanLabels    map[string]string
@@ -39,6 +40,7 @@ var descriptors = []Descriptor{
 		ID:         IDOpenRouter,
 		LabelKey:   "settings.providerOpenrouter",
 		EnvKey:     "OPENROUTER_API_KEY",
+		KeyURL:     "https://openrouter.ai/keys",
 		Selectable: true,
 		Defaults: ModelDefaults{
 			ChatModel:      "openai/gpt-6-luna",
@@ -51,6 +53,7 @@ var descriptors = []Descriptor{
 		ID:            IDOpenCode,
 		LabelKey:      "settings.providerOpencode",
 		EnvKey:        "OPENCODE_API_KEY",
+		KeyURL:        "https://opencode.ai/auth",
 		DefaultPlan:   "go",
 		Plans:         []string{"go", "payg"},
 		PlanLabels:    map[string]string{"go": "Go", "payg": "pay-as-you-go"},

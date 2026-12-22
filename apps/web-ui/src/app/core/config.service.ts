@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, resource, ResourceParamsStatus, type ResourceRef } from '@angular/core';
-import { deleteAiKey, getAiKeyStatus, getConfig, listAiModels, setAiKey, testAiProvider, updateConfig } from './api/generated';
+import { deleteAiKey, deleteWebSearchKey, getAiKeyStatus, getConfig, getWebSearchKeyStatus, listAiModels, setAiKey, setWebSearchKey, testAiProvider, updateConfig } from './api/generated';
 import type { ErrorModel } from './api/generated';
-import type { AIModelOption, AIModelRole, AiKeyStatus, AiTestResult, ProjectConfig, ProjectConfigUpdate } from './model/config.model';
+import type { AIModelOption, AIModelRole, AiKeyStatus, AiTestResult, ProjectConfig, ProjectConfigUpdate, WebSearchKeyStatus } from './model/config.model';
 import { ConfigValidationError, PreconditionFailedError } from './errors';
 import { apiValidationDetail } from './api/transport';
 import { LogService } from './log.service';
@@ -14,12 +14,13 @@ export interface ConfigResource {
   etag: string;
 }
 
-function normalizeConfig(config: Omit<ProjectConfig, 'labels' | 'templates' | 'serverPrompts' | 'supportedAiProviders' | 'webSearchProviders' | 'aiProviderDescriptors'> & {
+function normalizeConfig(config: Omit<ProjectConfig, 'labels' | 'templates' | 'serverPrompts' | 'supportedAiProviders' | 'webSearchProviders' | 'webSearchProviderDescriptors' | 'aiProviderDescriptors'> & {
   labels: string[] | null;
   templates: ProjectConfig['templates'] | null;
   serverPrompts: ProjectConfig['serverPrompts'] | null;
   supportedAiProviders: string[] | null;
   webSearchProviders: string[] | null;
+  webSearchProviderDescriptors?: ProjectConfig['webSearchProviderDescriptors'] | null;
   aiProviderDefaults?: ProjectConfig['aiProviderDefaults'] | null;
   aiProviderDescriptors?: ProjectConfig['aiProviderDescriptors'] | null;
 }): ProjectConfig {
@@ -30,6 +31,7 @@ function normalizeConfig(config: Omit<ProjectConfig, 'labels' | 'templates' | 's
     serverPrompts: config.serverPrompts ?? [],
     supportedAiProviders: config.supportedAiProviders ?? [],
     webSearchProviders: config.webSearchProviders ?? [],
+    webSearchProviderDescriptors: config.webSearchProviderDescriptors ?? [],
     aiProviderDefaults: config.aiProviderDefaults ?? {},
     aiProviderDescriptors: config.aiProviderDescriptors ?? [],
   };
@@ -95,6 +97,35 @@ export class ConfigService {
       }
       try {
         const result = await getAiKeyStatus();
+        if (result.error || result.data === undefined) {
+          throw new Error('errors.config.keyStatusFailed', {
+            cause: { status: result.response?.status },
+          });
+        }
+        this.networkStatus.markReachable();
+        return result.data;
+      } catch (err) {
+        if (isNetworkLevelError(err)) {
+          this.networkStatus.markUnreachable(err);
+        }
+        throw err;
+      }
+    },
+  });
+
+  readonly webSearchKeyStatus: ResourceRef<WebSearchKeyStatus | undefined> = resource({
+    params: () => {
+      if (!this.settings.loaded()) {
+        throw ResourceParamsStatus.LOADING;
+      }
+      return { baseUrl: this.settings.apiBaseUrl() };
+    },
+    loader: async ({ params }) => {
+      if (!params.baseUrl) {
+        throw new Error('errors.adr.settingsNotLoaded');
+      }
+      try {
+        const result = await getWebSearchKeyStatus();
         if (result.error || result.data === undefined) {
           throw new Error('errors.config.keyStatusFailed', {
             cause: { status: result.response?.status },
@@ -247,6 +278,35 @@ export class ConfigService {
     this.networkStatus.markReachable();
     this.keyStatus.reload();
     this.log.info('Removed the provider API key');
+    return result.data;
+  }
+
+  async setWebSearchKey(apiKey: string): Promise<WebSearchKeyStatus> {
+    const result = await setWebSearchKey({ body: { apiKey } });
+    if (result.error || result.data === undefined) {
+      if (result.response?.status === HTTP_UNPROCESSABLE_ENTITY) {
+        throw new ConfigValidationError(validationMessage(result.error));
+      }
+      throw new Error('errors.config.keyUpdateFailed', {
+        cause: { status: result.response?.status },
+      });
+    }
+    this.networkStatus.markReachable();
+    this.webSearchKeyStatus.reload();
+    this.log.info('Stored the web-search provider API key');
+    return result.data;
+  }
+
+  async deleteWebSearchKey(): Promise<WebSearchKeyStatus> {
+    const result = await deleteWebSearchKey();
+    if (result.error || result.data === undefined) {
+      throw new Error('errors.config.keyUpdateFailed', {
+        cause: { status: result.response?.status },
+      });
+    }
+    this.networkStatus.markReachable();
+    this.webSearchKeyStatus.reload();
+    this.log.info('Removed the web-search provider API key');
     return result.data;
   }
 }

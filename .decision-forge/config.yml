@@ -1,4 +1,5 @@
 version: 1
+project_id: 6e4599c9-dd86-4dbd-b102-a26a864960c7
 adr_dir: docs/adr
 templates:
     - name: Default ADR template

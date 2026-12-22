@@ -80,8 +80,9 @@ func (w *Wikipedia) Search(ctx context.Context, query string) ([]Result, error) 
 	return results, nil
 }
 
-// Tavily is the commercial search provider built for LLM agents. The key
-// lives in the OS keychain under the service account "tavily".
+// Tavily is the commercial search provider built for LLM agents. Its key is
+// stored per project in the OS keychain under the project-scoped web-search
+// account, with TAVILY_API_KEY as the process-wide fallback.
 type Tavily struct {
 	client   *http.Client
 	endpoint string

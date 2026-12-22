@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -908,12 +909,22 @@ func configToBody(cfg *config.Config) api.ConfigBody {
 		providerDescriptors = append(providerDescriptors, api.AIProviderDescriptorBody{
 			ID:            descriptor.ID,
 			LabelKey:      descriptor.LabelKey,
+			KeyURL:        descriptor.KeyURL,
 			Defaults:      defaultsBody,
 			DefaultPlan:   descriptor.DefaultPlan,
 			Plans:         append([]string(nil), descriptor.Plans...),
 			PlanLabelKeys: planLabelKeys,
 			Selectable:    descriptor.Selectable,
 			Keyless:       descriptor.Keyless,
+		})
+	}
+	webSearchProviderDescriptors := make([]api.WebSearchProviderDescriptorBody, 0, len(config.WebSearchProviders))
+	for _, descriptor := range config.WebSearchProviderDescriptors() {
+		webSearchProviderDescriptors = append(webSearchProviderDescriptors, api.WebSearchProviderDescriptorBody{
+			ID:          descriptor.ID,
+			LabelKey:    descriptor.LabelKey,
+			KeyURL:      descriptor.KeyURL,
+			RequiresKey: descriptor.RequiresKey,
 		})
 	}
 	serverPrompts := make([]api.AIPromptBody, 0, len(prompts.ReadOnly()))
@@ -959,10 +970,11 @@ func configToBody(cfg *config.Config) api.ConfigBody {
 			SearchRerank: config.MaxAISearchPromptBytes,
 			SearchAnswer: config.MaxAISearchAnswerPromptBytes,
 		},
-		ServerPrompts:         serverPrompts,
-		WebSearchProviders:    append([]string(nil), config.WebSearchProviders...),
-		SupportedAIProviders:  append([]string(nil), config.AIProviders...),
-		AIProviderDescriptors: providerDescriptors,
+		ServerPrompts:                serverPrompts,
+		WebSearchProviders:           append([]string(nil), config.WebSearchProviders...),
+		WebSearchProviderDescriptors: webSearchProviderDescriptors,
+		SupportedAIProviders:         append([]string(nil), config.AIProviders...),
+		AIProviderDescriptors:        providerDescriptors,
 	}
 }
 
@@ -1017,15 +1029,15 @@ func (h *APIHandler) GetConfig(ctx context.Context, input *api.GetConfigInput) (
 	}, nil
 }
 
-// configETag combines config.yml and ai-settings.yml so a manual edit of either
-// file invalidates the settings form.
+// configETag combines config.yml and the personal settings file so a manual
+// edit of either file invalidates the settings form.
 func configETag(projectRoot string) (adr.ETag, error) {
 	configData, err := fsutil.ReadFileWithinRoot(projectRoot, config.ConfigPath(projectRoot))
 	if err != nil {
 		return "", fmt.Errorf("read config: %w", err)
 	}
-	aiData, err := fsutil.ReadFileWithinRoot(projectRoot, config.AISettingsPath(projectRoot))
-	if err != nil {
+	aiData, err := config.ReadAISettingsFile(projectRoot)
+	if err != nil && !errors.Is(err, config.ErrMissingProjectID) {
 		return "", fmt.Errorf("read ai-settings: %w", err)
 	}
 	combined := make([]byte, 0, len(configData)+len(aiData)+1)
@@ -1044,8 +1056,8 @@ func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigIn
 	h.configMu.Lock()
 	defer h.configMu.Unlock()
 
-	// Load also creates/migrates ai-settings.yml, so the ETag describes the
-	// files the form will actually edit.
+	// Load also creates the personal settings file when missing, so the ETag
+	// describes the files the form will actually edit.
 	cfg, err := config.Load(h.projectRoot)
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
@@ -1293,6 +1305,140 @@ func (h *APIHandler) DeleteAIKey(ctx context.Context, input *api.DeleteAIKeyInpu
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
 	return &api.DeleteAIKeyOutput{Body: target.status(providerKeyConfiguredFromEnv(target.Provider))}, nil
+}
+
+// webSearchKeyProvider is the provider whose key the dedicated write-only
+// web-search key endpoints manage. Wikipedia needs no key.
+const webSearchKeyProvider = config.WebSearchProviderTavily
+
+func webSearchKeyStatus(configured bool) api.WebSearchKeyStatusBody {
+	return api.WebSearchKeyStatusBody{Provider: webSearchKeyProvider, Configured: configured}
+}
+
+// webSearchKeyFromEnv returns the process-wide TAVILY_API_KEY fallback. The
+// variable has no project ID and is shared by every project on the host.
+func webSearchKeyFromEnv() (string, bool) {
+	name := config.WebSearchProviderEnvKey(webSearchKeyProvider)
+	if name == "" {
+		return "", false
+	}
+	value := strings.TrimSpace(os.Getenv(name))
+	if value == "" {
+		return "", false
+	}
+	return value, true
+}
+
+// webSearchKeyAccount returns the project-scoped keychain account for the
+// web-search provider key. A status read never creates a missing project ID;
+// set and delete ensure one so the account is always scoped by project ID.
+func (h *APIHandler) webSearchKeyAccount(cfg *config.Config, ensureProjectID bool) (string, error) {
+	projectID := strings.TrimSpace(cfg.ProjectID)
+	if projectID == "" && ensureProjectID {
+		var err error
+		projectID, err = config.EnsureProjectID(h.projectRoot)
+		if err != nil {
+			return "", err
+		}
+	}
+	if projectID == "" {
+		return "", nil
+	}
+	return secrets.WebSearchKeyAccount(projectID, webSearchKeyProvider), nil
+}
+
+// resolvedWebSearchKey prefers the project-scoped keychain entry and falls
+// back to TAVILY_API_KEY when no project key is stored.
+func (h *APIHandler) resolvedWebSearchKey(cfg *config.Config) (string, bool) {
+	account, err := h.webSearchKeyAccount(cfg, false)
+	if err == nil && account != "" && h.secrets != nil {
+		if key, keyErr := h.secrets.Get(account); keyErr == nil && strings.TrimSpace(key) != "" {
+			return key, true
+		}
+	}
+	return webSearchKeyFromEnv()
+}
+
+// GetWebSearchKeyStatus reports whether the web-search provider key is stored
+// for this project or supplied by the environment. It never returns the key.
+func (h *APIHandler) GetWebSearchKeyStatus(ctx context.Context, input *api.GetWebSearchKeyStatusInput) (*api.GetWebSearchKeyStatusOutput, error) {
+	if err := h.keyEndpointsWired(); err != nil {
+		return nil, err
+	}
+	cfg, err := h.loadConfig()
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	configured := false
+	account, err := h.webSearchKeyAccount(cfg, false)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	if account != "" {
+		configured, err = h.secrets.IsSet(account)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+	}
+	if !configured {
+		_, configured = webSearchKeyFromEnv()
+	}
+	return &api.GetWebSearchKeyStatusOutput{Body: webSearchKeyStatus(configured)}, nil
+}
+
+// SetWebSearchKey stores the Tavily API key for this project in the OS
+// keychain. The project ID is generated on first use when the project predates
+// project-scoped credentials.
+func (h *APIHandler) SetWebSearchKey(ctx context.Context, input *api.SetWebSearchKeyInput) (*api.SetWebSearchKeyOutput, error) {
+	if err := h.keyEndpointsWired(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(input.Body.APIKey) == "" {
+		return nil, huma.Error422UnprocessableEntity("apiKey is required")
+	}
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+	cfg, err := h.loadConfig()
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	account, err := h.webSearchKeyAccount(cfg, true)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	if account == "" {
+		return nil, huma.Error500InternalServerError("project ID is unavailable")
+	}
+	if err := h.secrets.Set(account, input.Body.APIKey); err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &api.SetWebSearchKeyOutput{Body: webSearchKeyStatus(true)}, nil
+}
+
+// DeleteWebSearchKey removes the stored web-search key for this project. When
+// TAVILY_API_KEY remains set the status stays configured.
+func (h *APIHandler) DeleteWebSearchKey(ctx context.Context, input *api.DeleteWebSearchKeyInput) (*api.DeleteWebSearchKeyOutput, error) {
+	if err := h.keyEndpointsWired(); err != nil {
+		return nil, err
+	}
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+	cfg, err := h.loadConfig()
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	account, err := h.webSearchKeyAccount(cfg, true)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	if account != "" {
+		err := h.secrets.Delete(account)
+		if err != nil && !errors.Is(err, secrets.ErrNotFound) {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+	}
+	_, configured := webSearchKeyFromEnv()
+	return &api.DeleteWebSearchKeyOutput{Body: webSearchKeyStatus(configured)}, nil
 }
 
 func findingsToBody(findings []adr.Finding) []api.FindingBody {

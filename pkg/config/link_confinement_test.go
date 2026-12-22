@@ -144,9 +144,6 @@ func TestStateRootLinksFailClosed(t *testing.T) {
 		if err := SaveAISettings(&AISettings{Version: 1}, root); !errors.Is(err, fsutil.ErrUnsafePath) {
 			t.Fatalf("SaveAISettings err = %v, want ErrUnsafePath", err)
 		}
-		if err := EnsureAISettingsIgnoreRule(root); !errors.Is(err, fsutil.ErrUnsafePath) {
-			t.Fatalf("EnsureAISettingsIgnoreRule err = %v, want ErrUnsafePath", err)
-		}
 		entries, err := os.ReadDir(outside)
 		if err != nil {
 			t.Fatal(err)
@@ -171,19 +168,27 @@ func TestStateRootLinksFailClosed(t *testing.T) {
 		}
 	})
 
-	t.Run("linked ai-settings file", func(t *testing.T) {
+	t.Run("linked personal ai-settings file", func(t *testing.T) {
 		root := t.TempDir()
 		if err := os.MkdirAll(ConfigDir(root), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(ConfigPath(root), []byte("version: 1\nadr_dir: docs/adr\n"), 0o644); err != nil {
+		projectID := "11111111-1111-4111-8111-111111111111"
+		if err := os.WriteFile(ConfigPath(root), []byte("version: 1\nadr_dir: docs/adr\nproject_id: "+projectID+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		aiPath, err := AISettingsPath(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(aiPath), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		outside := filepath.Join(t.TempDir(), "ai-settings.yml")
 		if err := os.WriteFile(outside, []byte("version: 1\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		linkFileForConfigTest(t, outside, AISettingsPath(root))
+		linkFileForConfigTest(t, outside, aiPath)
 		if _, err := Load(root); !errors.Is(err, fsutil.ErrUnsafePath) {
 			t.Fatalf("Load err = %v, want ErrUnsafePath", err)
 		}
