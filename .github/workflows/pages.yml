@@ -70,6 +70,7 @@ jobs:
           cp marketing.html _site/index.html
           mkdir -p _site/docs
           cp -R docs/assets _site/docs/assets
+          cp -R apps/web-ui/public/favicons _site/favicons
           cp LICENSE.txt _site/LICENSE.txt
           node tools/coverage-site.mjs _site/coverage
 
