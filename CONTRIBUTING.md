@@ -31,6 +31,12 @@ npm run dev         # backend watcher + Angular dev server with HMR
   This covers spec generation, lint, ADR lint, Go tests, web UI tests, and the
   E2E suite. Do not report success from a partial command.
 
+  Unit-test coverage is reported by `npm run test:cli` (per Go package, with
+  `tools/` listed separately) and `npm run test:web-ui` (front-end). Locally
+  the tables are printed and saved under `.cache/coverage/`; in CI they appear
+  in the workflow run summary and as downloadable `coverage-go`/`coverage-web`
+  artifacts.
+
   While iterating, `npm run check:unit` runs everything except the E2E suite in
   about a minute (the stages run in parallel), and `npm run check:fast` runs
   only gofmt, `go vet` and ESLint. Per-stage logs land in
