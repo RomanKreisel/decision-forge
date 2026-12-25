@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
@@ -53,8 +54,9 @@ func ValidateOutputDir(projectRoot, adrDir, out string) error {
 	if isFilesystemRoot(resolvedOut) {
 		return fmt.Errorf("%w: output directory %q resolves to a filesystem root; choose a directory below it", ErrInvalidOption, out)
 	}
-	if fsutil.IsWithinDir(projectAbs, outAbs) || fsutil.IsWithinDir(resolvedProject, resolvedOut) {
-		checked, checkErr := fsutil.CheckPathWithinRoot(projectAbs, outAbs)
+	checkTarget, withinProject := remapOutputUnderProjectRoot(projectAbs, resolvedProject, outAbs)
+	if withinProject || fsutil.IsWithinDir(resolvedProject, resolvedOut) {
+		checked, checkErr := fsutil.CheckPathWithinRoot(projectAbs, checkTarget)
 		if checkErr != nil {
 			return fmt.Errorf("%w: output directory %q must be a real directory inside the project root with no symlink or junction components: %v", ErrInvalidOption, out, checkErr)
 		}
@@ -116,6 +118,45 @@ func ValidateOutputTarget(out string, replaceManaged bool) error {
 
 func sameDir(a, b string) bool {
 	return fsutil.IsWithinDir(a, b) && fsutil.IsWithinDir(b, a)
+}
+
+// remapOutputUnderProjectRoot re-expresses outAbs under projectAbs when both
+// refer to the same project directory through different path aliases (for
+// example macOS /var -> /private/var). The suffix comes from the caller's
+// original output path so CheckPathWithinRoot still inspects every component
+// the user named for links below the project root.
+func remapOutputUnderProjectRoot(projectAbs, resolvedProject, outAbs string) (string, bool) {
+	if fsutil.IsWithinDir(projectAbs, outAbs) {
+		return outAbs, true
+	}
+	volume := filepath.VolumeName(outAbs)
+	rest := strings.TrimPrefix(outAbs, volume)
+	parts := strings.Split(strings.Trim(rest, string(filepath.Separator)), string(filepath.Separator))
+	current := volume + string(filepath.Separator)
+	if volume == "" {
+		current = string(filepath.Separator)
+	}
+	match := -1
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		current = filepath.Join(current, part)
+		resolved, err := fsutil.ResolvePathAllowMissing(current)
+		if err == nil && sameDir(resolved, resolvedProject) {
+			match = i
+		}
+	}
+	if match < 0 {
+		return outAbs, false
+	}
+	mapped := projectAbs
+	for _, part := range parts[match+1:] {
+		if part != "" {
+			mapped = filepath.Join(mapped, part)
+		}
+	}
+	return mapped, true
 }
 
 func isFilesystemRoot(path string) bool {
