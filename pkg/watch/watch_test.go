@@ -143,3 +143,47 @@ func TestWatcher_SetDirsNoOpKeepsState(t *testing.T) {
 		t.Fatalf("Dirs() = %v, want [%s]", got, dir)
 	}
 }
+
+func TestWatcher_ReportsSymlinkAdditionWithoutFollowing(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "secret.md")
+	if err := os.WriteFile(outsideFile, []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan ChangeSet, 4)
+	w := New(Options{
+		Dirs:     []string{dir},
+		Interval: 10 * time.Millisecond,
+		Debounce: 20 * time.Millisecond,
+		OnChange: func(cs ChangeSet) { events <- cs },
+	})
+	w.Start()
+	defer w.Stop()
+	linkPath := filepath.Join(dir, "linked.md")
+	if err := os.Symlink(outsideFile, linkPath); err != nil {
+		if os.PathSeparator == '\\' {
+			t.Skipf("symlink creation is unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	select {
+	case cs := <-events:
+		if len(cs.Added) != 1 || filepath.Base(cs.Added[0]) != "linked.md" {
+			t.Fatalf("symlink addition = %+v, want linked.md added", cs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for symlink addition")
+	}
+	if err := os.Remove(linkPath); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case cs := <-events:
+		if len(cs.Removed) != 1 || filepath.Base(cs.Removed[0]) != "linked.md" {
+			t.Fatalf("symlink removal = %+v, want linked.md removed", cs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for symlink removal")
+	}
+}

@@ -353,6 +353,14 @@ func walkWatchDir(root, dir string, visit func(string, os.FileInfo)) error {
 		path := filepath.Join(dir, entry.Name())
 		info, statErr := fsutil.StatWithinRoot(root, path)
 		if statErr != nil {
+			// A symlink is rejected by StatWithinRoot (it must never be
+			// followed), but its appearance or removal still has to reach the
+			// metadata index so the corpus can report a symlink diagnostic.
+			if entry.Type()&os.ModeSymlink != 0 {
+				if linkInfo, infoErr := entry.Info(); infoErr == nil {
+					visit(path, linkInfo)
+				}
+			}
 			continue
 		}
 		if info.IsDir() {
