@@ -7,6 +7,7 @@ package watch
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +27,20 @@ type Options struct {
 	// Debounce is the quiet window before an event is emitted. Defaults to 250ms.
 	Debounce time.Duration
 	// OnChange runs after a debounced change; it must not block.
-	OnChange func()
+	OnChange func(ChangeSet)
+}
+
+// ChangeSet lists the corpus paths whose state changed since the previous
+// poll, coalesced across one debounce window. Paths are absolute as scanned.
+type ChangeSet struct {
+	Added   []string
+	Changed []string
+	Removed []string
+}
+
+// Empty reports whether the set carries no path changes.
+func (c ChangeSet) Empty() bool {
+	return len(c.Added) == 0 && len(c.Changed) == 0 && len(c.Removed) == 0
 }
 
 // ignoreNames are path segments that never trigger a corpus change.
@@ -40,20 +54,34 @@ var ignoreNames = map[string]bool{
 
 // Watcher polls the configured directories and reports coalesced changes.
 type Watcher struct {
-	opts    Options
-	mu      sync.Mutex
-	dirs    []string
-	files   []string
-	seen    map[string]fileState
-	stop    chan struct{}
-	done    chan struct{}
-	timer   *time.Timer
-	started bool
+	opts       Options
+	mu         sync.Mutex
+	dirs       []string
+	files      []string
+	seen       map[string]fileState
+	pendingOps []pendingOp
+	stop       chan struct{}
+	done       chan struct{}
+	timer      *time.Timer
+	started    bool
 }
 
 type fileState struct {
 	size    int64
 	modTime time.Time
+}
+
+type changeKind int
+
+const (
+	addedKind changeKind = iota + 1
+	changedKind
+	removedKind
+)
+
+type pendingOp struct {
+	path string
+	kind changeKind
 }
 
 // New returns a watcher for the given options.
@@ -102,26 +130,53 @@ func (w *Watcher) Start() {
 	}()
 }
 
+// Dirs returns a copy of the currently watched directory set.
+func (w *Watcher) Dirs() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.dirs...)
+}
+
 // SetDirs replaces the watched directories, for example after a config change
-// moves adr_dir or adds a template directory. The new set is scanned
-// immediately so changes in the old and new directories are both reported.
+// moves adr_dir or adds a template directory. A no-op for the same directory
+// set does not rescan. The new set is scanned immediately so changes in the
+// old and new directories are both reported.
 func (w *Watcher) SetDirs(dirs []string) {
 	next := append([]string(nil), dirs...)
 	w.mu.Lock()
+	if sameDirs(w.opts.Dirs, next) {
+		w.mu.Unlock()
+		return
+	}
 	w.opts.Dirs = next
 	w.dirs = next
+	w.pendingOps = nil
+	if w.timer != nil {
+		w.timer.Stop()
+		w.timer = nil
+	}
 	started := w.started
+	files := append([]string(nil), w.files...)
 	w.mu.Unlock()
 	if !started {
 		return
 	}
-	w.mu.Lock()
-	files := append([]string(nil), w.files...)
-	w.mu.Unlock()
 	seen := scanDirs(next, files)
 	w.mu.Lock()
 	w.seen = seen
 	w.mu.Unlock()
+}
+
+func sameDirs(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Stop ends polling and waits for the loop to exit.
@@ -146,7 +201,8 @@ func (w *Watcher) Stop() {
 }
 
 // poll compares the current scan with the last one and schedules one debounced
-// callback per burst.
+// callback per burst. The callback receives the coalesced added/changed/removed
+// path set.
 func (w *Watcher) poll() {
 	w.mu.Lock()
 	dirs := append([]string(nil), w.dirs...)
@@ -155,27 +211,110 @@ func (w *Watcher) poll() {
 	current := scanDirs(dirs, files)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	changed := len(current) != len(w.seen)
-	if !changed {
-		for path, state := range current {
-			if w.seen[path] != state {
-				changed = true
-				break
-			}
-		}
-	}
-	if !changed {
+	delta := diffScans(w.seen, current)
+	if delta.Empty() {
 		return
 	}
 	w.seen = current
+	w.pendingOps = append(w.pendingOps, opsFromChangeSet(delta)...)
 	if w.timer != nil {
 		w.timer.Stop()
 	}
+	callback := w.opts.OnChange
+	if callback == nil {
+		w.pendingOps = nil
+		return
+	}
 	w.timer = time.AfterFunc(w.opts.Debounce, func() {
-		if w.opts.OnChange != nil {
-			w.opts.OnChange()
+		w.mu.Lock()
+		pending := coalesceOps(w.pendingOps)
+		w.pendingOps = nil
+		w.timer = nil
+		cb := callback
+		w.mu.Unlock()
+		if cb != nil && !pending.Empty() {
+			cb(pending)
 		}
 	})
+}
+
+func opsFromChangeSet(cs ChangeSet) []pendingOp {
+	ops := make([]pendingOp, 0, len(cs.Added)+len(cs.Changed)+len(cs.Removed))
+	for _, path := range cs.Added {
+		ops = append(ops, pendingOp{path: path, kind: addedKind})
+	}
+	for _, path := range cs.Changed {
+		ops = append(ops, pendingOp{path: path, kind: changedKind})
+	}
+	for _, path := range cs.Removed {
+		ops = append(ops, pendingOp{path: path, kind: removedKind})
+	}
+	return ops
+}
+
+func coalesceOps(ops []pendingOp) ChangeSet {
+	state := map[string]changeKind{}
+	order := make([]string, 0)
+	for _, op := range ops {
+		prev, existed := state[op.path]
+		if !existed {
+			order = append(order, op.path)
+			state[op.path] = op.kind
+			continue
+		}
+		switch {
+		case prev == addedKind && op.kind == removedKind:
+			delete(state, op.path)
+		case prev == removedKind && op.kind == addedKind:
+			state[op.path] = changedKind
+		case prev == addedKind:
+			state[op.path] = addedKind
+		default:
+			state[op.path] = op.kind
+		}
+	}
+	var out ChangeSet
+	for _, path := range order {
+		kind, ok := state[path]
+		if !ok {
+			continue
+		}
+		switch kind {
+		case addedKind:
+			out.Added = append(out.Added, path)
+		case changedKind:
+			out.Changed = append(out.Changed, path)
+		case removedKind:
+			out.Removed = append(out.Removed, path)
+		}
+	}
+	sort.Strings(out.Added)
+	sort.Strings(out.Changed)
+	sort.Strings(out.Removed)
+	return out
+}
+
+func diffScans(previous, current map[string]fileState) ChangeSet {
+	var delta ChangeSet
+	for path, state := range current {
+		old, ok := previous[path]
+		if !ok {
+			delta.Added = append(delta.Added, path)
+			continue
+		}
+		if old != state {
+			delta.Changed = append(delta.Changed, path)
+		}
+	}
+	for path := range previous {
+		if _, ok := current[path]; !ok {
+			delta.Removed = append(delta.Removed, path)
+		}
+	}
+	sort.Strings(delta.Added)
+	sort.Strings(delta.Changed)
+	sort.Strings(delta.Removed)
+	return delta
 }
 
 func scanDirs(dirs, extraFiles []string) map[string]fileState {
@@ -214,6 +353,14 @@ func walkWatchDir(root, dir string, visit func(string, os.FileInfo)) error {
 		path := filepath.Join(dir, entry.Name())
 		info, statErr := fsutil.StatWithinRoot(root, path)
 		if statErr != nil {
+			// A symlink is rejected by StatWithinRoot (it must never be
+			// followed), but its appearance or removal still has to reach the
+			// metadata index so the corpus can report a symlink diagnostic.
+			if entry.Type()&os.ModeSymlink != 0 {
+				if linkInfo, infoErr := entry.Info(); infoErr == nil {
+					visit(path, linkInfo)
+				}
+			}
 			continue
 		}
 		if info.IsDir() {

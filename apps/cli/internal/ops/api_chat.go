@@ -23,7 +23,6 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
-	"github.com/romankreisel/decision-forge/pkg/rag"
 	"github.com/romankreisel/decision-forge/pkg/websearch"
 )
 
@@ -185,7 +184,12 @@ func (r *resolvingRagSearch) Search(ctx context.Context, query string, statuses 
 	if embeddingModel == "" {
 		return nil, errors.New("no embedding model is configured")
 	}
-	service := rag.NewService(rt.Config.AdrDirAbs(r.handler.projectRoot), embeddingModel, rt.Embedder)
+	repo, err := r.handler.projectRepo()
+	if err != nil {
+		return nil, err
+	}
+	index := r.handler.ragVectorIndex(rt.Config.AdrDirAbs(r.handler.projectRoot), embeddingModel)
+	service := configuredRagService(rt.Config.AdrDirAbs(r.handler.projectRoot), embeddingModel, rt.Embedder, repo, index)
 	result, err := service.Search(ctx, query, statuses)
 	if err != nil {
 		return nil, err
@@ -193,7 +197,7 @@ func (r *resolvingRagSearch) Search(ctx context.Context, query string, statuses 
 	hits := make([]tools.RagHit, 0, len(result.Hits))
 	for _, hit := range result.Hits {
 		hits = append(hits, tools.RagHit{
-			ID: hit.ID, Title: hit.Title, Status: hit.Status, Date: hit.Date,
+			ID: hit.ID, Reference: hit.Reference, Title: hit.Title, Status: hit.Status, Date: hit.Date,
 			Score: fmt.Sprintf("%.3f", hit.Score),
 		})
 	}

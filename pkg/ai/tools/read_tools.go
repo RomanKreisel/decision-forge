@@ -67,11 +67,12 @@ type Deps struct {
 
 // RagHit is one retrieval hit as seen by the tools.
 type RagHit struct {
-	ID     string
-	Title  string
-	Status string
-	Date   string
-	Score  string
+	ID        string
+	Reference string
+	Title     string
+	Status    string
+	Date      string
+	Score     string
 }
 
 // RagSearcher is the retrieval seam the search_adrs tool consumes.
@@ -186,7 +187,14 @@ func resolveRef(repo *adrstore.FSAdrRepository, reference string) (*adr.ADR, err
 		a, _, err := repo.GetByUUID(parsed.UUID)
 		return a, err
 	}
-	return repo.ResolveByUUIDPrefix(reference)
+	entry, err := repo.ResolveByUUIDPrefix(reference)
+	if err != nil {
+		return nil, err
+	}
+	// The prefix lookup is a metadata map lookup; read the body of the single
+	// resolved ADR so read/update tools receive full content.
+	a, _, err := repo.GetByUUID(entry.Frontmatter.ID)
+	return a, err
 }
 
 // refFor returns the canonical adr:// reference of an ADR based on its actual
@@ -239,7 +247,7 @@ func listAdrsTool(deps Deps) *Tool {
 			if err != nil {
 				return agent.ToolResult{}, err
 			}
-			entries, err := repo.AllWithPaths()
+			entries, _, err := repo.LoadFullWithDiagnostics()
 			if err != nil {
 				return agent.ToolResult{}, err
 			}
@@ -468,15 +476,12 @@ func searchAdrsTool(deps Deps) *Tool {
 					Summary: "search: no matches",
 				}, nil
 			}
-			repo, repoErr := requireRepo(deps)
 			results := make([]agent.ResultItem, 0, len(hits))
 			lines := make([]string, 0, len(hits))
 			for _, hit := range hits {
-				reference := "adr://" + hit.ID
-				if repo != nil && repoErr == nil {
-					if a, _, getErr := repo.GetByUUID(hit.ID); getErr == nil {
-						reference = refFor(repo, a)
-					}
+				reference := hit.Reference
+				if reference == "" {
+					reference = "adr://" + hit.ID
 				}
 				lines = append(lines, fmt.Sprintf("%s | %s | %s | %s", reference, hit.Title, hit.Status, hit.Score))
 				results = append(results, agent.ResultItem{

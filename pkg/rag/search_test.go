@@ -311,15 +311,28 @@ func TestSearchUsesDistinctSidecarsForDifferentModelsAndRepairsMalformedCache(t 
 	if got := batchSizes(secondEmbedder.inputs); len(got) != 1 || got[0] != 2 {
 		t.Fatalf("new model embedding batches = %v, want query and document", got)
 	}
-
 	if err := os.WriteFile(secondCache, []byte("not json"), 0o644); err != nil {
 		t.Fatalf("corrupt model cache: %v", err)
 	}
+
+	// The corrupt sidecar on disk is not consulted while the in-memory index
+	// is warm: the search still succeeds from the resident float32 vector and
+	// embeds only the query.
 	if _, err := secondService.Search(context.Background(), "query", []string{"accepted"}); err != nil {
-		t.Fatalf("search with corrupt cache: %v", err)
+		t.Fatalf("warm search with corrupt sidecar on disk: %v", err)
 	}
-	if got := batchSizes(secondEmbedder.inputs); len(got) != 2 || got[1] != 2 {
-		t.Errorf("corrupt-cache embedding batches = %v, want query and re-embedded document", got)
+	if got := batchSizes(secondEmbedder.inputs); len(got) != 2 || got[1] != 1 {
+		t.Fatalf("warm corrupt-cache batches = %v, want query only", got)
+	}
+	// A cold service re-reads the corrupt sidecar and repairs it by embedding
+	// the document again.
+	repairEmbedder := &fakeEmbedder{}
+	repairService := NewService(dir, "provider/embed-v2", repairEmbedder)
+	if _, err := repairService.Search(context.Background(), "query", []string{"accepted"}); err != nil {
+		t.Fatalf("cold search with corrupt cache: %v", err)
+	}
+	if got := batchSizes(repairEmbedder.inputs); len(got) != 1 || got[0] != 2 {
+		t.Errorf("corrupt-cache repair batches = %v, want query and re-embedded document", got)
 	}
 }
 

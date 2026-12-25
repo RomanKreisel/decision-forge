@@ -54,6 +54,11 @@ func TestServiceInventoryCacheStatusAndCleanupBranches(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(protectedOwner, "keep.png"), []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// External files were added after the repository snapshot was built; a
+	// watcher hint or manual reload refreshes the metadata index.
+	if err := svc.Repo().Reload(); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
 
 	status, err := svc.Status()
 	if err != nil {

@@ -41,6 +41,7 @@
     "posttest:e2e": "node tools/restore-web-ui-placeholder.mjs",
     "test:e2e:headed": "npm --prefix apps/e2e run test:headed",
     "test:e2e:ui": "npm --prefix apps/e2e run test:ui",
+    "perf:scale": "node tools/perf-scale.mjs",
     "check": "node tools/check.mjs full",
     "check:fast": "node tools/check.mjs fast",
     "check:unit": "node tools/check.mjs unit",

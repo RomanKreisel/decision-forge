@@ -29,9 +29,11 @@ var quotedDateRe = regexp.MustCompile(`(?m)^date: "(\d{4}-\d{2}-\d{2})"$`)
 // representation paired with a later file's ETag.
 type FSAdr struct {
 	adr.ADR
-	Path string
-	data []byte
-	etag adr.ETag
+	Path    string
+	data    []byte
+	etag    adr.ETag
+	size    int64
+	modTime time.Time
 }
 
 // FSAdrRepository is a filesystem-backed AdrRepository that reads and writes
@@ -47,33 +49,16 @@ type FSAdrRepository struct {
 	observer   ContentWriteObserver
 	suppressed int
 
-	snapshotMu   sync.Mutex
-	snapshot     *corpusSnapshot
-	snapshotStat map[string][]byte
-}
-
-// corpusSnapshot is the validated in-memory view of the corpus. It is a cache,
-// never a source of truth: every reuse compares the filesystem fingerprint
-// (path, size, modtime and content) and falls back to a full read when unsure.
-type corpusSnapshot struct {
-	entries     []*FSAdr
-	diagnostics []adr.Diagnostic
-	fingerprint map[string]fileFingerprint
-}
-
-type fileFingerprint struct {
-	size    int64
-	modTime time.Time
-	data    []byte
+	snapshotMu sync.RWMutex
+	snapshot   *corpusSnapshot
 }
 
 // Invalidate discards the cached corpus view so the next load reads the
 // filesystem again. Callers notify this method after watcher hints or config
-// changes; the loader itself also revalidates every use.
+// changes; app writes patch the affected entries instead of clearing the view.
 func (r *FSAdrRepository) Invalidate() {
 	r.snapshotMu.Lock()
 	r.snapshot = nil
-	r.snapshotStat = nil
 	r.snapshotMu.Unlock()
 }
 
@@ -144,17 +129,7 @@ func (r *FSAdrRepository) Dir() string {
 // the ADR being written, so self-references and a changed title resolve to the
 // current filename before the file exists.
 func (r *FSAdrRepository) bodyLookup(override *adr.ADR) (adr.SlugLookup, error) {
-	entries, err := r.load()
-	if err != nil {
-		return nil, err
-	}
-	adrs := make([]*adr.ADR, len(entries))
-	for i := range entries {
-		adrs[i] = &entries[i].ADR
-	}
-	lookup := adr.NewSlugLookup(adrs)
-	lookup.Add(override)
-	return lookup, nil
+	return r.lookupSlug(override)
 }
 
 // normalizeReferences rewrites body links and supersededBy to their relative
@@ -176,9 +151,9 @@ func (r *FSAdrRepository) load() ([]*FSAdr, error) {
 	return entries, nil
 }
 
-// All returns every ADR in the repository by loading and parsing each file.
+// All returns every ADR in the repository by scanning and parsing each file.
 func (r *FSAdrRepository) All() ([]*adr.ADR, error) {
-	entries, err := r.load()
+	entries, _, err := r.LoadFullWithDiagnostics()
 	if err != nil {
 		return nil, err
 	}
@@ -189,15 +164,21 @@ func (r *FSAdrRepository) All() ([]*adr.ADR, error) {
 	return adrs, nil
 }
 
-// AllWithPaths returns every ADR paired with its on-disk path.
+// AllWithPaths returns every ADR paired with its on-disk path from the cached
+// metadata index. The returned entries have no body; use
+// LoadFullWithDiagnostics when a caller needs corpus-wide body content.
 func (r *FSAdrRepository) AllWithPaths() ([]*FSAdr, error) {
-	return r.load()
+	snap, err := r.snapshotView()
+	if err != nil {
+		return nil, err
+	}
+	return snap.copyEntries(), nil
 }
 
-// AllIndexed returns every ADR and the lowercased on-disk filenames for corpus
-// indexing. It implements adr.IndexedRepository.
+// AllIndexed returns every ADR (with bodies) and the lowercased on-disk
+// filenames for corpus indexing. It implements adr.IndexedRepository.
 func (r *FSAdrRepository) AllIndexed() ([]*adr.ADR, map[string]bool, error) {
-	entries, err := r.load()
+	entries, _, err := r.LoadFullWithDiagnostics()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -210,35 +191,61 @@ func (r *FSAdrRepository) AllIndexed() ([]*adr.ADR, map[string]bool, error) {
 	return adrs, filenames, nil
 }
 
-// findByUUID returns the raw data, parsed ADR, and on-disk path for the given
-// UUID. A corpus with more than one file claiming the UUID is an error, not a
-// coin flip.
+// findByUUID locates the file for uuid in the cached metadata index and
+// returns a fresh stable read so the parsed ADR, raw bytes, and ETag come from
+// the same read.
 func (r *FSAdrRepository) findByUUID(uuid string) (data []byte, _ *adr.ADR, path string, err error) {
-	entries, err := r.AllWithPaths()
+	if adrOps.loadRepository != nil {
+		entries, err := r.load()
+		if err != nil {
+			return nil, nil, "", err
+		}
+		paths := ambiguousPaths(entries, uuid)
+		if len(paths) > 1 {
+			return nil, nil, "", &adr.ErrAmbiguousID{UUID: uuid, Paths: paths}
+		}
+		if len(paths) == 0 {
+			return nil, nil, "", fmt.Errorf("ADR with UUID %q not found (parsed ADR files: %s): %w", uuid, parsedIDs(entries), adr.ErrNotFound)
+		}
+		entry := adrOps.entryAt(entries, paths[0])
+		if entry == nil {
+			return nil, nil, "", fmt.Errorf("ADR with UUID %q not found: %w", uuid, adr.ErrNotFound)
+		}
+		if entry.data == nil {
+			read, _, readErr := readFileStableWithinRoot(r.dir, entry.Path)
+			if readErr != nil {
+				return nil, nil, "", fmt.Errorf("read ADR file %s: %w", filepath.Base(entry.Path), readErr)
+			}
+			entry.data = read
+			entry.etag = adr.ComputeETag(read)
+		}
+		return entry.data, &entry.ADR, entry.Path, nil
+	}
+	snap, err := r.snapshotView()
 	if err != nil {
 		return nil, nil, "", err
 	}
-	paths := ambiguousPaths(entries, uuid)
+	matches := snap.byUUIDPaths(uuid)
+	paths := uuidPaths(matches)
 	if len(paths) > 1 {
 		return nil, nil, "", &adr.ErrAmbiguousID{UUID: uuid, Paths: paths}
 	}
 	if len(paths) == 0 {
-		return nil, nil, "", fmt.Errorf("ADR with UUID %q not found (parsed ADR files: %s): %w", uuid, parsedIDs(entries), adr.ErrNotFound)
+		return nil, nil, "", fmt.Errorf("ADR with UUID %q not found (parsed ADR files: %s): %w", uuid, snap.parsedIDs(), adr.ErrNotFound)
 	}
-	entry := adrOps.entryAt(entries, paths[0])
-	if entry == nil {
+	path = paths[0]
+	if adrOps.entryAt([]*FSAdr{matches[0]}, path) == nil {
 		return nil, nil, "", fmt.Errorf("ADR with UUID %q not found: %w", uuid, adr.ErrNotFound)
 	}
-	if entry.data == nil {
-		read, _, readErr := readFileStableWithinRoot(r.dir, entry.Path)
-		if readErr != nil {
-			return nil, nil, "", fmt.Errorf("read ADR file %s: %w", filepath.Base(entry.Path), readErr)
-		}
-		entry.data = read
-		entry.etag = adr.ComputeETag(read)
+	read, _, readErr := readFileStableWithinRoot(r.dir, path)
+	if readErr != nil {
+		return nil, nil, "", fmt.Errorf("read ADR file %s: %w", filepath.Base(path), readErr)
 	}
-	// The parsed ADR, raw bytes and ETag all come from the same stable read.
-	return entry.data, &entry.ADR, entry.Path, nil
+	parsed, parseErr := adr.ParseBytes(read)
+	if parseErr != nil {
+		return nil, nil, "", fmt.Errorf("parse ADR file %s: %w", filepath.Base(path), parseErr)
+	}
+	return read, parsed, path, nil
 }
 
 // entryAt returns the entry stored at path.
@@ -337,6 +344,7 @@ func (r *FSAdrRepository) Create(a *adr.ADR) (*adr.ADR, error) {
 		}
 		return nil, fmt.Errorf("write ADR file: %w", err)
 	}
+	r.patchSnapshotEntry(path, writeContent)
 	r.notifyContentWrite(ContentWrite{UUID: a.Frontmatter.ID, Path: path, NewContent: string(writeContent)})
 
 	return a, nil
@@ -380,6 +388,7 @@ func (r *FSAdrRepository) Restore(uuid string, content []byte, ifMatch adr.ETag)
 	if err := r.replaceChecked(path, ifMatch, content); err != nil {
 		return "", err
 	}
+	r.patchSnapshotEntry(path, content)
 	r.notifyContentWrite(ContentWrite{UUID: parsed.Frontmatter.ID, Path: path, NewContent: string(content)})
 	return adr.ComputeETag(content), nil
 }
@@ -427,6 +436,7 @@ func (r *FSAdrRepository) Recreate(uuid, recordedPath string, content []byte) (a
 		}
 		return "", fmt.Errorf("write ADR file: %w", err)
 	}
+	r.patchSnapshotEntry(path, content)
 	r.notifyContentWrite(ContentWrite{UUID: parsed.Frontmatter.ID, Path: path, NewContent: string(content)})
 	return adr.ComputeETag(content), nil
 }
@@ -450,16 +460,44 @@ func (r *FSAdrRepository) RestorePath(recordedPath string, parsed *adr.ADR) (str
 // ResolveByUUIDPrefix returns the single ADR in the repository whose UUID starts
 // with prefix, or an error if there is no match or the prefix is ambiguous.
 func (r *FSAdrRepository) ResolveByUUIDPrefix(prefix string) (*adr.ADR, error) {
-	adrs, err := r.All()
+	if adrOps.loadRepository != nil {
+		entries, _, err := r.loadEntries()
+		if err != nil {
+			return nil, fmt.Errorf("list ADRs: %w", err)
+		}
+		adrs := make([]*adr.ADR, len(entries))
+		for i := range entries {
+			adrs[i] = &entries[i].ADR
+		}
+		prefixLower := strings.ToLower(prefix)
+		var matches []*adr.ADR
+		for _, a := range adrs {
+			if strings.HasPrefix(strings.ToLower(a.Frontmatter.ID), prefixLower) {
+				matches = append(matches, a)
+			}
+		}
+		if len(matches) == 0 {
+			return nil, fmt.Errorf("no ADR with UUID prefix %q", prefix)
+		}
+		if len(matches) > 1 {
+			var uuids []string
+			for _, m := range matches {
+				uuids = append(uuids, m.Frontmatter.ID)
+			}
+			return nil, fmt.Errorf("ambiguous UUID prefix %q; matches: %s", prefix, strings.Join(uuids, ", "))
+		}
+		return matches[0], nil
+	}
+	snap, err := r.snapshotView()
 	if err != nil {
 		return nil, fmt.Errorf("list ADRs: %w", err)
 	}
 
 	prefixLower := strings.ToLower(prefix)
-	var matches []*adr.ADR
-	for _, a := range adrs {
-		if strings.HasPrefix(strings.ToLower(a.Frontmatter.ID), prefixLower) {
-			matches = append(matches, a)
+	var matches []*FSAdr
+	for _, lowerUUID := range snap.sortedUUIDs {
+		if strings.HasPrefix(lowerUUID, prefixLower) {
+			matches = append(matches, snap.byUUID[lowerUUID]...)
 		}
 	}
 
@@ -474,25 +512,40 @@ func (r *FSAdrRepository) ResolveByUUIDPrefix(prefix string) (*adr.ADR, error) {
 		return nil, fmt.Errorf("ambiguous UUID prefix %q; matches: %s", prefix, strings.Join(uuids, ", "))
 	}
 
-	return matches[0], nil
+	copyEntry := *matches[0]
+	return &copyEntry.ADR, nil
 }
 
 // FilePath returns the absolute path of the ADR with the given UUID.
 func (r *FSAdrRepository) FilePath(uuid string) (string, error) {
-	_, _, path, err := r.findByUUID(uuid)
+	snap, err := r.snapshotView()
 	if err != nil {
 		return "", err
 	}
-	return path, nil
+	matches := snap.byUUIDPaths(uuid)
+	if len(matches) > 1 {
+		return "", &adr.ErrAmbiguousID{UUID: uuid, Paths: uuidPaths(matches)}
+	}
+	if len(matches) == 0 {
+		return "", fmt.Errorf("ADR with UUID %q not found (parsed ADR files: %s): %w", uuid, snap.parsedIDs(), adr.ErrNotFound)
+	}
+	return matches[0].Path, nil
 }
 
 // Filename returns the base filename of the ADR with the given UUID.
 func (r *FSAdrRepository) Filename(uuid string) (string, error) {
-	p, err := r.FilePath(uuid)
+	snap, err := r.snapshotView()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Base(p), nil
+	matches := snap.byUUIDPaths(uuid)
+	if len(matches) > 1 {
+		return "", &adr.ErrAmbiguousID{UUID: uuid, Paths: uuidPaths(matches)}
+	}
+	if len(matches) == 0 {
+		return "", fmt.Errorf("ADR with UUID %q not found (parsed ADR files: %s): %w", uuid, snap.parsedIDs(), adr.ErrNotFound)
+	}
+	return filepath.Base(matches[0].Path), nil
 }
 
 // ValidateFilename reports whether filename follows the ADR naming convention.
@@ -581,11 +634,15 @@ func (r *FSAdrRepository) Update(uuid string, updated *adr.ADR, ifMatch adr.ETag
 	if adr.ComputeETag(currentData) != ifMatch {
 		return nil, "", &adr.ConflictError{UUID: uuid}
 	}
+	currentFresh, freshErr := adr.ParseBytes(currentData)
+	if freshErr != nil {
+		return nil, "", fmt.Errorf("parse ADR file %s: %w", filepath.Base(current.Path), freshErr)
+	}
 
 	// Carry the parsed frontmatter tree of the current file into the write, so
 	// comments, unknown keys, key order, scalar styles, BOM, and line endings
 	// survive even though the caller built a fresh ADR value.
-	updated.CopyShapeFrom(&current.ADR)
+	updated.CopyShapeFrom(currentFresh)
 
 	if adr.KebabCase(updated.Title) == "" {
 		return nil, "", fmt.Errorf("title produces empty kebab-case name")
@@ -606,10 +663,12 @@ func (r *FSAdrRepository) Update(uuid string, updated *adr.ADR, ifMatch adr.ETag
 	if err := r.replaceChecked(current.Path, ifMatch, writeContent); err != nil {
 		return nil, "", err
 	}
+	r.patchSnapshotEntry(current.Path, writeContent)
 
 	// Post-check: the write must leave exactly one file with this UUID and no
 	// duplicate title. A second file can only come from an external writer, so
-	// it is reported rather than deleted.
+	// it is reported rather than deleted. The cached metadata index now holds
+	// the patched entry, so this check is a map lookup rather than a rescan.
 	entries, diagnostics, err = r.loadEntries()
 	if err != nil {
 		return nil, "", err
@@ -682,6 +741,15 @@ func (r *FSAdrRepository) renameFile(current *FSAdr, updated *adr.ADR, ifMatch a
 	rewritten, err := rewriteReferences(r.dir, updated.Frontmatter.ID, filepath.Base(current.Path), newFilename, r.addDiagnostic)
 	if err != nil {
 		return rewritten, &adr.PartialRenameError{UUID: updated.Frontmatter.ID, NewFilename: newFilename, Err: fmt.Errorf("rewrite references: %w", err)}
+	}
+	r.removeSnapshotPath(current.Path)
+	r.patchSnapshotEntry(newPath, writeContent)
+	if len(rewritten) > 0 {
+		changed := make([]string, 0, len(rewritten))
+		for _, name := range rewritten {
+			changed = append(changed, filepath.Join(r.dir, name))
+		}
+		_ = r.ApplyChanges(nil, changed, nil)
 	}
 
 	return rewritten, nil
@@ -759,6 +827,7 @@ func (r *FSAdrRepository) NormalizeFile(path string) error {
 	if err := r.replaceChecked(path, base, content); err != nil {
 		return fmt.Errorf("write normalized ADR: %w", err)
 	}
+	r.patchSnapshotEntry(path, content)
 	return nil
 }
 
@@ -798,6 +867,7 @@ func (r *FSAdrRepository) Delete(uuid string, ifMatch adr.ETag) error {
 	if err := adrOps.removeWithinRoot(r.dir, path); err != nil {
 		return err
 	}
+	r.removeSnapshotPath(path)
 	if err := NewAttachmentStore(r.dir, 0).DeleteAll(uuid); err != nil {
 		return fmt.Errorf("ADR deleted but attachment cleanup failed: %w", err)
 	}

@@ -121,6 +121,7 @@ func (r *FSAdrRepository) ApplyChangeSet(plan *adr.ChangeSetPlan) error {
 			return partial(nextPending(file.Path), fmt.Errorf("verify %s: %w", file.Path, err))
 		}
 		applied = append(applied, file.Path)
+		r.patchSnapshotEntry(path, []byte(file.NewContent))
 		r.notifyContentWrite(ContentWrite{UUID: file.UUID, Path: path, NewContent: file.NewContent})
 	}
 
@@ -129,12 +130,10 @@ func (r *FSAdrRepository) ApplyChangeSet(plan *adr.ChangeSetPlan) error {
 			return partial(nextPending(target.file.Path), err)
 		}
 		applied = append(applied, target.file.Path)
+		r.patchSnapshotEntry(target.path, []byte(target.file.NewContent))
 		r.notifyContentWrite(ContentWrite{UUID: target.file.UUID, Path: target.path, NewContent: target.file.NewContent})
 	}
 
-	// The cache is derived; writes have changed the bytes, so force the next
-	// read to rebuild rather than waiting for a watcher notification.
-	r.Invalidate()
 	return nil
 }
 

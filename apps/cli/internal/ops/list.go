@@ -66,7 +66,7 @@ func RunList(env Env, opts ListOptions) error {
 	case "yaml":
 		return printListYAML(env.Stdout, filtered)
 	case "table":
-		entries, err := repo.AllWithPaths()
+		entries, _, err := repo.LoadFullWithDiagnostics()
 		if err != nil {
 			return err
 		}

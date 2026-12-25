@@ -35,7 +35,7 @@ func readAdrSamplesTool(deps Deps) *Tool {
 			if err != nil {
 				return agent.ToolResult{}, err
 			}
-			entries, err := repo.AllWithPaths()
+			entries, _, err := repo.LoadFullWithDiagnostics()
 			if err != nil {
 				return agent.ToolResult{}, err
 			}

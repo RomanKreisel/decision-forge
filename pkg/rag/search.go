@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -47,11 +46,15 @@ type SearchResult struct {
 // Hit is one candidate ADR in cosine-similarity order. Score is the raw
 // cosine similarity of the whole-document embedding.
 type Hit struct {
-	ID     string
-	Title  string
-	Status string
-	Date   string
-	Score  float64
+	ID        string
+	Reference string
+	Title     string
+	Status    string
+	Date      string
+	Labels    []string
+	Path      string
+	Filename  string
+	Score     float64
 	// Body is the full ADR body used to ground the semantic-search answer.
 	Body string
 }
@@ -69,6 +72,13 @@ type Service struct {
 	embedder       Embedder
 	workers        int
 	limiter        parallel.Limiter
+
+	metadataProvider MetadataProvider
+	vectorIndex      *VectorIndex
+
+	localMu         sync.Mutex
+	localDocs       map[string]MetadataDocument
+	localGeneration int64
 }
 
 // NewService constructs a RAG search service for one ADR directory. An empty
@@ -91,6 +101,34 @@ func (s *Service) SetLimiter(limiter parallel.Limiter) {
 	s.limiter = limiter
 }
 
+// SetMetadataProvider installs the body-free corpus metadata source. The
+// shared API runtime supplies the repository snapshot so warm searches do not
+// rescan the ADR directory; nil keeps the standalone local metadata cache.
+func (s *Service) SetMetadataProvider(provider MetadataProvider) {
+	s.metadataProvider = provider
+}
+
+// SetVectorIndex shares a long-lived model-specific vector index (for example
+// one owned by the API project runtime) instead of the service's private one.
+func (s *Service) SetVectorIndex(index *VectorIndex) {
+	s.vectorIndex = index
+}
+
+// VectorIndex returns the service's current vector index (nil before first
+// use). Callers that own a shared cache can invalidate paths on it.
+func (s *Service) VectorIndex() *VectorIndex {
+	return s.vectorIndex
+}
+
+// SetEmbeddingModel selects another embedding model, discarding the private
+// model-specific vector index when the model changes.
+func (s *Service) SetEmbeddingModel(model string) {
+	if s.embeddingModel != model {
+		s.embeddingModel = model
+		s.vectorIndex = nil
+	}
+}
+
 type document struct {
 	path     string
 	markdown []byte
@@ -110,124 +148,6 @@ type embeddingCache struct {
 type scoredDocument struct {
 	doc   *document
 	score float64
-}
-
-// Search embeds the query on every call, caches only complete ADR vectors,
-// applies status filters, and orders results by cosine similarity.
-func (s *Service) Search(ctx context.Context, query string, statuses []string) (*SearchResult, error) {
-	if strings.TrimSpace(query) == "" {
-		return nil, errors.New("semantic search query is empty")
-	}
-	if strings.TrimSpace(s.embeddingModel) == "" {
-		return nil, errors.New("no embedding model is configured")
-	}
-	if s.embedder == nil {
-		return nil, errors.New("embedding provider client is unavailable")
-	}
-	if err := validateCacheRoot(s.adrDir); err != nil {
-		return nil, err
-	}
-	// The cache and its ignore rule are disposable. If the corpus cannot be
-	// written (read-only mount, missing permissions), search still works from
-	// memory; cache writes are skipped so no unignored sidecars are created.
-	cacheWritable := EnsureCacheGitignore(s.adrDir) == nil
-	documents, err := readDocuments(s.adrDir)
-	if err != nil {
-		return nil, err
-	}
-	statusFilter := make(map[string]bool, len(statuses))
-	for _, status := range statuses {
-		statusFilter[status] = true
-	}
-	// An omitted status filter means "all statuses": the chat tool sends no
-	// filter unless the model narrows the search explicitly.
-	allStatuses := len(statusFilter) == 0
-	statusCounts := make(map[string]int)
-	eligibleCount := 0
-	for _, doc := range documents {
-		statusCounts[doc.adr.Frontmatter.Status]++
-		if allStatuses || statusFilter[doc.adr.Frontmatter.Status] {
-			eligibleCount++
-		}
-	}
-	if eligibleCount == 0 {
-		return &SearchResult{Hits: []Hit{}, EligibleCount: 0, StatusCounts: statusCounts}, nil
-	}
-
-	inputs := make([]string, 1, len(documents)+1)
-	inputs[0] = query
-	missing := make([]*document, 0, len(documents))
-	for _, doc := range documents {
-		vector, cacheErr := readCache(s.adrDir, doc.path, s.embeddingModel, doc.hash)
-		if cacheErr != nil {
-			return nil, cacheErr
-		}
-		if vector != nil {
-			doc.vector = vector
-			continue
-		}
-		inputs = append(inputs, string(doc.markdown))
-		missing = append(missing, doc)
-	}
-	vectors, err := s.embedder.Embeddings(ctx, s.embeddingModel, inputs)
-	if err != nil {
-		return nil, fmt.Errorf("embed query and changed ADRs: %w", err)
-	}
-	if len(vectors) != len(inputs) {
-		return nil, errors.New("embedding provider returned an incomplete vector batch")
-	}
-	queryVector := vectors[0]
-	for index, doc := range missing {
-		doc.vector = vectors[index+1]
-		if !cacheWritable {
-			continue
-		}
-		if err := writeCache(s.adrDir, doc.path, s.embeddingModel, doc.hash, doc.vector); err != nil {
-			// A cache write failure must not fail the search: the vector is
-			// already in memory for this request.
-			cacheWritable = false
-		}
-	}
-
-	scored := make([]scoredDocument, 0, len(documents))
-	for _, doc := range documents {
-		similarity, err := cosineSimilarity(queryVector, doc.vector)
-		if err != nil {
-			return nil, fmt.Errorf("compare ADR %s: %w", filepath.Base(doc.path), err)
-		}
-		if allStatuses || statusFilter[doc.adr.Frontmatter.Status] {
-			scored = append(scored, scoredDocument{doc: doc, score: similarity})
-		}
-	}
-	sort.SliceStable(scored, func(i, j int) bool {
-		if scored[i].score == scored[j].score {
-			return scored[i].doc.adr.Frontmatter.ID < scored[j].doc.adr.Frontmatter.ID
-		}
-		return scored[i].score > scored[j].score
-	})
-	cutoff := 0
-	for cutoff < len(scored) && scored[cutoff].score >= relevanceThreshold {
-		cutoff++
-	}
-	limit := cutoff
-	if limit < minResults {
-		limit = minResults
-	}
-	if limit > len(scored) {
-		limit = len(scored)
-	}
-	scored = scored[:limit]
-	result := &SearchResult{
-		Hits: make([]Hit, 0, len(scored)), EligibleCount: eligibleCount, StatusCounts: statusCounts,
-	}
-	for _, item := range scored {
-		fm := item.doc.adr.Frontmatter
-		result.Hits = append(result.Hits, Hit{
-			ID: fm.ID, Title: item.doc.adr.Title, Status: fm.Status, Date: fm.Date,
-			Score: item.score, Body: item.doc.adr.Body,
-		})
-	}
-	return result, nil
 }
 
 // ProgressFunc reports refresh progress. done and total are ADR counts, so a

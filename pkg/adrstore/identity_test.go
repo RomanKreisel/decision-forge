@@ -40,6 +40,9 @@ func TestEnsureWritableCorpus_Classification(t *testing.T) {
 
 	uuidMismatch := filepath.Join(dir, "wrong-uuid_22222222-2222-4222-8222-222222222222.md")
 	writeFile(t, uuidMismatch, "33333333-3333-4333-8333-333333333333", "Wrong UUID")
+	// External edits are observed after the cache is invalidated (watcher or
+	// manual refresh); the resident metadata index trusts its snapshot.
+	repo.Invalidate()
 	entries, err = repo.AllWithPaths()
 	if err != nil {
 		t.Fatalf("AllWithPaths: %v", err)
@@ -54,6 +57,7 @@ func TestEnsureWritableCorpus_Classification(t *testing.T) {
 	}
 	badName := filepath.Join(dir, "not canonical_44444444-4444-4444-8444-444444444444.md")
 	writeFile(t, badName, "44444444-4444-4444-8444-444444444444", "Bad Name")
+	repo.Invalidate()
 	entries, err = repo.AllWithPaths()
 	if err != nil {
 		t.Fatalf("AllWithPaths: %v", err)

@@ -23,6 +23,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/rag"
 	"github.com/romankreisel/decision-forge/pkg/secrets"
 	"github.com/romankreisel/decision-forge/pkg/workspace"
 )
@@ -36,6 +37,7 @@ type projectRuntime struct {
 	observerInstalled bool
 	templates         *adrtemplate.Store
 	templatesKey      string
+	ragIndexes        map[string]*rag.VectorIndex
 }
 
 // APIHandler implements the HTTP API using the ADR repository.
@@ -214,9 +216,13 @@ func (h *APIHandler) changeStore() *changes.Store {
 }
 
 func (h *APIHandler) lookup(repo *adrstore.FSAdrRepository) (adr.SlugLookup, error) {
-	adrs, err := repo.All()
+	entries, err := repo.AllWithPaths()
 	if err != nil {
 		return nil, api.MapRepositoryError(err)
+	}
+	adrs := make([]*adr.ADR, len(entries))
+	for i := range entries {
+		adrs[i] = &entries[i].ADR
 	}
 	return adr.NewSlugLookup(adrs), nil
 }

@@ -53,7 +53,7 @@ func RunLint(env Env, opts LintOptions) error {
 		printFixReport(env, report)
 	}
 
-	entries, diagnostics, err := repo.LoadWithDiagnostics()
+	entries, diagnostics, err := repo.LoadFullWithDiagnostics()
 	if err != nil {
 		return err
 	}

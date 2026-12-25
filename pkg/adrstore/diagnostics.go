@@ -1,12 +1,9 @@
 package adrstore
 
 import (
-	"bytes"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
@@ -60,103 +57,20 @@ func parseFileStable(path string) (*FSAdr, *adr.Diagnostic) {
 	return &FSAdr{ADR: *parsed, Path: path, data: data, etag: adr.ComputeETag(data)}, nil
 }
 
-// LoadWithDiagnostics returns every parseable ADR plus a diagnostic for every
-// entry that could not be used. The corpus stays usable while the problems are
-// visible to the list API and to lint.
+// LoadWithDiagnostics returns every parseable ADR's cached metadata plus a
+// diagnostic for every entry that could not be used. The corpus stays usable
+// while the problems are visible to the list API and to lint.
 //
-// The result doubles as a validated snapshot cache: every file is read again
-// on each call so external edits (including same-size/same-mtime edits) are
-// observed, but unchanged bytes reuse the parsed ADR and raw YAML tree instead
-// of re-parsing the whole corpus. Every entry carries the exact bytes and ETag
-// from the same stable read used to parse it.
+// Cache hits are map lookups over the immutable metadata snapshot: no
+// directory walk and no file read. Bodies are not retained; GetByUUID reads
+// one file and LoadFullWithDiagnostics scans bodies when a caller explicitly
+// needs them (lint, export, keyword search, reference rewriting).
 func (r *FSAdrRepository) LoadWithDiagnostics() ([]*FSAdr, []adr.Diagnostic, error) {
-	r.snapshotMu.Lock()
-	defer r.snapshotMu.Unlock()
-
-	if err := adrOps.validateDirNotLinked(r.dir); err != nil {
-		return nil, nil, fmt.Errorf("read org dir: %w", err)
-	}
-	entries, err := adrOps.readDirWithinRoot(r.dir, r.dir)
+	snap, err := r.snapshotView()
 	if err != nil {
-		return nil, nil, fmt.Errorf("read org dir: %w", err)
+		return nil, nil, err
 	}
-	previous := make(map[string]*FSAdr)
-	if r.snapshot != nil {
-		for _, entry := range r.snapshot.entries {
-			previous[entry.Path] = entry
-		}
-	}
-
-	var adrs []*FSAdr
-	var diagnostics []adr.Diagnostic
-	fingerprints := make(map[string]fileFingerprint)
-	for _, entry := range entries {
-		name := entry.Name()
-		path := filepath.Join(r.dir, name)
-		if entry.IsDir() {
-			// Known derived directories are not nested corpora; only an
-			// unexpected directory is worth a diagnostic.
-			if strings.HasPrefix(name, ".") || strings.EqualFold(name, adr.AttachmentsDirName) || strings.EqualFold(name, "templates") {
-				continue
-			}
-			diagnostics = append(diagnostics, adr.Diagnostic{
-				Path:    path,
-				Kind:    adr.DiagnosticSubdirectory,
-				Message: "nested directories are not part of the corpus",
-			})
-			continue
-		}
-		ext := filepath.Ext(name)
-		if !strings.EqualFold(ext, ".md") {
-			continue
-		}
-		if strings.EqualFold(name, "README.md") {
-			continue
-		}
-		if ext != ".md" {
-			diagnostics = append(diagnostics, adr.Diagnostic{
-				Path:    path,
-				Kind:    adr.DiagnosticUppercaseExtension,
-				Message: "Markdown files must use the lowercase .md extension",
-			})
-			continue
-		}
-
-		data, info, readErr := readFileStableWithinRoot(r.dir, path)
-		if readErr != nil {
-			diagnostics = append(diagnostics, *readErrorDiagnostic(path, readErr))
-			continue
-		}
-		var parsed *FSAdr
-		if prev := previous[path]; prev != nil && prev.data != nil && bytes.Equal(prev.data, data) {
-			reused := *prev
-			reused.etag = adr.ComputeETag(data)
-			parsed = &reused
-		} else {
-			parsedADR, parseErr := adr.ParseBytes(data)
-			if parseErr != nil {
-				diagnostics = append(diagnostics, adr.Diagnostic{Path: path, Kind: adr.DiagnosticUnparseable, Message: parseErr.Error()})
-				continue
-			}
-			parsed = &FSAdr{ADR: *parsedADR, Path: path, data: data, etag: adr.ComputeETag(data)}
-		}
-		fingerprints[path] = fileFingerprint{size: info.Size(), modTime: info.ModTime(), data: data}
-		if strings.TrimSpace(parsed.Frontmatter.ID) == "" {
-			// Keep the entry in the corpus so lint can report the missing id,
-			// but name it in the diagnostics so the list API does not appear to
-			// drop a file silently.
-			diagnostics = append(diagnostics, adr.Diagnostic{
-				Path:    path,
-				Kind:    adr.DiagnosticNonADRFile,
-				Message: "Markdown file has no ADR id in its frontmatter",
-			})
-		}
-		adrs = append(adrs, parsed)
-	}
-	r.snapshot = &corpusSnapshot{entries: adrs, diagnostics: diagnostics, fingerprint: fingerprints}
-	r.snapshotStat = nil
-	corpusGeneration.Add(1)
-	return append([]*FSAdr(nil), adrs...), append([]adr.Diagnostic(nil), diagnostics...), nil
+	return snap.copyEntries(), snap.copyDiagnostics(), nil
 }
 
 // Generation returns the number of completed corpus loads since start. The API
@@ -200,7 +114,6 @@ func (r *FSAdrRepository) Diagnostics() []adr.Diagnostic {
 	return out
 }
 
-// corpusGeneration counts successful loads across the process. It is an
-// observable freshness marker, not a cache version: every request still reads
-// the files, and a per-request repository must not reset the counter.
+// corpusGeneration counts successful corpus reloads and patches across the
+// process. It is an observable freshness marker for clients and derived caches.
 var corpusGeneration atomic.Int64

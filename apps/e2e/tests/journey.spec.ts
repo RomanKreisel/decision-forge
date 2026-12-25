@@ -218,6 +218,16 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
     expect(created).toBeDefined();
     expect(readFileSync(path.join(adrDir(), created as string), 'utf8')).toContain('status: proposed');
 
+    // External CLI writes are observed through the watcher; wait for the
+    // invalidated metadata snapshot to include both new ADRs.
+    await expect
+      .poll(async () => {
+        const response = await listAdrs();
+        const items = response.body?.items ?? [];
+        return items.filter(entry => entry.title === titleSqlite || entry.title === titlePostgres).length;
+      }, { timeout: 5000 })
+      .toBe(2);
+
     uuidSqlite = await findAdrIdByTitle(titleSqlite);
     uuidPostgres = await findAdrIdByTitle(titlePostgres);
 
@@ -275,6 +285,14 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
 
   test('06 the list page searches, filters, sorts, and round-trips URL state', async ({ page }) => {
     dfcliOk(['adr', 'label', 'set', uuidSqlite, '--label', 'Data']);
+    // Wait for the watcher to apply the external CLI label write.
+    await expect
+      .poll(async () => {
+        const response = await listAdrs();
+        const item = (response.body?.items ?? []).find(entry => entry.id === uuidSqlite);
+        return item?.labels ?? [];
+      }, { timeout: 5000 })
+      .toContain('Data');
     await gotoApp(page, '/');
     await expect(page.locator('.row-link')).toHaveCount(2);
     await searchPage.openFilters(page);

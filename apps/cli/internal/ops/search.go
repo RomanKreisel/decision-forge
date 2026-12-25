@@ -10,7 +10,6 @@ import (
 
 	"github.com/romankreisel/decision-forge/apps/cli/internal/terminalmd"
 	"github.com/romankreisel/decision-forge/pkg/adr"
-	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/aisearch"
 	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
@@ -95,7 +94,7 @@ func runSemanticSearchCommand(env Env, proj *Project, opts SearchOptions, format
 	if err != nil {
 		return fmt.Errorf("semantic search is unavailable: %w", err)
 	}
-	result, err := runSemanticSearch(context.Background(), proj.Root, rt.Config, rt, opts.Query, opts.Statuses, semanticSearchOptions{})
+	result, err := runSemanticSearch(context.Background(), proj.Root, rt.Config, rt, opts.Query, opts.Statuses, semanticSearchOptions{Repo: proj.Repo})
 	if err != nil {
 		return err
 	}
@@ -112,7 +111,7 @@ func runSemanticSearchCommand(env Env, proj *Project, opts SearchOptions, format
 			Hits: make([]searchHitJSON, 0, len(hits)),
 		}
 		for _, hit := range hits {
-			body.Hits = append(body.Hits, semanticHitJSON(proj.Repo, hit))
+			body.Hits = append(body.Hits, semanticHitJSON(hit))
 		}
 		return printSearchJSON(env, body)
 	}
@@ -189,11 +188,10 @@ func runKeywordSearch(env Env, proj *Project, opts SearchOptions, format string)
 	return nil
 }
 
-func semanticHitJSON(repo *adrstore.FSAdrRepository, hit aisearch.Hit) searchHitJSON {
-	path, _ := repo.FilePath(hit.ID)
+func semanticHitJSON(hit aisearch.Hit) searchHitJSON {
 	return searchHitJSON{
 		ID: hit.ID, ShortID: shortID(hit.ID), Reference: hit.Reference, Title: hit.Title,
-		Status: hit.Status, Date: hit.Date, Score: hit.Score, Rating: hit.Rating, Path: path,
+		Status: hit.Status, Date: hit.Date, Score: hit.Score, Rating: hit.Rating, Path: hit.Path,
 	}
 }
 

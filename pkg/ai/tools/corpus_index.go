@@ -32,7 +32,7 @@ type CorpusIndexOptions struct {
 // The index degrades summaries, then roles, then links, then rows so a
 // large corpus or a small model window still leaves room for the conversation.
 func BuildCorpusIndex(repo *adrstore.FSAdrRepository, opts CorpusIndexOptions) (string, error) {
-	entries, err := repo.AllWithPaths()
+	entries, _, err := repo.LoadFullWithDiagnostics()
 	if err != nil {
 		return "", err
 	}
