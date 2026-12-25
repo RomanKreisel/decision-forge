@@ -4,6 +4,43 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DecisionForge — Architecture decisions, documented where they belong</title>
+  <meta name="description" content="DecisionForge keeps architecture decisions next to the code as Markdown ADRs, with a Go CLI, local web UI, CI lint gate, and auditable AI assistant.">
+  <link rel="canonical" href="https://romankreisel.github.io/decision-forge/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DecisionForge">
+  <meta property="og:title" content="DecisionForge — Architecture decisions, documented where they belong">
+  <meta property="og:description" content="DecisionForge keeps architecture decisions next to the code as Markdown ADRs, with a Go CLI, local web UI, CI lint gate, and auditable AI assistant.">
+  <meta property="og:url" content="https://romankreisel.github.io/decision-forge/">
+  <meta property="og:image" content="https://romankreisel.github.io/decision-forge/docs/assets/adr-read.png">
+  <meta property="og:image:alt" content="The DecisionForge read view showing an architecture decision record">
+  <meta property="og:image:width" content="2880">
+  <meta property="og:image:height" content="1800">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="DecisionForge — Architecture decisions, documented where they belong">
+  <meta name="twitter:description" content="DecisionForge keeps architecture decisions next to the code as Markdown ADRs, with a Go CLI, local web UI, CI lint gate, and auditable AI assistant.">
+  <meta name="twitter:image" content="https://romankreisel.github.io/decision-forge/docs/assets/adr-read.png">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "DecisionForge",
+      "description": "DecisionForge keeps architecture decisions next to the code as Markdown ADRs, with a Go CLI, local web UI, CI lint gate, and auditable AI assistant.",
+      "url": "https://romankreisel.github.io/decision-forge/",
+      "image": "https://romankreisel.github.io/decision-forge/docs/assets/decision-forge.png",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Windows, macOS, Linux",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "sameAs": [
+        "https://github.com/RomanKreisel/decision-forge"
+      ]
+    }
+  </script>
   <link rel="icon" type="image/x-icon" href="favicons/favicon.ico">
   <link rel="icon" type="image/png" sizes="32x32" href="favicons/favicon-32x32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="favicons/favicon-16x16.png">
@@ -119,6 +156,66 @@
       border: 0;
     }
 
+    .video-facade {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      padding: 0;
+      background: #000;
+    }
+
+    .video-facade picture {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .video-facade img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .video-facade:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: -3px;
+    }
+
+    .video-play {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 74px;
+      height: 74px;
+      margin: -37px 0 0 -37px;
+      border-radius: 50%;
+      background: rgba(17, 19, 24, 0.82);
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .video-play::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 0;
+      height: 0;
+      margin: -13px 0 0 -8px;
+      border-style: solid;
+      border-width: 13px 0 13px 21px;
+      border-color: transparent transparent transparent #fff;
+    }
+
+    .video-facade:hover .video-play,
+    .video-facade:focus-visible .video-play {
+      transform: scale(1.08);
+      background: rgba(17, 19, 24, 0.95);
+    }
+
     .video-note {
       margin: 0;
       color: var(--muted);
@@ -167,6 +264,10 @@
     }
 
     figure { margin: 26px 0; }
+
+    figure picture {
+      display: block;
+    }
 
     figure img {
       display: block;
@@ -364,7 +465,10 @@
 <body>
   <main class="sheet">
     <header class="cover">
-      <img class="logo" src="docs/assets/decision-forge.png" alt="DecisionForge logo">
+      <picture>
+        <source type="image/webp" srcset="docs/assets/decision-forge-256.webp 256w, docs/assets/decision-forge-492.webp 492w" sizes="104px">
+        <img class="logo" src="docs/assets/decision-forge.png" width="492" height="492" alt="DecisionForge logo">
+      </picture>
       <h1>DecisionForge</h1>
       <p class="tagline">Architecture decisions, documented where they belong — and kept usable.</p>
       <p class="subtitle">An ADR workspace that lives in your repo, reviews like code, and answers questions like the teammate who was in the room.</p>
@@ -378,7 +482,13 @@
     <section>
       <h2>Watch it in 90 seconds</h2>
       <div class="video-embed">
-        <iframe src="https://www.youtube-nocookie.com/embed/n3R9uOvf2kI" title="DecisionForge demo video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+        <a class="video-facade" href="https://www.youtube.com/watch?v=n3R9uOvf2kI" data-video-id="n3R9uOvf2kI" data-video-title="DecisionForge demo video" aria-label="Play the DecisionForge demo video on YouTube">
+          <picture>
+            <source type="image/webp" srcset="docs/assets/decision-forge-demo-poster-800.webp 800w, docs/assets/decision-forge-demo-poster-1600.webp 1600w" sizes="(max-width: 760px) 100vw, 760px">
+            <img src="docs/assets/decision-forge-demo-poster.png" width="1600" height="900" loading="lazy" decoding="async" alt="DecisionForge demo video preview">
+          </picture>
+          <span class="video-play" aria-hidden="true"></span>
+        </a>
       </div>
       <p class="video-note"><a href="https://youtu.be/n3R9uOvf2kI">Watch the demo on YouTube</a> — plain Markdown records, semantic answers, a guided ADR interview, reviewable AI edits, export, and the CLI.</p>
     </section>
@@ -390,7 +500,10 @@
 
     <section class="read-view">
       <figure>
-        <img src="docs/assets/adr-read.png" alt="A decision in the read view">
+        <picture>
+          <source type="image/webp" srcset="docs/assets/adr-read-800.webp 800w, docs/assets/adr-read-1600.webp 1600w" sizes="(max-width: 760px) 100vw, 760px">
+          <img src="docs/assets/adr-read.png" width="1600" height="1000" loading="lazy" decoding="async" alt="A decision in the read view">
+        </picture>
         <figcaption>The read view: context, alternatives, consequences, and the people who agreed. This is why decisions are worth writing down.</figcaption>
       </figure>
     </section>
@@ -404,30 +517,33 @@
 
       <div class="cards">
         <article class="card">
-          <h3><img src="docs/assets/icons/branch.svg" alt="">Git-native</h3>
+          <h3><img src="docs/assets/icons/branch.svg" width="20" height="20" alt="">Git-native</h3>
           <p>One decision, one Markdown file. Diff it, blame it, review it like code. No export, no proprietary store.</p>
         </article>
         <article class="card">
-          <h3><img src="docs/assets/icons/link.svg" alt="">Links that travel</h3>
+          <h3><img src="docs/assets/icons/link.svg" width="20" height="20" alt="">Links that travel</h3>
           <p>Links are converted automatically, so they work locally, in the web app, and in a published static deployment. Renaming a record doesn't break them.</p>
         </article>
         <article class="card">
-          <h3><img src="docs/assets/icons/conveyor.svg" alt="">CI-ready</h3>
+          <h3><img src="docs/assets/icons/conveyor.svg" width="20" height="20" alt="">CI-ready</h3>
           <p>A deterministic lint gate catches broken links, duplicates, and drift. Exit codes for CI; JSON for machines.</p>
         </article>
         <article class="card">
-          <h3><img src="docs/assets/icons/terminal.svg" alt="">Local-first</h3>
+          <h3><img src="docs/assets/icons/terminal.svg" width="20" height="20" alt="">Local-first</h3>
           <p>No hosted service, database, or account. Your corpus in your repo, secrets in the OS keychain.</p>
         </article>
       </div>
     </section>
 
     <section>
-      <h2><img src="docs/assets/icons/chat.svg" alt="">Talk to your decisions</h2>
+      <h2><img src="docs/assets/icons/chat.svg" width="22" height="22" alt="">Talk to your decisions</h2>
       <p>Keyword search always works. With AI enabled, ask in your own words and get a grounded answer with citations — then open the decisions behind it.</p>
 
       <figure>
-        <img src="docs/assets/ai-search.png" alt="A question in the AI semantic search">
+        <picture>
+          <source type="image/webp" srcset="docs/assets/ai-search-800.webp 800w, docs/assets/ai-search-1600.webp 1600w" sizes="(max-width: 760px) 100vw, 760px">
+          <img src="docs/assets/ai-search.png" width="1600" height="1000" loading="lazy" decoding="async" alt="A question in the AI semantic search">
+        </picture>
         <figcaption>A question in the list search. The answer is grounded in the matching decisions, with citations and match ratings.</figcaption>
       </figure>
 
@@ -440,12 +556,15 @@
     </section>
 
     <section>
-      <h2><img src="docs/assets/icons/shield.svg" alt="">AI with a paper trail</h2>
+      <h2><img src="docs/assets/icons/shield.svg" width="22" height="22" alt="">AI with a paper trail</h2>
       <p>Read mode has no write tools. Edit mode writes immediately, and every change is captured as a readable diff. Keep what you want; undo the rest.</p>
       <p class="pull">The model writes. You decide what survives.</p>
 
       <figure>
-        <img src="docs/assets/ai-changes-chat.png" alt="Reviewing an AI-written change with the chat that led to it">
+        <picture>
+          <source type="image/webp" srcset="docs/assets/ai-changes-chat-800.webp 800w, docs/assets/ai-changes-chat-1600.webp 1600w" sizes="(max-width: 760px) 100vw, 760px">
+          <img src="docs/assets/ai-changes-chat.png" width="1600" height="900" loading="lazy" decoding="async" alt="Reviewing an AI-written change with the chat that led to it">
+        </picture>
         <figcaption>The review and the chat that led to it, side by side. Keep what you want; undo the rest.</figcaption>
       </figure>
     </section>
@@ -462,5 +581,19 @@
       <p class="license"><a href="adr/index.html">Decision records</a> · <a href="https://github.com/RomanKreisel/decision-forge#install">Install</a> · <a href="https://github.com/RomanKreisel/decision-forge">GitHub</a> · <a href="LICENSE.txt">MIT</a> · local-first · pre-1.0</p>
     </section>
   </main>
+  <script>
+    document.querySelectorAll('a.video-facade').forEach(function (facade) {
+      facade.addEventListener('click', function (event) {
+        event.preventDefault();
+        var holder = facade.closest('.video-embed');
+        var iframe = document.createElement('iframe');
+        iframe.src = 'https://www.youtube-nocookie.com/embed/' + facade.dataset.videoId + '?autoplay=1';
+        iframe.title = facade.dataset.videoTitle || 'Video';
+        iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+        iframe.allowFullscreen = true;
+        holder.replaceChildren(iframe);
+      });
+    });
+  </script>
 </body>
 </html>

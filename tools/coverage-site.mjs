@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -147,11 +148,37 @@ mkdirSync(outDir, { recursive: true });
 copyFileSync(goHtmlPath, path.join(outDir, 'go.html'));
 cpSync(webReportDir, path.join(outDir, 'web'), { recursive: true });
 
+const NOINDEX_META = '<meta name="robots" content="noindex, nofollow">';
+
+function ensureNoindex(html) {
+  if (/<meta[^>]+name=["']robots["']/i.test(html)) {
+    return html;
+  }
+  return html.replace(/<head([^>]*)>/i, `<head$1>\n  ${NOINDEX_META}`);
+}
+
+function addNoindexToHtml(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      addNoindexToHtml(full);
+    } else if (entry.isFile() && entry.name.endsWith('.html')) {
+      const html = readFileSync(full, 'utf8');
+      writeFileSync(full, ensureNoindex(html), 'utf8');
+    }
+  }
+}
+
+// Coverage reports are build artifacts, not landing pages: keep them out of
+// search indexes even if a crawler discovers a direct report URL.
+addNoindexToHtml(outDir);
+
 const indexHtml = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  ${NOINDEX_META}
   <title>DecisionForge unit-test coverage</title>
   <link rel="icon" type="image/x-icon" href="../favicons/favicon.ico">
   <link rel="icon" type="image/png" sizes="32x32" href="../favicons/favicon-32x32.png">
