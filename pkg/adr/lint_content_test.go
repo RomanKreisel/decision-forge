@@ -59,9 +59,7 @@ func TestLintContentRules_ConflictMarkerAtStartOfBody(t *testing.T) {
 }
 
 func TestLintInFlightReportsMergeConflictMarkers(t *testing.T) {
-	dir := setupOrgDir(t)
-	repo := NewFSAdrRepository(dir)
-	corpus, err := NewCorpus(repo)
+	corpus, err := NewCorpus(&spyRepo{})
 	if err != nil {
 		t.Fatalf("NewCorpus: %v", err)
 	}

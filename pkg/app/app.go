@@ -22,9 +22,6 @@ type Repo interface {
 	Dir() string
 	// FilePath returns the absolute path of an existing ADR by UUID.
 	FilePath(uuid string) (string, error)
-	// ValidateFilenameConsistency reports filename convention and
-	// filename-vs-frontmatter findings for one entry.
-	ValidateFilenameConsistency(a *adr.FSAdr) []adr.Finding
 }
 
 // Draft is one ADR being validated or written. Replace selects update
@@ -116,8 +113,7 @@ func LintDrafts(repo Repo, drafts []Draft, attachments adr.AttachmentInventory, 
 		}
 		findings := adr.LintInFlightWithAttachmentsConfigured(corpus, draft.ADR, draft.Replace, also, attachments, allowedLabels)
 		if path := draftPath(repo, draft); path != "" {
-			entry := &adr.FSAdr{ADR: *draft.ADR, Path: path}
-			findings = append(findings, repo.ValidateFilenameConsistency(entry)...)
+			findings = append(findings, adr.FilenameFindings(draft.ADR, path)...)
 		}
 		results[i] = findings
 	}

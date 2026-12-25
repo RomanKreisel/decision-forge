@@ -6,6 +6,7 @@ import (
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/app"
 )
 
@@ -28,9 +29,9 @@ func testADR(id, title, body string) *adr.ADR {
 	}
 }
 
-func newRepo(t *testing.T, adrs ...*adr.ADR) *adr.FSAdrRepository {
+func newRepo(t *testing.T, adrs ...*adr.ADR) *adrstore.FSAdrRepository {
 	t.Helper()
-	repo := adr.NewFSAdrRepository(t.TempDir())
+	repo := adrstore.NewFSAdrRepository(t.TempDir())
 	for _, a := range adrs {
 		if _, err := repo.Create(a); err != nil {
 			t.Fatalf("create %s: %v", a.Title, err)

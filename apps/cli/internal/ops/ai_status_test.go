@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
@@ -24,7 +24,7 @@ func aiStatusEnv(t *testing.T, root string) (Env, *bytes.Buffer) {
 		Stdout: out,
 		Stderr: &bytes.Buffer{},
 		Project: func() (*Project, error) {
-			return &Project{Root: root, AdrDir: cfg.AdrDirAbs(root), Config: cfg, Repo: adr.NewFSAdrRepository(cfg.AdrDirAbs(root))}, nil
+			return &Project{Root: root, AdrDir: cfg.AdrDirAbs(root), Config: cfg, Repo: adrstore.NewFSAdrRepository(cfg.AdrDirAbs(root))}, nil
 		},
 	}, out
 }

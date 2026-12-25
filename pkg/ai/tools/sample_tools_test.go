@@ -7,9 +7,10 @@ import (
 	"uuid"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 )
 
-func seedSampleADR(t *testing.T, repo *adr.FSAdrRepository, title, date string) *adr.ADR {
+func seedSampleADR(t *testing.T, repo *adrstore.FSAdrRepository, title, date string) *adr.ADR {
 	t.Helper()
 	a := &adr.ADR{
 		Frontmatter: adr.Frontmatter{
@@ -34,7 +35,7 @@ func TestReadAdrSamplesReturnsLatestAndRandomWithoutDuplicates(t *testing.T) {
 	for day := 2; day <= 7; day++ {
 		seedSampleADR(t, repo, "Sample "+string(rune('A'+day)), "2026-01-0"+string(rune('0'+day)))
 	}
-	tool := readAdrSamplesTool(Deps{Repo: func() (*adr.FSAdrRepository, error) { return repo, nil }})
+	tool := readAdrSamplesTool(Deps{Repo: func() (*adrstore.FSAdrRepository, error) { return repo, nil }})
 	result, err := tool.Run(context.Background(), "{}")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -56,7 +57,7 @@ func TestReadAdrSamplesReturnsLatestAndRandomWithoutDuplicates(t *testing.T) {
 
 func TestReadAdrSamplesReturnsEveryRecordWhenCorpusIsSmall(t *testing.T) {
 	repo, _ := toolRepo(t)
-	tool := readAdrSamplesTool(Deps{Repo: func() (*adr.FSAdrRepository, error) { return repo, nil }})
+	tool := readAdrSamplesTool(Deps{Repo: func() (*adrstore.FSAdrRepository, error) { return repo, nil }})
 	result, err := tool.Run(context.Background(), "{}")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -70,8 +71,8 @@ func TestReadAdrSamplesReturnsEveryRecordWhenCorpusIsSmall(t *testing.T) {
 }
 
 func TestReadAdrSamplesHandlesEmptyCorpus(t *testing.T) {
-	repo := adr.NewFSAdrRepository(t.TempDir())
-	tool := readAdrSamplesTool(Deps{Repo: func() (*adr.FSAdrRepository, error) { return repo, nil }})
+	repo := adrstore.NewFSAdrRepository(t.TempDir())
+	tool := readAdrSamplesTool(Deps{Repo: func() (*adrstore.FSAdrRepository, error) { return repo, nil }})
 	result, err := tool.Run(context.Background(), "{}")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -82,10 +83,10 @@ func TestReadAdrSamplesHandlesEmptyCorpus(t *testing.T) {
 }
 
 func TestSelectAdrSamplesNeverDuplicates(t *testing.T) {
-	entries := make([]*adr.FSAdr, 7)
+	entries := make([]*adrstore.FSAdr, 7)
 	for i := range entries {
-		a := seedSampleADR(t, adr.NewFSAdrRepository(t.TempDir()), "Unused", "2026-01-01")
-		entries[i] = &adr.FSAdr{ADR: *a, Path: "unused.md"}
+		a := seedSampleADR(t, adrstore.NewFSAdrRepository(t.TempDir()), "Unused", "2026-01-01")
+		entries[i] = &adrstore.FSAdr{ADR: *a, Path: "unused.md"}
 		entries[i].Frontmatter.Date = "2026-01-0" + string(rune('1'+i))
 	}
 	latest, random := selectAdrSamples(entries)

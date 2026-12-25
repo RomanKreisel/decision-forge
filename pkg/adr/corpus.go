@@ -2,7 +2,6 @@ package adr
 
 import (
 	"fmt"
-	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -19,22 +18,21 @@ type Corpus struct {
 }
 
 // NewCorpus loads all ADRs from repo and builds a Corpus with UUID indexes and
-// precomputed short IDs. When the repository supports filesystem operations
-// the actual on-disk filenames are indexed as well, so body-link lookups match
+// precomputed short IDs. When the repository supports indexed filenames the
+// stored filenames are indexed as well, so body-link lookups match
 // hand-authored slugs rather than kebab-case derived from titles.
 func NewCorpus(repo AdrRepository) (*Corpus, error) {
 	var adrs []*ADR
 	byFilename := map[string]bool{}
 
-	if fop, ok := repo.(FSAdrOps); ok {
-		entries, err := fop.AllWithPaths()
+	if indexed, ok := repo.(IndexedRepository); ok {
+		var err error
+		adrs, byFilename, err = indexed.AllIndexed()
 		if err != nil {
 			return nil, fmt.Errorf("load ADRs: %w", err)
 		}
-		adrs = make([]*ADR, len(entries))
-		for i := range entries {
-			adrs[i] = &entries[i].ADR
-			byFilename[strings.ToLower(filepath.Base(entries[i].Path))] = true
+		if byFilename == nil {
+			byFilename = map[string]bool{}
 		}
 	} else {
 		var err error

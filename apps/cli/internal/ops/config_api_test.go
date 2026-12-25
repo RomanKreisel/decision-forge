@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	aiopenrouter "github.com/romankreisel/decision-forge/pkg/ai/openrouter"
 	"github.com/romankreisel/decision-forge/pkg/api"
@@ -204,7 +205,7 @@ func newConfigTestServerAtStore(t *testing.T, root string, store *secrets.Memory
 	if err != nil {
 		t.Fatalf("load startup config: %v", err)
 	}
-	repo := adr.NewFSAdrRepository(startup.AdrDirAbs(root))
+	repo := adrstore.NewFSAdrRepository(startup.AdrDirAbs(root))
 	handler := NewAPIHandler(repo,
 		WithProjectConfig(root),
 		WithSecretStore(store),
@@ -371,7 +372,7 @@ func TestAIModels_ListFiltersPublicOpenRouterCatalog(t *testing.T) {
 		t.Fatalf("load config: %v", err)
 	}
 	client := aiopenrouter.NewClient("do-not-send", aiopenrouter.WithBaseURL(provider.URL), aiopenrouter.WithHTTPClient(provider.Client()))
-	router, _, err := api.NewRouter(NewAPIHandler(adr.NewFSAdrRepository(startup.AdrDirAbs(root)), WithProjectConfig(root), WithOpenRouterClient(client)))
+	router, _, err := api.NewRouter(NewAPIHandler(adrstore.NewFSAdrRepository(startup.AdrDirAbs(root)), WithProjectConfig(root), WithOpenRouterClient(client)))
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -701,7 +702,7 @@ func createADRInDir(t *testing.T, dir, id, title string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("mkdir ADR dir: %v", err)
 	}
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	if _, err := repo.Create(&adr.ADR{
 		Frontmatter: adr.Frontmatter{ID: id, Status: "proposed", Date: "2026-01-01"},
 		Title:       title,
@@ -881,7 +882,7 @@ func TestConfig_RegisteringTemplateCreatesDefaultFile(t *testing.T) {
 }
 
 func TestConfig_NotWiredReturns500(t *testing.T) {
-	repo := adr.NewFSAdrRepository(t.TempDir())
+	repo := adrstore.NewFSAdrRepository(t.TempDir())
 	router, _, err := api.NewRouter(NewAPIHandler(repo))
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
@@ -1105,7 +1106,7 @@ func TestChatWebSearch_TavilyReadsStoredProjectKeyAndEnvFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load startup config: %v", err)
 	}
-	repo := adr.NewFSAdrRepository(startup.AdrDirAbs(root))
+	repo := adrstore.NewFSAdrRepository(startup.AdrDirAbs(root))
 	store := secrets.NewMemoryStore()
 	handler := NewAPIHandler(repo, WithProjectConfig(root), WithSecretStore(store))
 
@@ -1132,7 +1133,7 @@ func TestChatWebSearch_TavilyReadsStoredProjectKeyAndEnvFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load env startup config: %v", err)
 	}
-	envHandler := NewAPIHandler(adr.NewFSAdrRepository(envStartup.AdrDirAbs(envRoot)), WithProjectConfig(envRoot), WithSecretStore(secrets.NewMemoryStore()))
+	envHandler := NewAPIHandler(adrstore.NewFSAdrRepository(envStartup.AdrDirAbs(envRoot)), WithProjectConfig(envRoot), WithSecretStore(secrets.NewMemoryStore()))
 	if !envHandler.chatWebSearch().SearchAvailable() {
 		t.Fatal("Tavily search is unavailable with TAVILY_API_KEY set")
 	}
@@ -1247,7 +1248,7 @@ func TestAIKey_NoSecretStoreReturns500(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load startup config: %v", err)
 	}
-	repo := adr.NewFSAdrRepository(startup.AdrDirAbs(root))
+	repo := adrstore.NewFSAdrRepository(startup.AdrDirAbs(root))
 	router, _, err := api.NewRouter(NewAPIHandler(repo, WithProjectConfig(root)))
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)

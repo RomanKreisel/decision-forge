@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
@@ -36,7 +37,7 @@ func fakeEnv(t *testing.T, root string) (Env, *bytes.Buffer, *bytes.Buffer) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	orgDir := filepath.Join(root, "docs", "adr")
-	repo := adr.NewFSAdrRepository(orgDir)
+	repo := adrstore.NewFSAdrRepository(orgDir)
 	cfg, _ := config.Load(root)
 	return Env{
 		Stdin:        &bytes.Buffer{},
@@ -57,7 +58,7 @@ func fakeEnvWithStdin(t *testing.T, root, stdinData string) (Env, *bytes.Buffer,
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	orgDir := filepath.Join(root, "docs", "adr")
-	repo := adr.NewFSAdrRepository(orgDir)
+	repo := adrstore.NewFSAdrRepository(orgDir)
 	cfg, _ := config.Load(root)
 	return Env{
 		Stdin:        bytes.NewBufferString(stdinData),
@@ -75,7 +76,7 @@ func fakeEnvWithStdin(t *testing.T, root, stdinData string) (Env, *bytes.Buffer,
 
 func createTestADR(t *testing.T, orgDir, title string) string {
 	t.Helper()
-	repo := adr.NewFSAdrRepository(orgDir)
+	repo := adrstore.NewFSAdrRepository(orgDir)
 
 	rendered := adrtemplate.Render(adrtemplate.Content, []adrtemplate.Replacement{
 		{Token: "<uuid-v4>", Value: uuid.New().String()},
@@ -158,6 +159,6 @@ func projectFor(adrDir string) func() (*Project, error) {
 			return nil, err
 		}
 		resolved := cfg.AdrDirAbs(root)
-		return &Project{Root: root, AdrDir: resolved, Config: cfg, Repo: adr.NewFSAdrRepository(resolved)}, nil
+		return &Project{Root: root, AdrDir: resolved, Config: cfg, Repo: adrstore.NewFSAdrRepository(resolved)}, nil
 	}
 }

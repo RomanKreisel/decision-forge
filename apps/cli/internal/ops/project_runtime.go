@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
@@ -182,7 +182,7 @@ func (h *APIHandler) projectTemplatesForConfig(cfg *config.Config) *adrtemplate.
 }
 
 // installRepoObserver wires the shared repository once per runtime service.
-func (h *APIHandler) installRepoObserver(repo *adr.FSAdrRepository) {
+func (h *APIHandler) installRepoObserver(repo *adrstore.FSAdrRepository) {
 	h.runtimeMu.Lock()
 	need := !h.runtime.observerInstalled
 	if need {
@@ -193,7 +193,7 @@ func (h *APIHandler) installRepoObserver(repo *adr.FSAdrRepository) {
 		return
 	}
 	store := h.changeStore()
-	repo.SetContentWriteObserver(func(event adr.ContentWrite) {
+	repo.SetContentWriteObserver(func(event adrstore.ContentWrite) {
 		_ = store.RebaseAfterWrite(changes.TargetRef{
 			Target: changes.TargetADR, ADRUUID: event.UUID, Path: event.Path,
 		}, event.NewContent, !event.Deleted)

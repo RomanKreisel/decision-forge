@@ -9,13 +9,14 @@ import (
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/api"
 )
 
 func TestRenameAdrAttachmentOnlyRewritesMatchingReferences(t *testing.T) {
 	root, orgDir := setupProject(t)
 	id := "11111111-1111-4111-8111-111111111111"
-	store := adr.NewAttachmentStore(orgDir, 0)
+	store := adrstore.NewAttachmentStore(orgDir, 0)
 	first, err := store.Upload(id, "old.png", []byte("first"))
 	if err != nil {
 		t.Fatalf("upload first: %v", err)
@@ -28,7 +29,7 @@ func TestRenameAdrAttachmentOnlyRewritesMatchingReferences(t *testing.T) {
 		"## Context\n\n[first](%s)\n\n[second](%s)\n\n```text\n%s\n```\n",
 		first.Path(), second.Path(), first.Path(),
 	)
-	repo := adr.NewFSAdrRepository(orgDir)
+	repo := adrstore.NewFSAdrRepository(orgDir)
 	if _, err := repo.Create(&adr.ADR{
 		Frontmatter: adr.Frontmatter{
 			ID: id, Status: "accepted", Date: "2026-11-18",

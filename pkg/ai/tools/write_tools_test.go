@@ -11,15 +11,16 @@ import (
 	"uuid"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
-func toolRepo(t *testing.T) (*adr.FSAdrRepository, string) {
+func toolRepo(t *testing.T) (*adrstore.FSAdrRepository, string) {
 	t.Helper()
 	dir := t.TempDir()
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	a := &adr.ADR{
 		Frontmatter: adr.Frontmatter{
 			ID:     "11111111-1111-4111-8111-111111111111",
@@ -38,12 +39,12 @@ func toolRepo(t *testing.T) (*adr.FSAdrRepository, string) {
 	return repo, dir
 }
 
-func newEditTool(t *testing.T, repo *adr.FSAdrRepository, name string) (agent.Tool, *changes.Store) {
+func newEditTool(t *testing.T, repo *adrstore.FSAdrRepository, name string) (agent.Tool, *changes.Store) {
 	t.Helper()
 	root := filepath.Dir(repo.Dir())
 	store := changes.NewStore(root)
 	registry := NewRegistry(Deps{
-		Repo:        func() (*adr.FSAdrRepository, error) { return repo, nil },
+		Repo:        func() (*adrstore.FSAdrRepository, error) { return repo, nil },
 		Config:      func() (*config.Config, error) { return nil, nil },
 		ProjectRoot: func() (string, error) { return root, nil },
 		Changes:     store,
@@ -527,7 +528,7 @@ func TestLegacyChangeAdrsToolIsNotRegistered(t *testing.T) {
 	repo, _ := toolRepo(t)
 	root := filepath.Dir(repo.Dir())
 	registry := NewRegistry(Deps{
-		Repo:    func() (*adr.FSAdrRepository, error) { return repo, nil },
+		Repo:    func() (*adrstore.FSAdrRepository, error) { return repo, nil },
 		Changes: changes.NewStore(root),
 		Targets: changes.NewRepositoryTargets(repo, nil),
 		Run:     RunInfo{Mode: "edit"},
@@ -548,7 +549,7 @@ func TestDeleteAdrToolRecordsFullRemovalAndUndo(t *testing.T) {
 	store := changes.NewStore(root)
 	targets := changes.NewRepositoryTargets(repo, nil)
 	registry := NewRegistry(Deps{
-		Repo:        func() (*adr.FSAdrRepository, error) { return repo, nil },
+		Repo:        func() (*adrstore.FSAdrRepository, error) { return repo, nil },
 		Config:      func() (*config.Config, error) { return nil, nil },
 		ProjectRoot: func() (string, error) { return root, nil },
 		Changes:     store,
@@ -674,7 +675,7 @@ func TestReadModeRegistersNoWriteTool(t *testing.T) {
 	repo, _ := toolRepo(t)
 	root := filepath.Dir(repo.Dir())
 	registry := NewRegistry(Deps{
-		Repo:    func() (*adr.FSAdrRepository, error) { return repo, nil },
+		Repo:    func() (*adrstore.FSAdrRepository, error) { return repo, nil },
 		Changes: changes.NewStore(root),
 		Targets: changes.NewRepositoryTargets(repo, nil),
 		Run:     RunInfo{Mode: "read"},
@@ -690,7 +691,7 @@ func TestReadModeRegistersNoWriteTool(t *testing.T) {
 func TestNoProposalToolIsRegistered(t *testing.T) {
 	repo, _ := toolRepo(t)
 	registry := NewRegistry(Deps{
-		Repo:    func() (*adr.FSAdrRepository, error) { return repo, nil },
+		Repo:    func() (*adrstore.FSAdrRepository, error) { return repo, nil },
 		Changes: changes.NewStore(filepath.Dir(repo.Dir())),
 		Targets: changes.NewRepositoryTargets(repo, nil),
 		Run:     RunInfo{Mode: "edit"},

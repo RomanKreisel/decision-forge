@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 )
 
 // EditOptions configures RunEdit.
@@ -54,7 +55,7 @@ func RunEdit(env Env, opts EditOptions) error {
 		if err != nil {
 			return fmt.Errorf("reload ADRs for lint: %w", err)
 		}
-		inventory, err := adr.NewAttachmentStore(repo.Dir(), 0).Inventory()
+		inventory, err := adrstore.NewAttachmentStore(repo.Dir(), 0).Inventory()
 		if err != nil {
 			return fmt.Errorf("read attachment inventory: %w", err)
 		}

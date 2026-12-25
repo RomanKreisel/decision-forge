@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	xhtml "golang.org/x/net/html"
 )
 
@@ -177,7 +178,7 @@ func TestGenerateExportsOnlyIncludedADRAttachments(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(ownerDir, name), []byte("PNGDATA-"+a.Frontmatter.ID), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		data, err := adr.Marshal(a)
+		data, err := adrstore.Marshal(a)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +238,7 @@ func TestGenerateRejectsCrossOwnerAttachmentDirectoryLink(t *testing.T) {
 		Title:       "Cross Owner Link",
 		Body:        "## Context\n\n![secret](attachments/" + printAlphaID + "/secret.png)\n",
 	}
-	data, err := adr.Marshal(a)
+	data, err := adrstore.Marshal(a)
 	if err != nil {
 		t.Fatal(err)
 	}

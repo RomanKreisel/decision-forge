@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 )
 
@@ -24,11 +25,11 @@ func newRestoreTargets(t *testing.T) (*Store, *RepositoryTargets) {
 	if err := os.MkdirAll(adrDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	repo := adr.NewFSAdrRepository(adrDir)
+	repo := adrstore.NewFSAdrRepository(adrDir)
 	return NewStore(root), NewRepositoryTargets(repo, adrtemplate.NewStore(adrDir, nil))
 }
 
-func createRestoreADR(t *testing.T, repo *adr.FSAdrRepository, id, title, status, supersededBy, body string) *adr.ADR {
+func createRestoreADR(t *testing.T, repo *adrstore.FSAdrRepository, id, title, status, supersededBy, body string) *adr.ADR {
 	t.Helper()
 	created, err := repo.Create(&adr.ADR{
 		Frontmatter: adr.Frontmatter{
@@ -44,7 +45,7 @@ func createRestoreADR(t *testing.T, repo *adr.FSAdrRepository, id, title, status
 	return created
 }
 
-func restoreADRFiles(t *testing.T, repo *adr.FSAdrRepository, id string) (string, string) {
+func restoreADRFiles(t *testing.T, repo *adrstore.FSAdrRepository, id string) (string, string) {
 	t.Helper()
 	path, err := repo.FilePath(id)
 	if err != nil {
@@ -59,7 +60,7 @@ func restoreADRFiles(t *testing.T, repo *adr.FSAdrRepository, id string) (string
 
 // recordUpdate applies a real ETag-guarded repository update and journals it as
 // an agent write so the undo chain sees the same pre/post content.
-func recordUpdate(t *testing.T, store *Store, repo *adr.FSAdrRepository, id string, mutate func(*adr.ADR)) string {
+func recordUpdate(t *testing.T, store *Store, repo *adrstore.FSAdrRepository, id string, mutate func(*adr.ADR)) string {
 	t.Helper()
 	path, preContent := restoreADRFiles(t, repo, id)
 	current, etag, err := repo.GetByUUID(id)
@@ -67,7 +68,7 @@ func recordUpdate(t *testing.T, store *Store, repo *adr.FSAdrRepository, id stri
 		t.Fatalf("GetByUUID %s: %v", id, err)
 	}
 	mutate(current)
-	postBytes, err := adr.Marshal(current)
+	postBytes, err := adrstore.Marshal(current)
 	if err != nil {
 		t.Fatalf("marshal ADR %s: %v", id, err)
 	}
@@ -95,7 +96,7 @@ func recordUpdate(t *testing.T, store *Store, repo *adr.FSAdrRepository, id stri
 	return record.ID
 }
 
-func recordDelete(t *testing.T, store *Store, repo *adr.FSAdrRepository, id string) string {
+func recordDelete(t *testing.T, store *Store, repo *adrstore.FSAdrRepository, id string) string {
 	t.Helper()
 	path, preContent := restoreADRFiles(t, repo, id)
 	blocks, err := ComputeBlocks(path, preContent, "")

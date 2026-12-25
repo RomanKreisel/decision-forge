@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
@@ -17,7 +17,7 @@ type Project struct {
 	Root   string
 	AdrDir string
 	Config *config.Config
-	Repo   *adr.FSAdrRepository
+	Repo   *adrstore.FSAdrRepository
 }
 
 // EffectiveLabels returns the project's configured label taxonomy, falling

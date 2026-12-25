@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 	"github.com/romankreisel/decision-forge/pkg/api"
@@ -26,7 +27,7 @@ const (
 	exportProposedID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 )
 
-func seedExportADR(t *testing.T, repo *adr.FSAdrRepository, id, title, status, date, body string) {
+func seedExportADR(t *testing.T, repo *adrstore.FSAdrRepository, id, title, status, date, body string) {
 	t.Helper()
 	_, err := repo.Create(&adr.ADR{
 		Frontmatter: adr.Frontmatter{ID: id, Status: status, Date: date},
@@ -42,7 +43,7 @@ func seedExportADR(t *testing.T, repo *adr.FSAdrRepository, id, title, status, d
 // one, the fixture used by the selection, lock, and job tests.
 func seedLinkedExportCorpus(t *testing.T, dir string) {
 	t.Helper()
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	target := &adr.ADR{
 		Frontmatter: adr.Frontmatter{ID: exportProposedID, Status: "proposed", Date: "2026-11-02"},
 		Title:       "Proposed Target",
@@ -207,7 +208,7 @@ func TestPlanExport_DefaultsAndAdditiveInclude(t *testing.T) {
 
 func TestPlanExport_EmptySelectionReturns200(t *testing.T) {
 	srv, dir := newAPIServer(t)
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	seedExportADR(t, repo, exportAcceptedID, "Only ADR", "accepted", "2026-11-01", "## Context\n\nBody.\n")
 
 	resp, data := doJSON(t, http.MethodPost, srv.URL+"/api/export/plan", map[string]any{"statuses": []string{}}, nil)
@@ -269,7 +270,7 @@ func TestPlanExport_LockedExclusionAndInvalidMode(t *testing.T) {
 
 func TestPlanExport_UsesCachedSummary(t *testing.T) {
 	srv, dir := newAPIServer(t)
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	seedExportADR(t, repo, exportAcceptedID, "Only ADR", "accepted", "2026-11-01", "## Context\n\nBody.\n")
 	writeCachedSummarySidecar(t, dir, exportAcceptedID, config.ProviderDefaultModels(config.ProviderOpenRouter).SummaryModel)
 
@@ -296,7 +297,7 @@ func TestPlanExport_UsesCachedSummary(t *testing.T) {
 
 func TestExportSiteJob_Lifecycle(t *testing.T) {
 	srv, dir := newAPIServer(t)
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	seedExportADR(t, repo, exportAcceptedID, "Exportable ADR", "accepted", "2026-11-01", "## Context\n\nBody.\n")
 
 	resp, data := doJSON(t, http.MethodPost, srv.URL+"/api/export/site", map[string]any{
@@ -373,7 +374,7 @@ func TestExportSiteJob_Lifecycle(t *testing.T) {
 
 func TestExportSiteJob_PrintLifecycle(t *testing.T) {
 	srv, dir := newAPIServer(t)
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	seedExportADR(t, repo, exportAcceptedID, "Printable ADR", "accepted", "2026-11-01", "## Context\n\nPrintable body.\n")
 
 	resp, data := doJSON(t, http.MethodPost, srv.URL+"/api/export/site", map[string]any{
@@ -654,7 +655,7 @@ func TestExportJob_UnknownIs404(t *testing.T) {
 
 func TestExportSiteJob_RequireSummariesWithoutAI(t *testing.T) {
 	srv, dir := newAPIServer(t)
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	seedExportADR(t, repo, exportAcceptedID, "Exportable ADR", "accepted", "2026-11-01", "## Context\n\nBody.\n")
 
 	resp, data := doJSON(t, http.MethodPost, srv.URL+"/api/export/site", map[string]any{
@@ -715,7 +716,7 @@ func TestExportSite_ConcurrencyLimitReturns409(t *testing.T) {
 
 func TestExportAPI_RequiresSession(t *testing.T) {
 	dir := t.TempDir()
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	router, _, err := api.NewRouterWithLifecycle(NewAPIHandler(repo), api.NewSessionManager(), false)
 	if err != nil {
 		t.Fatalf("NewRouterWithLifecycle: %v", err)

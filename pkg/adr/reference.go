@@ -119,7 +119,7 @@ func (l SlugLookup) Add(a *ADR) {
 	if a == nil || a.Frontmatter.ID == "" {
 		return
 	}
-	if slug := toKebab(a.Title); slug != "" {
+	if slug := KebabCase(a.Title); slug != "" {
 		l[a.Frontmatter.ID] = slug
 	}
 }

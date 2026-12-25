@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
@@ -31,13 +31,13 @@ func (n *dirtyNotifier) AskUser(context.Context, UserQuestion) (UserAnswer, erro
 	return UserAnswer{}, nil
 }
 
-func editDepsFor(t *testing.T, repo *adr.FSAdrRepository, notifier Notifier, dirtyID string) (Deps, *changes.Store) {
+func editDepsFor(t *testing.T, repo *adrstore.FSAdrRepository, notifier Notifier, dirtyID string) (Deps, *changes.Store) {
 	t.Helper()
 	root := filepath.Dir(repo.Dir())
 	store := changes.NewStore(root)
 	counter := 0
 	return Deps{
-		Repo:        func() (*adr.FSAdrRepository, error) { return repo, nil },
+		Repo:        func() (*adrstore.FSAdrRepository, error) { return repo, nil },
 		Config:      func() (*config.Config, error) { return nil, nil },
 		ProjectRoot: func() (string, error) { return root, nil },
 		Changes:     store,

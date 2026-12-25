@@ -182,7 +182,8 @@ decision-forge/
 │   ├── web-ui/       # Angular web UI
 │   └── e2e/          # Playwright E2E suite and demo harness
 ├── pkg/              # Shared Go packages
-│   ├── adr/          # ADR domain model, lint, references, and filesystem repository
+│   ├── adr/          # Pure ADR domain: model, validation, lint, references, and change-set types
+│   ├── adrstore/     # Filesystem storage: ADR repository, attachments, fixer, and diagnostics
 │   ├── app/          # Application-layer ADR use cases shared by the HTTP API and AI tools
 │   └── ...           # API contract, AI, RAG, export, config, and fsutil packages
 ├── docs/             # ADR corpus, assets, and demo docs

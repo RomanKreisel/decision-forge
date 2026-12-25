@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 )
 
 // maxCorpusIndexRows bounds the always-present index. Larger corpora fall back
@@ -30,7 +31,7 @@ type CorpusIndexOptions struct {
 // It is untrusted data, never instructions, and deliberately excludes bodies.
 // The index degrades summaries, then roles, then links, then rows so a
 // large corpus or a small model window still leaves room for the conversation.
-func BuildCorpusIndex(repo *adr.FSAdrRepository, opts CorpusIndexOptions) (string, error) {
+func BuildCorpusIndex(repo *adrstore.FSAdrRepository, opts CorpusIndexOptions) (string, error) {
 	entries, err := repo.AllWithPaths()
 	if err != nil {
 		return "", err

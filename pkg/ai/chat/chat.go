@@ -19,6 +19,7 @@ import (
 	"uuid"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 	"github.com/romankreisel/decision-forge/pkg/ai/prompts"
@@ -554,7 +555,7 @@ func (s *Service) run(ctx context.Context, prov provider.Provider, pricer provid
 	}
 	var pinnedContext func(context.Context) (string, error)
 	if pinned {
-		repo := adr.NewFSAdrRepository(cfg.AdrDirAbs(s.projectRoot))
+		repo := adrstore.NewFSAdrRepository(cfg.AdrDirAbs(s.projectRoot))
 		summarySvc := adrsummary.NewService(cfg.AdrDirAbs(s.projectRoot), cfg.EffectiveAISummaryModel(), nil)
 		pinnedContext = func(context.Context) (string, error) {
 			entries, loadErr := repo.AllWithPaths()
@@ -616,7 +617,7 @@ func (s *Service) contextNote(cfg *config.Config, runContext *RunContext) string
 	if runContext.AdrID == "" || s.projectRoot == "" {
 		return viewNote
 	}
-	repo := adr.NewFSAdrRepository(cfg.AdrDirAbs(s.projectRoot))
+	repo := adrstore.NewFSAdrRepository(cfg.AdrDirAbs(s.projectRoot))
 	a, _, err := repo.GetByUUID(runContext.AdrID)
 	if err != nil || a == nil {
 		return viewNote
@@ -1000,7 +1001,7 @@ func buildRunNotes(cfg *config.Config, projectRoot string, tools []TurnTool) *Ru
 	if cfg == nil || projectRoot == "" {
 		return nil
 	}
-	repo := adr.NewFSAdrRepository(cfg.AdrDirAbs(projectRoot))
+	repo := adrstore.NewFSAdrRepository(cfg.AdrDirAbs(projectRoot))
 	entries, err := repo.AllWithPaths()
 	if err != nil {
 		return nil
@@ -1068,7 +1069,7 @@ func buildRunNotes(cfg *config.Config, projectRoot string, tools []TurnTool) *Ru
 
 // runNoteChains emits at most two direct supersession relations touching the
 // notes' ADRs, using titles for readability.
-func runNoteChains(repo *adr.FSAdrRepository, entries []*adr.FSAdr, notes *RunNotes) []string {
+func runNoteChains(repo *adrstore.FSAdrRepository, entries []*adrstore.FSAdr, notes *RunNotes) []string {
 	adrs := make([]*adr.ADR, len(entries))
 	filenames := make(map[string]string, len(entries))
 	titles := make(map[string]string, len(entries))

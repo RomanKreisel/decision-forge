@@ -8,7 +8,7 @@ import (
 	"os/exec"
 
 	"github.com/romankreisel/decision-forge/apps/cli/internal/ops"
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/spf13/cobra"
@@ -89,6 +89,6 @@ func resolveProjectFromCmd(cmd *cobra.Command) (*ops.Project, error) {
 		return nil, fmt.Errorf("adr_dir %q resolves outside project root", cfg.AdrDir)
 	}
 
-	repo := adr.NewFSAdrRepository(adrDir)
+	repo := adrstore.NewFSAdrRepository(adrDir)
 	return &ops.Project{Root: projectRoot, AdrDir: adrDir, Config: cfg, Repo: repo}, nil
 }

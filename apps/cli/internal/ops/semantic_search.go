@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
@@ -191,7 +192,7 @@ func embeddingConfigMessage(text string) bool {
 func organizeSemanticCandidates(ctx context.Context, projectRoot string, cfg *config.Config, rt *aiRuntime, query string, candidates *rag.SearchResult, searchModel string, opts semanticSearchOptions) (*semanticSearchResult, error) {
 	refs := make(map[string]string, len(candidates.Hits))
 	labels := make(map[string][]string, len(candidates.Hits))
-	repo := adr.NewFSAdrRepository(cfg.AdrDirAbs(projectRoot))
+	repo := adrstore.NewFSAdrRepository(cfg.AdrDirAbs(projectRoot))
 	for _, hit := range candidates.Hits {
 		refs[hit.ID] = adrReferenceFor(repo, hit.ID)
 		if entry, _, err := repo.GetByUUID(hit.ID); err == nil {
@@ -221,7 +222,7 @@ func organizeSemanticCandidates(ctx context.Context, projectRoot string, cfg *co
 // concurrently first; ADRs outside the status filter are never included.
 func runSummaryFallback(ctx context.Context, projectRoot string, cfg *config.Config, rt *aiRuntime, query string, statuses []string, searchModel string, opts semanticSearchOptions, embeddingErr error) (*semanticSearchResult, error) {
 	adrDir := cfg.AdrDirAbs(projectRoot)
-	repo := adr.NewFSAdrRepository(adrDir)
+	repo := adrstore.NewFSAdrRepository(adrDir)
 	entries, err := repo.AllWithPaths()
 	if err != nil {
 		return nil, newSemanticSearchError(semanticErrorKindFallbackFailed, "semantic search is unavailable: read ADRs for the summary fallback: "+sanitizeTestDetail(err.Error(), rt.Key))
@@ -232,7 +233,7 @@ func runSummaryFallback(ctx context.Context, projectRoot string, cfg *config.Con
 	}
 	allStatuses := len(statusFilter) == 0
 	statusCounts := make(map[string]int)
-	eligible := make([]*adr.FSAdr, 0, len(entries))
+	eligible := make([]*adrstore.FSAdr, 0, len(entries))
 	for _, entry := range entries {
 		statusCounts[entry.Frontmatter.Status]++
 		if allStatuses || statusFilter[entry.Frontmatter.Status] {
@@ -313,7 +314,7 @@ func runSummaryFallback(ctx context.Context, projectRoot string, cfg *config.Con
 	return result, nil
 }
 
-func adrReferenceForEntry(entry *adr.FSAdr) string {
+func adrReferenceForEntry(entry *adrstore.FSAdr) string {
 	if parsed, ok := adr.ParseAdrFilename(filepath.Base(entry.Path)); ok {
 		return parsed.String()
 	}

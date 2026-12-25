@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"uuid"
@@ -16,14 +16,14 @@ import (
 
 const toolTestPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
-func newAttachmentRegistry(t *testing.T, repo *adr.FSAdrRepository, mode string) (*Registry, *changes.Store, *adr.AttachmentStore) {
+func newAttachmentRegistry(t *testing.T, repo *adrstore.FSAdrRepository, mode string) (*Registry, *changes.Store, *adrstore.AttachmentStore) {
 	t.Helper()
 	root := filepath.Dir(repo.Dir())
 	store := changes.NewStore(root)
-	attachmentStore := adr.NewAttachmentStore(repo.Dir(), 10<<20)
+	attachmentStore := adrstore.NewAttachmentStore(repo.Dir(), 10<<20)
 	registry := NewRegistry(Deps{
-		Repo:        func() (*adr.FSAdrRepository, error) { return repo, nil },
-		Attachments: func() (*adr.AttachmentStore, error) { return attachmentStore, nil },
+		Repo:        func() (*adrstore.FSAdrRepository, error) { return repo, nil },
+		Attachments: func() (*adrstore.AttachmentStore, error) { return attachmentStore, nil },
 		Changes:     store,
 		Targets:     changes.NewRepositoryTargets(repo, nil),
 		Run:         RunInfo{Mode: mode},

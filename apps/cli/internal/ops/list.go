@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"gopkg.in/yaml.v3"
 )
 
@@ -69,7 +70,7 @@ func RunList(env Env, opts ListOptions) error {
 		if err != nil {
 			return err
 		}
-		inventory, err := adr.NewAttachmentStore(repo.Dir(), 0).Inventory()
+		inventory, err := adrstore.NewAttachmentStore(repo.Dir(), 0).Inventory()
 		if err != nil {
 			return err
 		}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 	"github.com/romankreisel/decision-forge/pkg/api"
@@ -35,7 +36,7 @@ func newAITestServer(t *testing.T, contents string, opts ...APIHandlerOption) *a
 	if err != nil {
 		t.Fatalf("load startup config: %v", err)
 	}
-	repo := adr.NewFSAdrRepository(startup.AdrDirAbs(root))
+	repo := adrstore.NewFSAdrRepository(startup.AdrDirAbs(root))
 	store := secrets.NewMemoryStore()
 	base := []APIHandlerOption{WithProjectConfig(root), WithSecretStore(store)}
 	handler := NewAPIHandler(repo, append(base, opts...)...)

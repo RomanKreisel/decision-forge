@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/api"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
@@ -38,7 +39,7 @@ func newProjectServer(t *testing.T, configContents string) *projectServer {
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	repo := adr.NewFSAdrRepository(startup.AdrDirAbs(root))
+	repo := adrstore.NewFSAdrRepository(startup.AdrDirAbs(root))
 	handler := NewAPIHandler(repo,
 		WithProjectConfig(root),
 		WithSecretStore(secrets.NewMemoryStore()),
@@ -59,7 +60,7 @@ func (p *projectServer) createADR(t *testing.T, id, title, body string) {
 
 func (p *projectServer) createADRStatus(t *testing.T, id, title, body, status string) {
 	t.Helper()
-	_, err := adr.NewFSAdrRepository(p.adrDir).Create(&adr.ADR{
+	_, err := adrstore.NewFSAdrRepository(p.adrDir).Create(&adr.ADR{
 		Frontmatter: adr.Frontmatter{ID: id, Status: status, Date: "2026-11-01", DecisionMakers: []adr.RoleMember{{Name: "A", Email: "a@example.com"}}},
 		Title:       title,
 		Body:        body,

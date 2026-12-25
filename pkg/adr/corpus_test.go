@@ -13,6 +13,21 @@ type spyRepo struct {
 	allCalls int
 }
 
+type indexedFixtureRepo struct{ spyRepo }
+
+func (r *indexedFixtureRepo) AllIndexed() ([]*ADR, map[string]bool, error) {
+	return r.adrs, map[string]bool{}, nil
+}
+
+func fixtureADRs() []*ADR {
+	return []*ADR{
+		makeADR("1b44c84e-f70e-4d73-8d91-bbc97dca6e9b", "Go for Backend and CLI"),
+		makeADR("8a0de2ea-df9c-42b1-9d8f-a018989b425f", "Angular with Signals for Frontend"),
+		makeADR("1ca8b748-a82e-4a23-8366-1e787956989d", "CLI Scope and Local Server Pattern"),
+		makeADR("00000000-0000-4000-8000-000000000000", "Some ADR"),
+	}
+}
+
 func (s *spyRepo) All() ([]*ADR, error) {
 	s.allCalls++
 	return s.adrs, nil
@@ -44,8 +59,7 @@ func makeADR(id, title string) *ADR {
 }
 
 func TestNewCorpus(t *testing.T) {
-	dir := setupOrgDir(t)
-	repo := NewFSAdrRepository(dir)
+	repo := &indexedFixtureRepo{spyRepo{adrs: fixtureADRs()}}
 
 	c, err := NewCorpus(repo)
 	if err != nil {
@@ -94,8 +108,7 @@ func TestNewCorpus_SkipsEmptyIDs(t *testing.T) {
 }
 
 func TestCorpus_ResolveByUUIDPrefix(t *testing.T) {
-	dir := setupOrgDir(t)
-	repo := NewFSAdrRepository(dir)
+	repo := &indexedFixtureRepo{spyRepo{adrs: fixtureADRs()}}
 
 	c, err := NewCorpus(repo)
 	if err != nil {
@@ -196,8 +209,7 @@ func TestCorpus_ShortID(t *testing.T) {
 }
 
 func TestCorpus_ShortIDs_AreUnique(t *testing.T) {
-	dir := setupOrgDir(t)
-	repo := NewFSAdrRepository(dir)
+	repo := &indexedFixtureRepo{spyRepo{adrs: fixtureADRs()}}
 
 	c, err := NewCorpus(repo)
 	if err != nil {

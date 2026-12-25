@@ -13,6 +13,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/api"
 	"github.com/romankreisel/decision-forge/pkg/config"
@@ -47,7 +48,7 @@ type exportSnapshot struct {
 	projectRoot string
 	adrDir      string
 	cfg         *config.Config
-	entries     []*adr.FSAdr
+	entries     []*adrstore.FSAdr
 	adrs        []*adr.ADR
 	paths       map[string]string
 	graph       *adr.ReferenceGraph

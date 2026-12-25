@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
@@ -79,12 +80,12 @@ func RestoreOpForContent(chain *Chain, record *Record, content string) RestoreOp
 
 // RepositoryTargets adapts the ADR repository and template store.
 type RepositoryTargets struct {
-	repo      *adr.FSAdrRepository
+	repo      *adrstore.FSAdrRepository
 	templates *adrtemplate.Store
 }
 
 // NewRepositoryTargets wires the production target store.
-func NewRepositoryTargets(repo *adr.FSAdrRepository, templates *adrtemplate.Store) *RepositoryTargets {
+func NewRepositoryTargets(repo *adrstore.FSAdrRepository, templates *adrtemplate.Store) *RepositoryTargets {
 	return &RepositoryTargets{repo: repo, templates: templates}
 }
 
@@ -173,12 +174,12 @@ func (t *RepositoryTargets) ValidateRestoreSet(ops []RestoreOp) error {
 
 // validateRestoreCorpus applies ops to a copy of base and checks the resulting
 // identity. It never mutates the loaded entries.
-func (t *RepositoryTargets) validateRestoreCorpus(base []*adr.FSAdr, ops []RestoreOp) error {
+func (t *RepositoryTargets) validateRestoreCorpus(base []*adrstore.FSAdr, ops []RestoreOp) error {
 	sim, err := t.applyRestoreOps(base, ops)
 	if err != nil {
 		return err
 	}
-	if err := adr.EnsureWritableCorpus(sim); err != nil {
+	if err := adrstore.EnsureWritableCorpus(sim); err != nil {
 		return &BlockedError{Reason: err.Error()}
 	}
 	return nil
@@ -224,12 +225,12 @@ func (t *RepositoryTargets) RestoreWarnings(ops []RestoreOp) []string {
 }
 
 // attachmentStore resolves an attachment path against the repository root.
-func (t *RepositoryTargets) attachmentStore(path string) (adr.AttachmentRef, *adr.AttachmentStore, error) {
+func (t *RepositoryTargets) attachmentStore(path string) (adr.AttachmentRef, *adrstore.AttachmentStore, error) {
 	ref, ok := adr.ParseAttachmentRef(path)
 	if !ok {
 		return adr.AttachmentRef{}, nil, fmt.Errorf("invalid attachment path %q", path)
 	}
-	return ref, adr.NewAttachmentStore(t.repo.Dir(), 0), nil
+	return ref, adrstore.NewAttachmentStore(t.repo.Dir(), 0), nil
 }
 
 // ReadAttachment returns the base64 bytes and hash of one attachment.
@@ -288,8 +289,8 @@ func (t *RepositoryTargets) DeleteAttachment(path, ifMatch string) error {
 
 // applyRestoreOps applies ops to a copy of base without mutating the loaded
 // entries and returns the simulated corpus.
-func (t *RepositoryTargets) applyRestoreOps(base []*adr.FSAdr, ops []RestoreOp) ([]*adr.FSAdr, error) {
-	sim := append([]*adr.FSAdr(nil), base...)
+func (t *RepositoryTargets) applyRestoreOps(base []*adrstore.FSAdr, ops []RestoreOp) ([]*adrstore.FSAdr, error) {
+	sim := append([]*adrstore.FSAdr(nil), base...)
 	for _, op := range ops {
 		index := -1
 		for i, entry := range sim {
@@ -316,7 +317,7 @@ func (t *RepositoryTargets) applyRestoreOps(base []*adr.FSAdr, ops []RestoreOp) 
 			return nil, err
 		}
 		if index >= 0 {
-			sim[index] = &adr.FSAdr{ADR: *parsed, Path: sim[index].Path}
+			sim[index] = &adrstore.FSAdr{ADR: *parsed, Path: sim[index].Path}
 			continue
 		}
 		for _, entry := range sim {
@@ -324,7 +325,7 @@ func (t *RepositoryTargets) applyRestoreOps(base []*adr.FSAdr, ops []RestoreOp) 
 				return nil, &BlockedError{Reason: fmt.Sprintf("restore ADR %s: %s is occupied by %s", op.ADRUUID, filepath.Base(path), entry.Frontmatter.ID)}
 			}
 		}
-		sim = append(sim, &adr.FSAdr{ADR: *parsed, Path: path})
+		sim = append(sim, &adrstore.FSAdr{ADR: *parsed, Path: path})
 	}
 	return sim, nil
 }

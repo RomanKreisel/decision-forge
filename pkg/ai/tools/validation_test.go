@@ -7,22 +7,22 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
 func writeToolDeps(
 	t *testing.T,
-	repo *adr.FSAdrRepository,
+	repo *adrstore.FSAdrRepository,
 	cfg *config.Config,
-	attachments func() (*adr.AttachmentStore, error),
+	attachments func() (*adrstore.AttachmentStore, error),
 ) (Deps, *changes.Store) {
 	t.Helper()
 	root := filepath.Dir(repo.Dir())
 	store := changes.NewStore(root)
 	return Deps{
-		Repo:        func() (*adr.FSAdrRepository, error) { return repo, nil },
+		Repo:        func() (*adrstore.FSAdrRepository, error) { return repo, nil },
 		Attachments: attachments,
 		Config:      func() (*config.Config, error) { return cfg, nil },
 		ProjectRoot: func() (string, error) { return root, nil },
@@ -66,8 +66,8 @@ func TestUpdateAdrToolRefusesLabelsOutsideProjectTaxonomy(t *testing.T) {
 func TestUpdateAdrToolChecksProjectAttachmentInventory(t *testing.T) {
 	const id = "11111111-1111-4111-8111-111111111111"
 	repo, _ := toolRepo(t)
-	store := adr.NewAttachmentStore(repo.Dir(), 0)
-	deps, changesStore := writeToolDeps(t, repo, nil, func() (*adr.AttachmentStore, error) { return store, nil })
+	store := adrstore.NewAttachmentStore(repo.Dir(), 0)
+	deps, changesStore := writeToolDeps(t, repo, nil, func() (*adrstore.AttachmentStore, error) { return store, nil })
 	tool, ok := NewRegistry(deps).Get(Namespace + "update_adr")
 	if !ok {
 		t.Fatal("update_adr tool is not registered")

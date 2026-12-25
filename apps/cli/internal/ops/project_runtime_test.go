@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
@@ -16,7 +16,7 @@ func (r *recordingWatcherDirs) SetDirs(dirs []string) { r.last = append([]string
 
 func TestProjectRuntimeReusesRepoUntilConfigChanges(t *testing.T) {
 	root, orgDir := setupProject(t)
-	handler := NewAPIHandler(adr.NewFSAdrRepository(orgDir), WithProjectConfig(root))
+	handler := NewAPIHandler(adrstore.NewFSAdrRepository(orgDir), WithProjectConfig(root))
 
 	repo1, err := handler.projectRepo()
 	if err != nil {
@@ -56,7 +56,7 @@ func TestProjectRuntimeReusesRepoUntilConfigChanges(t *testing.T) {
 
 func TestApplyRuntimeConfigChangeInvalidatesChatAndUpdatesWatcher(t *testing.T) {
 	root, _ := setupProject(t)
-	handler := NewAPIHandler(adr.NewFSAdrRepository(filepath.Join(root, "docs", "adr")), WithProjectConfig(root))
+	handler := NewAPIHandler(adrstore.NewFSAdrRepository(filepath.Join(root, "docs", "adr")), WithProjectConfig(root))
 	watcher := &recordingWatcherDirs{}
 	handler.setWatcherDirs(watcher)
 	handler.chat = &chatWiring{}

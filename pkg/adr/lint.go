@@ -64,7 +64,7 @@ func buildCorpusIndex(adrs []*ADR, filenames map[string]bool, attachments Attach
 			key := strings.ToLower(a.Frontmatter.ID)
 			idx.byUUID[key] = append(idx.byUUID[key], a)
 		}
-		if key := normalizeTitle(a.Title); key != "" {
+		if key := NormalizeTitle(a.Title); key != "" {
 			idx.byTitle[key] = append(idx.byTitle[key], a)
 		}
 		if filenames == nil {
@@ -91,18 +91,18 @@ func adrCanonicalFilename(a *ADR) (string, bool) {
 	if a.Frontmatter.ID == "" {
 		return "", false
 	}
-	kebab := toKebab(a.Title)
+	kebab := KebabCase(a.Title)
 	if kebab == "" {
 		return "", false
 	}
 	return kebab + "_" + a.Frontmatter.ID + ".md", true
 }
 
-// normalizeTitle returns the comparison key for duplicate-title detection:
+// NormalizeTitle returns the comparison key for duplicate-title detection:
 // the title with surrounding whitespace removed and case folded, so titles that
 // differ only in capitalization or padding still count as the same title.
 // Empty titles are not comparable; titleRequired reports those instead.
-func normalizeTitle(title string) string {
+func NormalizeTitle(title string) string {
 	return strings.ToLower(strings.TrimSpace(title))
 }
 
@@ -110,7 +110,7 @@ func normalizeTitle(title string) string {
 // uses. The ADR itself is excluded so an update that keeps its own title stays
 // clean; a second ADR with the same title is always an error.
 func lintDuplicateTitle(idx corpusIndex, a *ADR) []Finding {
-	key := normalizeTitle(a.Title)
+	key := NormalizeTitle(a.Title)
 	if key == "" {
 		return nil
 	}
@@ -165,7 +165,7 @@ func lintRefTarget(idx corpusIndex, ref AdrRef, field, target string) []Finding 
 			Message:  fmt.Sprintf("reference %q matches %d ADRs in this corpus", target, len(targets)),
 		}}
 	}
-	currentSlug := toKebab(targets[0].Title)
+	currentSlug := KebabCase(targets[0].Title)
 	if currentSlug != ref.Slug {
 		return []Finding{{
 			Severity: SeverityWarning,
@@ -250,7 +250,7 @@ func lintBodyLinks(idx corpusIndex, a *ADR) []Finding {
 				title := id
 				if len(targets) > 0 {
 					title = targets[0].Title
-					if slug := toKebab(title); slug != "" {
+					if slug := KebabCase(title); slug != "" {
 						suggestion = fmt.Sprintf("use adr://%s/%s.md instead", id, slug)
 					}
 				}
@@ -322,6 +322,12 @@ func stripCodeFences(body string) string {
 // has at least one finding, ordered by index.
 func LintAll(adrs []*ADR) []ADRFindings {
 	return lintAllWithIndex(adrs, newCorpusIndex(adrs, nil))
+}
+
+// LintAllWithFilenames runs the corpus lint using the exact on-disk filenames
+// (lowercased) so hand-authored title slugs resolve like they do on disk.
+func LintAllWithFilenames(adrs []*ADR, filenames map[string]bool) []ADRFindings {
+	return lintAllWithIndex(adrs, newCorpusIndex(adrs, filenames))
 }
 
 // LintAllWithAttachments runs the corpus lint with the on-disk attachment

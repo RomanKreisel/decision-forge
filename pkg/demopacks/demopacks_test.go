@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 )
 
 // install writes one pack's ADRs into dir, exactly as the CLI seeding does.
@@ -29,12 +30,12 @@ func install(t *testing.T, pack Pack, dir string) []string {
 
 // loadCorpus installs the pack into a scratch directory and loads it through
 // the same repository the CLI and API use, so filename checks participate.
-func loadCorpus(t *testing.T, pack Pack) (*adr.Corpus, []*adr.FSAdr) {
+func loadCorpus(t *testing.T, pack Pack) (*adr.Corpus, []*adrstore.FSAdr) {
 	t.Helper()
 	dir := t.TempDir()
 	install(t, pack, dir)
 
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	entries, diagnostics, err := repo.LoadWithDiagnostics()
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -142,7 +143,7 @@ func assertLengthTiers(t *testing.T, pack Pack, lengths []int) {
 
 // assertSupersessionChains verifies that every superseded ADR points at an
 // existing ADR and that chains terminate without cycles.
-func assertSupersessionChains(t *testing.T, pack Pack, entries []*adr.FSAdr, byUUID map[string]*adr.ADR) {
+func assertSupersessionChains(t *testing.T, pack Pack, entries []*adrstore.FSAdr, byUUID map[string]*adr.ADR) {
 	t.Helper()
 	superseded := 0
 	for _, entry := range entries {

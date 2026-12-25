@@ -2,7 +2,6 @@ package adr
 
 import (
 	"net/url"
-	"path/filepath"
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
@@ -158,13 +157,13 @@ func resolveGraphDestination(destination string, ids map[string]bool, filenames 
 		}
 		return "", "", false
 	}
-	if ref, ok := ParseAdrFilename(filepath.Base(d)); ok {
+	if ref, ok := ParseAdrFilename(baseName(d)); ok {
 		if ids[ref.UUID] {
 			return ref.UUID, anchor, true
 		}
 		return "", "", false
 	}
-	if id, ok := filenames[strings.ToLower(filepath.Base(d))]; ok {
+	if id, ok := filenames[strings.ToLower(baseName(d))]; ok {
 		return id, anchor, true
 	}
 	return "", "", false
