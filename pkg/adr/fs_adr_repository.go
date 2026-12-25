@@ -191,38 +191,14 @@ func (r *FSAdrRepository) bodyLookup(override *ADR) (SlugLookup, error) {
 }
 
 // normalizeReferences rewrites body links and supersededBy to their relative
-// on-disk forms so every writer (CLI, API, future AI tools) stores text that
-// works when the file is opened directly in any Markdown viewer.
+// on-disk forms so every writer (CLI, API, AI tools) stores text that works
+// when the file is opened directly in any Markdown viewer.
 func (r *FSAdrRepository) normalizeReferences(a *ADR) error {
 	lookup, err := r.bodyLookup(a)
 	if err != nil {
 		return fmt.Errorf("load corpus for reference normalization: %w", err)
 	}
-	if r.bodyLinkAdapter != nil {
-		a.Body = r.bodyLinkAdapter.Relativize(a.Body, lookup)
-
-		// The stored form must stay readable outside the tool. Any adr:// link
-		// that could not be mapped (unknown UUID, malformed reference) would be
-		// a dead link in a plain Markdown viewer, so reject the write.
-		var unresolved []string
-		bodylinks.Scan(a.Body, func(m bodylinks.LinkMatch) {
-			if strings.HasPrefix(strings.ToLower(m.Destination), "adr://") {
-				unresolved = append(unresolved, m.Destination)
-			}
-		})
-		if len(unresolved) > 0 {
-			return fmt.Errorf("%w: %s", ErrUnresolvedBodyLink, strings.Join(unresolved, ", "))
-		}
-	}
-
-	if strings.TrimSpace(a.Frontmatter.SupersededBy) != "" {
-		normalized, ok := RelativizeSupersededBy(a.Frontmatter.SupersededBy, lookup)
-		if !ok {
-			return fmt.Errorf("%w: %q", ErrUnresolvedSupersededBy, a.Frontmatter.SupersededBy)
-		}
-		a.Frontmatter.SupersededBy = normalized
-	}
-	return nil
+	return NormalizeReferences(a, lookup, r.bodyLinkAdapter)
 }
 
 func (r *FSAdrRepository) load() ([]*FSAdr, error) {

@@ -12,7 +12,9 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
+	"github.com/romankreisel/decision-forge/pkg/app"
 	"github.com/romankreisel/decision-forge/pkg/changes"
+	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
@@ -299,13 +301,22 @@ func applyAdrChanges(ctx context.Context, deps Deps, args adrChangeSetArgs) (age
 		}
 		return agent.ToolResult{}, err
 	}
-	findings := lintPlanned(repo, plan)
-	if hasErrorFinding(findings) {
+	inventory, err := attachmentInventory(deps)
+	if err != nil {
+		return agent.ToolResult{}, err
+	}
+	results, err := app.LintDrafts(repo, app.DraftsFromChangeSet(plan), inventory, allowedLabels(deps))
+	if err != nil {
+		return agent.ToolResult{}, err
+	}
+	var findings []adr.Finding
+	for _, result := range results {
+		findings = append(findings, result...)
+	}
+	if app.HasBlockingError(findings) {
 		var lines []string
-		for _, finding := range findings {
-			if finding.Severity == adr.SeverityError {
-				lines = append(lines, fmt.Sprintf("- [%s] %s (%s)", finding.Severity, finding.Message, finding.Code))
-			}
+		for _, finding := range app.BlockingErrors(findings) {
+			lines = append(lines, fmt.Sprintf("- [%s] %s (%s)", finding.Severity, finding.Message, finding.Code))
 		}
 		return agent.ToolResult{}, fmt.Errorf("validation refused the change:\n%s", strings.Join(lines, "\n"))
 	}
@@ -388,7 +399,16 @@ func applyAdrChanges(ctx context.Context, deps Deps, args adrChangeSetArgs) (age
 	if deps.Run.Notifier != nil {
 		deps.Run.Notifier.ChangeApplied(event)
 	}
-	result := changeResult(event, findings, "The app recorded this change; the user can undo it.")
+	// Blocking findings already returned above; the applied result carries the
+	// remaining warnings. Non-blocking filename and attachment errors are
+	// written and reported by the corpus fixer and the attachment store.
+	var warnings []adr.Finding
+	for _, finding := range findings {
+		if finding.Severity == adr.SeverityWarning {
+			warnings = append(warnings, finding)
+		}
+	}
+	result := changeResult(event, warnings, "The app recorded this change; the user can undo it.")
 	result.Target = changeTarget(repo, args, plan)
 	return result, nil
 }
@@ -562,44 +582,36 @@ func uuidParse(value string) (string, error) {
 	return parsed.String(), nil
 }
 
-func lintPlanned(repo *adr.FSAdrRepository, plan *adr.ChangeSetPlan) []adr.Finding {
-	corpus, err := adr.NewCorpus(repo)
+// attachmentInventory reads the project's attachment inventory for lint. A
+// missing resolver or store yields an empty inventory, which skips the
+// attachment-presence rule.
+func attachmentInventory(deps Deps) (adr.AttachmentInventory, error) {
+	if deps.Attachments == nil {
+		return adr.AttachmentInventory{}, nil
+	}
+	store, err := deps.Attachments()
 	if err != nil {
-		var findings []adr.Finding
-		for _, a := range plan.Resulting {
-			findings = append(findings, adr.Validate(a)...)
-		}
-		return findings
+		return adr.AttachmentInventory{}, fmt.Errorf("read attachment store: %w", err)
 	}
-	var findings []adr.Finding
-	for i, a := range plan.Resulting {
-		also := make([]*adr.ADR, 0, len(plan.Resulting)-1)
-		for j, other := range plan.Resulting {
-			if i != j {
-				also = append(also, other)
-			}
-		}
-		findings = append(findings, adr.LintInFlightWith(corpus, a, planReplace(plan, a), also)...)
+	if store == nil {
+		return adr.AttachmentInventory{}, nil
 	}
-	return findings
+	inventory, err := store.Inventory()
+	if err != nil {
+		return adr.AttachmentInventory{}, fmt.Errorf("read attachment inventory: %w", err)
+	}
+	return inventory, nil
 }
 
-func planReplace(plan *adr.ChangeSetPlan, a *adr.ADR) bool {
-	for _, file := range plan.Files {
-		if strings.EqualFold(file.UUID, a.Frontmatter.ID) {
-			return file.Operation == adr.OpUpdate
+// allowedLabels resolves the project's label taxonomy; a missing config falls
+// back to the built-in default, matching the HTTP adapter.
+func allowedLabels(deps Deps) []string {
+	if deps.Config != nil {
+		if cfg, err := deps.Config(); err == nil && cfg != nil {
+			return cfg.EffectiveLabels()
 		}
 	}
-	return false
-}
-
-func hasErrorFinding(findings []adr.Finding) bool {
-	for _, finding := range findings {
-		if finding.Severity == adr.SeverityError {
-			return true
-		}
-	}
-	return false
+	return config.DefaultLabels()
 }
 
 func checkDirtyTarget(ctx context.Context, deps Deps, plan *adr.ChangeSetPlan) error {

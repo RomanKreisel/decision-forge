@@ -2056,6 +2056,26 @@ test.describe('HTTP API contract', () => {
     }
   });
 
+  test('an AI create with a label outside the project taxonomy is refused', async () => {
+    const GUARDED = '77777777-7777-4777-8777-777777777777';
+    await deleteIfExists(GUARDED);
+    await enableFakeChat();
+    try {
+      const turn = await postChatTurn('label-guard: create with an undefined label', { mode: 'edit' });
+      expect(turn.status, JSON.stringify(turn.body)).toBe(200);
+      const finished = (turn.body ?? []).find(event =>
+        event.type === 'tool.finished' && event.toolName === 'decision-forge.create_adr',
+      );
+      expect(finished?.toolOk).toBe(false);
+      expect(finished?.toolError).toContain('unknownLabel');
+      expect((await getAdr(GUARDED)).status).toBe(404);
+      expect((turn.body ?? []).some(event => event.type === 'change.applied')).toBe(false);
+    } finally {
+      await clearChatHistory();
+      await deleteIfExists(GUARDED);
+    }
+  });
+
   test('clearing the conversation settles every pending change and keeps the content', async () => {
     await seedTarget(EDIT_TARGET, 'E2E chat edit target');
     await enableFakeChat();

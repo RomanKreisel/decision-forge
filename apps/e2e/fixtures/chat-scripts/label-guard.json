@@ -1,0 +1,21 @@
+{
+  "trigger": "label-guard",
+  "steps": [
+    {
+      "tool": "decision-forge.create_adr",
+      "args": {
+        "id": "77777777-7777-4777-8777-777777777777",
+        "title": "Guard label decision",
+        "status": "proposed",
+        "body": "## Context\n\nThe AI tried to apply a label outside the project taxonomy.\n",
+        "labels": ["NotAProjectLabel"],
+        "decision-makers": [
+          { "name": "E2E Bot", "email": "bot@example.com" }
+        ],
+        "summary": "Try an undefined label"
+      }
+    }
+  ],
+  "finalText": "I could not create the ADR with an undefined label.",
+  "usage": { "promptTokens": 180, "completionTokens": 60, "totalTokens": 240 }
+}

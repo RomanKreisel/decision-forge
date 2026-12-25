@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"uuid"
-
-	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
 )
 
 // PlanChangeSet renders and validates a set of ADR writes without touching the
@@ -205,24 +203,7 @@ func (r *FSAdrRepository) PlanChangeSet(changes []Change) (*ChangeSetPlan, error
 // normalizePlannedReferences is normalizeReferences against an explicit
 // lookup instead of the current on-disk corpus, so an in-set create resolves.
 func (r *FSAdrRepository) normalizePlannedReferences(a *ADR, lookup SlugLookup) error {
-	if r.bodyLinkAdapter != nil {
-		a.Body = r.bodyLinkAdapter.Relativize(a.Body, lookup)
-		var unresolved []string
-		for _, dest := range scanBodyAdrRefs(a.Body) {
-			unresolved = append(unresolved, dest)
-		}
-		if len(unresolved) > 0 {
-			return fmt.Errorf("%w: %s", ErrUnresolvedBodyLink, strings.Join(unresolved, ", "))
-		}
-	}
-	if strings.TrimSpace(a.Frontmatter.SupersededBy) != "" {
-		normalized, ok := RelativizeSupersededBy(a.Frontmatter.SupersededBy, lookup)
-		if !ok {
-			return fmt.Errorf("%w: %q", ErrUnresolvedSupersededBy, a.Frontmatter.SupersededBy)
-		}
-		a.Frontmatter.SupersededBy = normalized
-	}
-	return nil
+	return NormalizeReferences(a, lookup, r.bodyLinkAdapter)
 }
 
 // slugOfFilename returns the title slug portion of "<slug>_<uuid>.md".
@@ -232,16 +213,4 @@ func slugOfFilename(path string) string {
 		return slug
 	}
 	return base
-}
-
-// scanBodyAdrRefs lists adr:// destinations left in a body after relativizing.
-func scanBodyAdrRefs(body string) []string {
-	var out []string
-	bodylinks.Scan(body, func(m bodylinks.LinkMatch) {
-		if strings.HasPrefix(strings.ToLower(m.Destination), "adr://") &&
-			!strings.HasPrefix(strings.ToLower(m.Destination), "adr://attachment/") {
-			out = append(out, m.Destination)
-		}
-	})
-	return out
 }
