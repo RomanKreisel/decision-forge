@@ -3,16 +3,16 @@ module github.com/romankreisel/decision-forge
 go 1.27.5
 
 require (
-	github.com/air-verse/air v1.67.7
+	github.com/air-verse/air v1.68.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/hexops/gotextdiff v1.0.3
 	github.com/mgechev/revive v1.17.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/spf13/cobra v1.10.2
-	github.com/yuin/goldmark/v2 v2.2.0
+	github.com/yuin/goldmark/v2 v2.2.1
 	github.com/zalando/go-keyring v0.2.9
-	github.com/zkrebbekx/go-mermaid v0.1.6
+	github.com/zkrebbekx/go-mermaid v0.1.7
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	gopkg.in/yaml.v3 v3.0.1
