@@ -6,5 +6,6 @@
 package tools
 
 import (
+	_ "github.com/air-verse/air"
 	_ "github.com/mgechev/revive"
 )

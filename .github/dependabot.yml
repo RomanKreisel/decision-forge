@@ -1,11 +1,19 @@
 version: 2
 updates:
+  # Cooldowns delay version updates only; security updates are never delayed.
   - package-ecosystem: gomod
     directory: /
     target-branch: main
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    cooldown:
+      default-days: 5
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 3
     groups:
       go-minor-patch:
         patterns:
@@ -20,6 +28,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    cooldown:
+      default-days: 5
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 3
     groups:
       root-npm-minor-patch:
         patterns:
@@ -34,15 +49,42 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    cooldown:
+      default-days: 5
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 3
     # TypeScript 7 is blocked by peer ranges in @angular/build and
     # typescript-eslint. tools/check-dependabot-ignores.mjs fails CI when those
-    # ranges accept TypeScript 7.x so this ignore (and the rule in
+    # ranges accept TypeScript 7.x so this ignore (and the matching rule in
     # .github/dependabot-ignore-guard.json) are removed at that point.
     ignore:
       - dependency-name: typescript
         update-types:
           - version-update:semver-major
     groups:
+      # Lockstep families are listed before the catch-all group: Dependabot
+      # assigns a dependency to the first group it matches. A major upgrade of
+      # any family then arrives as one mergeable PR instead of an unmergeable
+      # set of single-package PRs (Angular packages require matching majors).
+      angular:
+        patterns:
+          - "@angular/*"
+          - angular-eslint
+      codemirror:
+        patterns:
+          - "@codemirror/*"
+          - codemirror
+      milkdown:
+        patterns:
+          - "@milkdown/*"
+      eslint:
+        patterns:
+          - eslint
+          - "@eslint/js"
+          - typescript-eslint
       web-ui-minor-patch:
         patterns:
           - "*"
@@ -56,15 +98,28 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    cooldown:
+      default-days: 5
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 3
     # TypeScript 7 is blocked by typescript-eslint's peer range.
     # tools/check-dependabot-ignores.mjs fails CI when that range accepts
-    # TypeScript 7.x so this ignore (and the rule in
+    # TypeScript 7.x so this ignore (and the matching rule in
     # .github/dependabot-ignore-guard.json) are removed at that point.
     ignore:
       - dependency-name: typescript
         update-types:
           - version-update:semver-major
     groups:
+      # See the lockstep note for /apps/web-ui.
+      eslint:
+        patterns:
+          - eslint
+          - "@eslint/js"
+          - typescript-eslint
       e2e-minor-patch:
         patterns:
           - "*"
@@ -78,6 +133,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    # github-actions only supports default-days (not SemVer-bucketed cooldowns).
+    cooldown:
+      default-days: 5
     groups:
       actions-minor-patch:
         patterns:
