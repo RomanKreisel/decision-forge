@@ -371,6 +371,19 @@ func (r *FSAdrRepository) ApplyChanges(added, changed, removed []string) error {
 			continue
 		}
 		entries, diagnostics = removeSnapshotPath(entries, diagnostics, path)
+		// A fast delete-and-recreate between watcher polls can deliver Removed
+		// while the path already exists again (for example two API writes
+		// replacing the same ADR). Treat that as a change instead of dropping
+		// a live entry and leaving a 404 window until the next poll.
+		if _, statErr := adrOps.statWithinRoot(r.dir, path); statErr == nil {
+			next, diag := r.snapshotEntryAt(path)
+			if next != nil {
+				entries = append(entries, next)
+			}
+			if diag != nil {
+				diagnostics = append(diagnostics, *diag)
+			}
+		}
 	}
 	for _, raw := range changed {
 		path := r.resolveChangePath(raw)
@@ -384,6 +397,10 @@ func (r *FSAdrRepository) ApplyChanges(added, changed, removed []string) error {
 		changedSet[key] = true
 		entries, diagnostics = removeSnapshotPath(entries, diagnostics, path)
 		next, diag := r.snapshotEntryAt(path)
+		for attempt := 0; next == nil && attempt < 2; attempt++ {
+			time.Sleep(10 * time.Millisecond)
+			next, diag = r.snapshotEntryAt(path)
+		}
 		if next != nil {
 			entries = append(entries, next)
 		}
@@ -403,6 +420,10 @@ func (r *FSAdrRepository) ApplyChanges(added, changed, removed []string) error {
 		changedSet[key] = true
 		entries, diagnostics = removeSnapshotPath(entries, diagnostics, path)
 		next, diag := r.snapshotEntryAt(path)
+		for attempt := 0; next == nil && attempt < 2; attempt++ {
+			time.Sleep(10 * time.Millisecond)
+			next, diag = r.snapshotEntryAt(path)
+		}
 		if next != nil {
 			entries = append(entries, next)
 		}

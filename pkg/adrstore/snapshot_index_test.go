@@ -232,6 +232,38 @@ func TestOwnWritesPatchSnapshotWithoutRescanning(t *testing.T) {
 	}
 }
 
+func TestApplyChangesRemovedPathRecreatedBeforeDeliveryKeepsEntry(t *testing.T) {
+	dir := setupOrgDir(t)
+	repo := NewFSAdrRepository(dir)
+	if _, err := repo.AllWithPaths(); err != nil {
+		t.Fatalf("warm AllWithPaths: %v", err)
+	}
+	const id = "1b44c84e-f70e-4d73-8d91-bbc97dca6e9b"
+	path := filepath.Join(dir, "go-for-backend-and-cli_"+id+".md")
+	// Fast delete-and-recreate replaced the file before the watcher's Removed
+	// set was applied. The entry must stay present with the new content.
+	writeFile(t, path, id, "Recreated Before Apply")
+	if err := repo.ApplyChanges(nil, nil, []string{path}); err != nil {
+		t.Fatalf("ApplyChanges removed: %v", err)
+	}
+	entries, err := repo.AllWithPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := ""
+	for _, entry := range entries {
+		if entry.Frontmatter.ID == id {
+			found = entry.Title
+		}
+	}
+	if found != "Recreated Before Apply" {
+		t.Fatalf("title after recreated-removed apply = %q, want Recreated Before Apply", found)
+	}
+	if _, _, err := repo.GetByUUID(id); err != nil {
+		t.Fatalf("GetByUUID after transient removal: %v", err)
+	}
+}
+
 func TestSnapshotConcurrentReadsAndWrites(t *testing.T) {
 	dir := setupOrgDir(t)
 	repo := NewFSAdrRepository(dir)
