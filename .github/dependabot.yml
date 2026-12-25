@@ -34,6 +34,14 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # TypeScript 7 is blocked by peer ranges in @angular/build and
+    # typescript-eslint. tools/check-dependabot-ignores.mjs fails CI when those
+    # ranges accept TypeScript 7.x so this ignore (and the rule in
+    # .github/dependabot-ignore-guard.json) are removed at that point.
+    ignore:
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major
     groups:
       web-ui-minor-patch:
         patterns:
@@ -48,6 +56,14 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # TypeScript 7 is blocked by typescript-eslint's peer range.
+    # tools/check-dependabot-ignores.mjs fails CI when that range accepts
+    # TypeScript 7.x so this ignore (and the rule in
+    # .github/dependabot-ignore-guard.json) are removed at that point.
+    ignore:
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major
     groups:
       e2e-minor-patch:
         patterns:

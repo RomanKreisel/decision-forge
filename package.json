@@ -9,7 +9,9 @@
   },
   "devDependencies": {
     "concurrently": "^10.0.7",
-    "swagger-ui-dist": "5.36.0"
+    "semver": "^7.8.6",
+    "swagger-ui-dist": "5.36.0",
+    "yaml": "^2.9.1"
   },
   "scripts": {
     "init": "npm ci && go run ./tools/acquire-swagger-ui && npm --prefix apps/web-ui ci && npm --prefix apps/e2e ci && npm run build",
@@ -41,6 +43,7 @@
     "posttest:e2e": "node tools/restore-web-ui-placeholder.mjs",
     "test:e2e:headed": "npm --prefix apps/e2e run test:headed",
     "test:e2e:ui": "npm --prefix apps/e2e run test:ui",
+    "test:tools": "node --test tools/dependabot-ignores.test.mjs",
     "check": "node tools/check.mjs full",
     "check:fast": "node tools/check.mjs fast",
     "check:unit": "node tools/check.mjs unit",
@@ -48,6 +51,7 @@
     "check:web-ui": "npm run lint:web-ui && npm run test:web-ui",
     "check:cli": "npm run lint:cli && npm run lint:adr && npm run test:cli",
     "check:e2e": "npm run lint:e2e && npm run test:e2e",
+    "check:dependabot": "node tools/check-dependabot-ignores.mjs",
     "run:cli:web": "npm run build && ./dfcli web"
   }
 }

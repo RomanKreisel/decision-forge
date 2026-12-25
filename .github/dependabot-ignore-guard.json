@@ -1,0 +1,16 @@
+{
+  "rules": [
+    {
+      "directory": "/apps/web-ui",
+      "dependency": "typescript",
+      "ignoredMajor": 7,
+      "reason": "Track when @angular/build and typescript-eslint peer ranges accept TypeScript 7.x, then remove the Dependabot ignore rule."
+    },
+    {
+      "directory": "/apps/e2e",
+      "dependency": "typescript",
+      "ignoredMajor": 7,
+      "reason": "Track when typescript-eslint peer ranges accept TypeScript 7.x, then remove the Dependabot ignore rule."
+    }
+  ]
+}

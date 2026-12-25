@@ -105,6 +105,12 @@ jobs:
       - name: Install root dependencies
         run: npm ci
 
+      - name: Test tooling
+        run: npm run test:tools
+
+      - name: Check Dependabot ignore rules
+        run: npm run check:dependabot
+
       - name: Install web UI dependencies
         run: npm --prefix apps/web-ui ci
 
