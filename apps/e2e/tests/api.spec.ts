@@ -2865,6 +2865,14 @@ test.describe('External-writer safety contract', () => {
         const linkedRead = await server.api(`/api/adrs/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff`);
         expect(linkedRead.status).toBe(404);
         expect(linkedRead.text).not.toContain(secret);
+        // External filesystem changes reach the trusted snapshot through the
+        // watcher; wait for the symlink diagnostic to be applied.
+        await expect
+          .poll(async () => {
+            const response = await server.api<AdrListBody>('/api/adrs');
+            return response.status === 200 && response.body.diagnostics.some(item => item.kind === 'symlink');
+          }, { timeout: 5000 })
+          .toBe(true);
         const listed = await server.api<AdrListBody>('/api/adrs');
         expect(listed.status).toBe(200);
         expect(listed.body.diagnostics.some(item => item.kind === 'symlink')).toBe(true);
