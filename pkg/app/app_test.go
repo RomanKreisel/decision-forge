@@ -214,3 +214,104 @@ func TestDraftsFromChangeSetMarksUpdateAndCreate(t *testing.T) {
 		t.Error("create draft Replace = true, want false")
 	}
 }
+
+type providerRepo struct {
+	*adrstore.FSAdrRepository
+	allCalls        int
+	allIndexedCalls int
+}
+
+func (r *providerRepo) All() ([]*adr.ADR, error) {
+	r.allCalls++
+	return r.FSAdrRepository.All()
+}
+
+func (r *providerRepo) AllIndexed() ([]*adr.ADR, map[string]bool, error) {
+	r.allIndexedCalls++
+	return r.FSAdrRepository.AllIndexed()
+}
+
+func TestRelativizeDraftUsesSlugLookupProviderWithoutAll(t *testing.T) {
+	base := newRepo(t, testADR(idTarget, "Target Decision", "## Context\n\nTarget.\n"))
+	repo := &providerRepo{FSAdrRepository: base}
+	draft := testADR(idDraft, "New Decision",
+		"See [target](adr://"+idTarget+"/target-decision.md), [self](adr://"+idDraft+"/new-decision.md).\n")
+	draft.Frontmatter.Status = "superseded"
+	draft.Frontmatter.SupersededBy = "adr://" + idTarget + "/target-decision.md"
+	if err := app.RelativizeDraft(repo, bodylinks.Adapter{}, draft); err != nil {
+		t.Fatalf("RelativizeDraft: %v", err)
+	}
+	if repo.allCalls != 0 {
+		t.Fatalf("RelativizeDraft called All %d times, want 0 with SlugLookupProvider", repo.allCalls)
+	}
+	wantTarget := "target-decision_" + idTarget + ".md"
+	wantSelf := "new-decision_" + idDraft + ".md"
+	if !strings.Contains(draft.Body, "]("+wantTarget+")") || !strings.Contains(draft.Body, "]("+wantSelf+")") {
+		t.Fatalf("body = %q, want relative links to %q and %q", draft.Body, wantTarget, wantSelf)
+	}
+	if draft.Frontmatter.SupersededBy != wantTarget {
+		t.Fatalf("supersededBy = %q, want %q", draft.Frontmatter.SupersededBy, wantTarget)
+	}
+}
+
+func TestLintDraftsUsesMetadataCorpusWithoutFullScans(t *testing.T) {
+	base := newRepo(t, testADR(idTarget, "Target Decision", "## Context\n\nTarget.\n"))
+	repo := &providerRepo{FSAdrRepository: base}
+	draft := testADR(idDraft, "New Decision", "See [target](adr://"+idTarget+"/target-decision.md).\n")
+	findings, err := app.LintDraft(repo, draft, false, adr.AttachmentInventory{}, []string{"Security"})
+	if err != nil {
+		t.Fatalf("LintDraft: %v", err)
+	}
+	if repo.allCalls != 0 || repo.allIndexedCalls != 0 {
+		t.Fatalf("LintDraft called All=%d AllIndexed=%d, want cached metadata path", repo.allCalls, repo.allIndexedCalls)
+	}
+	if len(findings) == 0 {
+		t.Fatal("expected unresolved-link/corpus findings for the draft")
+	}
+}
+
+type plainRepo struct {
+	inner      *adrstore.FSAdrRepository
+	allCalls   int
+	allIndexed int
+}
+
+func (r *plainRepo) All() ([]*adr.ADR, error) {
+	r.allCalls++
+	return r.inner.All()
+}
+func (r *plainRepo) GetByUUID(id string) (*adr.ADR, adr.ETag, error) { return r.inner.GetByUUID(id) }
+func (r *plainRepo) Create(a *adr.ADR) (*adr.ADR, error)             { return r.inner.Create(a) }
+func (r *plainRepo) Update(id string, a *adr.ADR, e adr.ETag) (*adr.ADR, adr.ETag, error) {
+	return r.inner.Update(id, a, e)
+}
+func (r *plainRepo) Delete(id string, e adr.ETag) error { return r.inner.Delete(id, e) }
+func (r *plainRepo) Dir() string                        { return r.inner.Dir() }
+func (r *plainRepo) FilePath(id string) (string, error) { return r.inner.FilePath(id) }
+
+func TestRelativizeAndLintFallbackWithoutOptionalCapabilities(t *testing.T) {
+	base := newRepo(t, testADR(idTarget, "Target Decision", "## Context\n\nTarget.\n"))
+	repo := &plainRepo{inner: base}
+	draft := testADR(idDraft, "New Decision", "See [target](adr://"+idTarget+"/target-decision.md).\n")
+	if err := app.RelativizeDraft(repo, bodylinks.Adapter{}, draft); err != nil {
+		t.Fatalf("RelativizeDraft fallback: %v", err)
+	}
+	if repo.allCalls == 0 {
+		t.Fatal("fallback RelativizeDraft did not use repo.All")
+	}
+	want := "target-decision_" + idTarget + ".md"
+	if !strings.Contains(draft.Body, "]("+want+")") {
+		t.Fatalf("fallback body = %q, want %q", draft.Body, want)
+	}
+	beforeAll := repo.allCalls
+	findings, err := app.LintDraft(repo, draft, false, adr.AttachmentInventory{}, []string{"Security"})
+	if err != nil {
+		t.Fatalf("LintDraft fallback: %v", err)
+	}
+	if repo.allCalls == beforeAll {
+		t.Fatal("fallback LintDraft did not load the corpus through All")
+	}
+	if findingByCode(findings, "referenceTargetNotFound") != nil {
+		t.Fatalf("fallback findings = %+v, want resolved target", findings)
+	}
+}

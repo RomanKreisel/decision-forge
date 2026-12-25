@@ -24,6 +24,20 @@ type Repo interface {
 	FilePath(uuid string) (string, error)
 }
 
+// SlugLookupProvider is an optional repository capability that returns a
+// cached slug lookup without loading ADR bodies. RelativizeDraft uses it when
+// available so validation and writes avoid a full-body corpus scan.
+type SlugLookupProvider interface {
+	SlugLookup(override *adr.ADR) (adr.SlugLookup, error)
+}
+
+// MetadataCorpusProvider is an optional repository capability that returns a
+// metadata-backed corpus with cached attachment refs. LintDrafts uses it when
+// available so in-flight validation does not scan every ADR body.
+type MetadataCorpusProvider interface {
+	MetadataCorpus() (*adr.Corpus, error)
+}
+
 // Draft is one ADR being validated or written. Replace selects update
 // semantics (the draft replaces the existing ADR with the same UUID) over
 // create semantics (the draft is appended to the corpus).
@@ -63,14 +77,26 @@ func RelativizeDraft(repo Repo, adapter adr.BodyLinkAdapter, a *adr.ADR, also ..
 	if a == nil {
 		return fmt.Errorf("draft is nil")
 	}
-	adrs, err := repo.All()
-	if err != nil {
-		return fmt.Errorf("load corpus for reference normalization: %w", err)
-	}
-	lookup := adr.NewSlugLookup(adrs)
-	lookup.Add(a)
-	for _, other := range also {
-		lookup.Add(other)
+	var lookup adr.SlugLookup
+	if provider, ok := repo.(SlugLookupProvider); ok {
+		var err error
+		lookup, err = provider.SlugLookup(a)
+		if err != nil {
+			return fmt.Errorf("load corpus for reference normalization: %w", err)
+		}
+		for _, other := range also {
+			lookup.Add(other)
+		}
+	} else {
+		adrs, err := repo.All()
+		if err != nil {
+			return fmt.Errorf("load corpus for reference normalization: %w", err)
+		}
+		lookup = adr.NewSlugLookup(adrs)
+		lookup.Add(a)
+		for _, other := range also {
+			lookup.Add(other)
+		}
 	}
 	adr.RelativizeReferences(a, lookup, adapter)
 	return nil
@@ -96,9 +122,19 @@ func LintDraft(repo Repo, a *adr.ADR, replace bool, attachments adr.AttachmentIn
 // gets the filename-consistency findings for the path its write will use: the
 // current file for an update and the canonical filename for a create.
 func LintDrafts(repo Repo, drafts []Draft, attachments adr.AttachmentInventory, allowedLabels []string) ([][]adr.Finding, error) {
-	corpus, err := adr.NewCorpus(repo)
-	if err != nil {
-		return nil, fmt.Errorf("load corpus for validation: %w", err)
+	var corpus *adr.Corpus
+	if provider, ok := repo.(MetadataCorpusProvider); ok {
+		var err error
+		corpus, err = provider.MetadataCorpus()
+		if err != nil {
+			return nil, fmt.Errorf("load corpus for validation: %w", err)
+		}
+	} else {
+		var err error
+		corpus, err = adr.NewCorpus(repo)
+		if err != nil {
+			return nil, fmt.Errorf("load corpus for validation: %w", err)
+		}
 	}
 	results := make([][]adr.Finding, len(drafts))
 	for i, draft := range drafts {

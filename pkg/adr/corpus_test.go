@@ -356,3 +356,46 @@ func BenchmarkShortestUniquePrefix_Old(b *testing.B) {
 		}
 	}
 }
+
+func TestShortestUniquePrefixesParityWithLegacy(t *testing.T) {
+	cases := [][]string{
+		{"8a0de2ea-df9c-42b1-9d8f-a018989b425f"},
+		{"1b44c84e-f70e-4d73-8d91-bbc97dca6e9b", "1ca8b748-a82e-4a23-8366-1e787956989d", "8a0de2ea-df9c-42b1-9d8f-a018989b425f"},
+		{"aaaa1111-0000-4000-8000-000000000000", "aaaa2222-0000-4000-8000-000000000000", "aaab0000-0000-4000-8000-000000000000"},
+	}
+	for _, sorted := range cases {
+		got := ShortestUniquePrefixes(sorted)
+		for _, id := range sorted {
+			want := ShortestUniquePrefix(id, sorted)
+			if got[id] != want {
+				t.Errorf("ShortestUniquePrefixes(%v)[%s] = %q, legacy = %q", sorted, id, got[id], want)
+			}
+		}
+	}
+}
+
+func TestMetadataCorpusUsesCachedAttachmentRefs(t *testing.T) {
+	const owner = "11111111-1111-4111-8111-111111111111"
+	existing := &ADR{Frontmatter: Frontmatter{ID: owner, Status: "accepted", Date: "2026-01-01", DecisionMakers: []RoleMember{{Name: "Example", Email: "example@example.com"}}}, Title: "Existing"}
+	metadata := NewMetadataCorpus([]CorpusMetadataEntry{{
+		ADR:            existing,
+		AttachmentRefs: []string{owner + "/pic.png"},
+	}}, map[string]bool{"existing_" + owner + ".md": true})
+	inventory := AttachmentInventory{Owners: map[string]map[string]bool{owner: {"pic.png": true}}}
+	if findings := metadata.LintAllWithAttachments(inventory); len(findings) != 0 {
+		t.Fatalf("metadata corpus LintAll reported %+v, want cached ref to satisfy inventory", findings)
+	}
+	without := NewMetadataCorpus([]CorpusMetadataEntry{{ADR: existing}}, map[string]bool{"existing_" + owner + ".md": true})
+	findings := without.LintAllWithAttachments(inventory)
+	found := false
+	for _, af := range findings {
+		for _, f := range af.Findings {
+			if f.Code == "attachmentUnreferenced" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("metadata corpus without cached refs reported %+v, want attachmentUnreferenced", findings)
+	}
+}

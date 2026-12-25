@@ -29,11 +29,12 @@ var quotedDateRe = regexp.MustCompile(`(?m)^date: "(\d{4}-\d{2}-\d{2})"$`)
 // representation paired with a later file's ETag.
 type FSAdr struct {
 	adr.ADR
-	Path    string
-	data    []byte
-	etag    adr.ETag
-	size    int64
-	modTime time.Time
+	Path           string
+	data           []byte
+	etag           adr.ETag
+	size           int64
+	modTime        time.Time
+	attachmentRefs []string
 }
 
 // FSAdrRepository is a filesystem-backed AdrRepository that reads and writes

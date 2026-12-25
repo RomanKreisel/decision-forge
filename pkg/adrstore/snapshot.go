@@ -87,6 +87,17 @@ func (r *FSAdrRepository) snapshotView() (*corpusSnapshot, error) {
 	return built, nil
 }
 
+func collectAttachmentRefKeys(body string) []string {
+	if body == "" {
+		return nil
+	}
+	var refs []string
+	adr.WalkBodyAttachmentRefs(body, func(ref adr.AttachmentRef) {
+		refs = append(refs, ref.Owner+"/"+ref.Name)
+	})
+	return refs
+}
+
 func snapshotPathKey(path string) string {
 	clean := filepath.Clean(path)
 	if runtime.GOOS == "windows" {
@@ -132,9 +143,7 @@ func newCorpusSnapshot(entries []*FSAdr, diagnostics []adr.Diagnostic) *corpusSn
 		}
 	}
 	sort.Strings(snap.sortedUUIDs)
-	for _, id := range snap.sortedUUIDs {
-		snap.shortIDs[id] = adr.ShortestUniquePrefix(id, snap.sortedUUIDs)
-	}
+	snap.shortIDs = adr.ShortestUniquePrefixes(snap.sortedUUIDs)
 	return snap
 }
 
@@ -228,7 +237,7 @@ func scanCorpusEntries(dir string, full bool) ([]*FSAdr, []adr.Diagnostic, error
 				Message: "Markdown file has no ADR id in its frontmatter",
 			})
 		}
-		fsAdr := &FSAdr{ADR: *parsed, Path: path, etag: etag, size: info.Size(), modTime: info.ModTime()}
+		fsAdr := &FSAdr{ADR: *parsed, Path: path, etag: etag, size: info.Size(), modTime: info.ModTime(), attachmentRefs: collectAttachmentRefKeys(parsed.Body)}
 		if full {
 			fsAdr.data = data
 		} else {
@@ -296,8 +305,52 @@ func (r *FSAdrRepository) SemanticMetadata() ([]CorpusMetadataEntry, int64, erro
 	return out, corpusGeneration.Load(), nil
 }
 
-// lookupSlug returns a copy of the cached slug lookup plus an optional draft
+// MetadataCorpus returns a body-free adr.Corpus backed by the cached metadata
+// snapshot, including per-ADR attachment references collected at scan time.
+// In-flight validation uses it so existing ADR bodies are not read or walked.
+func (r *FSAdrRepository) MetadataCorpus() (*adr.Corpus, error) {
+	if adrOps.loadRepository != nil {
+		entries, _, err := r.loadEntries()
+		if err != nil {
+			return nil, err
+		}
+		return metadataCorpusFromEntries(entries), nil
+	}
+	snap, err := r.snapshotView()
+	if err != nil {
+		return nil, err
+	}
+	return metadataCorpusFromEntries(snap.entries), nil
+}
+
+func metadataCorpusFromEntries(entries []*FSAdr) *adr.Corpus {
+	metadata := make([]adr.CorpusMetadataEntry, 0, len(entries))
+	filenames := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		meta := entry.ADR
+		meta.Body = ""
+		meta.ClearShape()
+		meta.Frontmatter.DecisionMakers = append([]adr.RoleMember(nil), entry.Frontmatter.DecisionMakers...)
+		meta.Frontmatter.Consulted = append([]adr.RoleMember(nil), entry.Frontmatter.Consulted...)
+		meta.Frontmatter.Informed = append([]adr.RoleMember(nil), entry.Frontmatter.Informed...)
+		meta.Frontmatter.Labels = append([]string(nil), entry.Frontmatter.Labels...)
+		refs := append([]string(nil), entry.attachmentRefs...)
+		if entry.attachmentRefs == nil && entry.Body != "" {
+			refs = collectAttachmentRefKeys(entry.Body)
+		}
+		metadata = append(metadata, adr.CorpusMetadataEntry{ADR: &meta, AttachmentRefs: refs})
+		filenames[strings.ToLower(filepath.Base(entry.Path))] = true
+	}
+	return adr.NewMetadataCorpus(metadata, filenames)
+}
+
+// SlugLookup returns a copy of the cached slug lookup plus an optional draft
 // override, so reference normalization never loads or rescans the corpus.
+func (r *FSAdrRepository) SlugLookup(override *adr.ADR) (adr.SlugLookup, error) {
+	return r.lookupSlug(override)
+}
+
+// lookupSlug implements SlugLookup (and the body normalization path).
 func (r *FSAdrRepository) lookupSlug(override *adr.ADR) (adr.SlugLookup, error) {
 	// Tests install the loadRepository seam to script load failures and custom
 	// corpus entries. Production (nil hook) uses the cached slug lookup without
@@ -337,6 +390,7 @@ func (s *corpusSnapshot) copyEntries() []*FSAdr {
 		copyEntry.Frontmatter.Consulted = append([]adr.RoleMember(nil), entry.Frontmatter.Consulted...)
 		copyEntry.Frontmatter.Informed = append([]adr.RoleMember(nil), entry.Frontmatter.Informed...)
 		copyEntry.Frontmatter.Labels = append([]string(nil), entry.Frontmatter.Labels...)
+		copyEntry.attachmentRefs = append([]string(nil), entry.attachmentRefs...)
 		copyEntry.ClearShape()
 		out[i] = &copyEntry
 	}
@@ -347,92 +401,448 @@ func (s *corpusSnapshot) copyDiagnostics() []adr.Diagnostic {
 	return append([]adr.Diagnostic(nil), s.diagnostics...)
 }
 
+func cloneFSAdrMap(src map[string]*FSAdr) map[string]*FSAdr {
+	out := make(map[string]*FSAdr, len(src)+1)
+	for key, value := range src {
+		out[key] = value
+	}
+	return out
+}
+
+func cloneFSAdrSliceMap(src map[string][]*FSAdr) map[string][]*FSAdr {
+	out := make(map[string][]*FSAdr, len(src)+1)
+	for key, value := range src {
+		out[key] = value
+	}
+	return out
+}
+
+func cloneSlugLookup(src adr.SlugLookup) adr.SlugLookup {
+	out := make(adr.SlugLookup, len(src)+1)
+	for key, value := range src {
+		out[key] = value
+	}
+	return out
+}
+
+func filterSnapshotDiagnostics(diags []adr.Diagnostic, removePaths []string) []adr.Diagnostic {
+	if len(diags) == 0 || len(removePaths) == 0 {
+		return diags
+	}
+	remove := make(map[string]bool, len(removePaths))
+	for _, path := range removePaths {
+		remove[snapshotPathKey(path)] = true
+	}
+	changed := false
+	kept := make([]adr.Diagnostic, 0, len(diags))
+	for _, d := range diags {
+		if remove[snapshotPathKey(d.Path)] {
+			changed = true
+			continue
+		}
+		kept = append(kept, d)
+	}
+	if !changed {
+		return diags
+	}
+	return kept
+}
+
+func updateSnapshotDiagnostics(base []adr.Diagnostic, removePaths []string, add []adr.Diagnostic) []adr.Diagnostic {
+	filtered := filterSnapshotDiagnostics(base, removePaths)
+	if len(add) == 0 {
+		return filtered
+	}
+	out := make([]adr.Diagnostic, 0, len(filtered)+len(add))
+	out = append(out, filtered...)
+	out = append(out, add...)
+	return out
+}
+
+// applySnapshotPatch publishes a new immutable snapshot with copy-on-write
+// updates to only the maps and entries affected by the upserts/removals.
+// In-place replacements keep the UUID set and short IDs stable; short IDs are
+// recomputed with the linear helper only when the UUID set changes.
+func applySnapshotPatch(base *corpusSnapshot, upserts []*FSAdr, removePaths []string, diagnostics []adr.Diagnostic) *corpusSnapshot {
+	if base == nil {
+		return nil
+	}
+	diagnosticsProvided := diagnostics != nil
+	if diagnostics == nil {
+		diagnostics = base.diagnostics
+	}
+	removeKeys := make(map[string]bool, len(removePaths))
+	for _, path := range removePaths {
+		removeKeys[snapshotPathKey(path)] = true
+	}
+	upsertByKey := make(map[string]*FSAdr, len(upserts))
+	for _, entry := range upserts {
+		if entry == nil {
+			continue
+		}
+		key := snapshotPathKey(entry.Path)
+		upsertByKey[key] = entry
+		delete(removeKeys, key)
+	}
+	affected := make(map[string]bool, len(removeKeys)+len(upsertByKey))
+	oldByKey := make(map[string]*FSAdr, len(removeKeys)+len(upsertByKey))
+	newByKey := make(map[string]*FSAdr, len(upsertByKey))
+	used := make(map[string]bool, len(upsertByKey))
+	newEntries := make([]*FSAdr, 0, len(base.entries)+len(upsertByKey))
+	needsSort := false
+	for _, old := range base.entries {
+		key := snapshotPathKey(old.Path)
+		if up, ok := upsertByKey[key]; ok {
+			affected[key] = true
+			oldByKey[key] = old
+			newByKey[key] = up
+			used[key] = true
+			newEntries = append(newEntries, up)
+			continue
+		}
+		if removeKeys[key] {
+			affected[key] = true
+			oldByKey[key] = old
+			needsSort = true
+			continue
+		}
+		newEntries = append(newEntries, old)
+	}
+	for key, up := range upsertByKey {
+		if used[key] {
+			continue
+		}
+		affected[key] = true
+		newByKey[key] = up
+		newEntries = append(newEntries, up)
+		needsSort = true
+	}
+	if len(affected) == 0 && !diagnosticsProvided {
+		return base
+	}
+	if needsSort {
+		sort.SliceStable(newEntries, func(i, j int) bool { return newEntries[i].Path < newEntries[j].Path })
+	}
+
+	var byPath map[string]*FSAdr
+	var byUUID map[string][]*FSAdr
+	var byFilename map[string]*FSAdr
+	var bySlug map[string][]*FSAdr
+	var slugLookup adr.SlugLookup
+	byPathCloned, byUUIDCloned, byFilenameCloned, bySlugCloned, slugCloned := false, false, false, false, false
+	ensureByPath := func() {
+		if !byPathCloned {
+			byPath = cloneFSAdrMap(base.byPath)
+			byPathCloned = true
+		}
+	}
+	ensureByFilename := func() {
+		if !byFilenameCloned {
+			byFilename = cloneFSAdrMap(base.byFilename)
+			byFilenameCloned = true
+		}
+	}
+	ensureByUUID := func() {
+		if !byUUIDCloned {
+			byUUID = cloneFSAdrSliceMap(base.byUUID)
+			byUUIDCloned = true
+		}
+	}
+	ensureBySlug := func() {
+		if !bySlugCloned {
+			bySlug = cloneFSAdrSliceMap(base.bySlug)
+			bySlugCloned = true
+		}
+	}
+
+	updateIDSlice := func(m map[string][]*FSAdr, ensure func(), oldKey, newKey string, old, new *FSAdr) {
+		if oldKey == "" && newKey == "" {
+			return
+		}
+		ensure()
+		replaced := false
+		if old != nil && oldKey != "" {
+			slice := append([]*FSAdr(nil), m[oldKey]...)
+			if new != nil && newKey == oldKey {
+				for i, existing := range slice {
+					if existing == old {
+						slice[i] = new
+						replaced = true
+						break
+					}
+				}
+			}
+			if replaced {
+				m[oldKey] = slice
+			} else {
+				filtered := make([]*FSAdr, 0, len(slice))
+				for _, existing := range slice {
+					if existing == old {
+						continue
+					}
+					filtered = append(filtered, existing)
+				}
+				if len(filtered) == 0 {
+					delete(m, oldKey)
+				} else {
+					m[oldKey] = filtered
+				}
+			}
+		}
+		if new != nil && newKey != "" && !replaced {
+			slice := append([]*FSAdr(nil), m[newKey]...)
+			slice = append(slice, new)
+			m[newKey] = slice
+		}
+	}
+
+	uuidSetChanged := false
+	oldIDCounts := make(map[string]int)
+	newIDCounts := make(map[string]int)
+	affectedRawIDs := make(map[string]bool)
+	for key := range affected {
+		old := oldByKey[key]
+		entry := newByKey[key]
+		if old != nil {
+			ensureByPath()
+			delete(byPath, old.Path)
+		}
+		if entry != nil {
+			ensureByPath()
+			byPath[entry.Path] = entry
+		}
+		oldName, newName := "", ""
+		if old != nil {
+			oldName = strings.ToLower(filepath.Base(old.Path))
+		}
+		if entry != nil {
+			newName = strings.ToLower(filepath.Base(entry.Path))
+		}
+		if old != nil || entry != nil {
+			ensureByFilename()
+			if old != nil && (entry == nil || oldName != newName) {
+				delete(byFilename, oldName)
+			}
+			if entry != nil {
+				byFilename[newName] = entry
+			}
+		}
+		oldIDKey, newIDKey := "", ""
+		if old != nil {
+			oldIDKey = strings.ToLower(strings.TrimSpace(old.Frontmatter.ID))
+			if old.Frontmatter.ID != "" {
+				affectedRawIDs[old.Frontmatter.ID] = true
+			}
+		}
+		if entry != nil {
+			newIDKey = strings.ToLower(strings.TrimSpace(entry.Frontmatter.ID))
+			if entry.Frontmatter.ID != "" {
+				affectedRawIDs[entry.Frontmatter.ID] = true
+			}
+		}
+		if oldIDKey != "" {
+			oldIDCounts[oldIDKey]++
+		}
+		if newIDKey != "" {
+			newIDCounts[newIDKey]++
+		}
+		if oldIDKey != "" || newIDKey != "" {
+			ensureByUUID()
+			updateIDSlice(byUUID, ensureByUUID, oldIDKey, newIDKey, old, entry)
+		}
+
+		oldSlug, newSlug := "", ""
+		if old != nil {
+			oldSlug = strings.ToLower(slugOfFilename(old.Path))
+		}
+		if entry != nil {
+			newSlug = strings.ToLower(slugOfFilename(entry.Path))
+		}
+		if oldSlug != "" || newSlug != "" {
+			ensureBySlug()
+			updateIDSlice(bySlug, ensureBySlug, oldSlug, newSlug, old, entry)
+		}
+	}
+
+	if len(affectedRawIDs) > 0 {
+		if !slugCloned {
+			slugLookup = cloneSlugLookup(base.slugLookup)
+			slugCloned = true
+		}
+		slugs := make(map[string]string, len(affectedRawIDs))
+		for _, entry := range newEntries {
+			if entry == nil || !affectedRawIDs[entry.Frontmatter.ID] {
+				continue
+			}
+			if slug := adr.KebabCase(entry.Title); slug != "" {
+				slugs[entry.Frontmatter.ID] = slug
+			}
+		}
+		for id := range affectedRawIDs {
+			if slug, ok := slugs[id]; ok {
+				slugLookup[id] = slug
+			} else {
+				delete(slugLookup, id)
+			}
+		}
+	}
+
+	for id := range oldIDCounts {
+		if _, ok := newIDCounts[id]; !ok {
+			newIDCounts[id] = 0
+		}
+	}
+	for id, newCount := range newIDCounts {
+		oldCount := oldIDCounts[id]
+		baseCount := len(base.byUUID[id])
+		if (baseCount > 0) != (baseCount-oldCount+newCount > 0) {
+			uuidSetChanged = true
+			break
+		}
+	}
+
+	sortedUUIDs := base.sortedUUIDs
+	shortIDs := base.shortIDs
+	if uuidSetChanged {
+		uuidSet := make(map[string]bool, len(newEntries))
+		sorted := make([]string, 0, len(newEntries))
+		for _, entry := range newEntries {
+			id := strings.ToLower(strings.TrimSpace(entry.Frontmatter.ID))
+			if id == "" || uuidSet[id] {
+				continue
+			}
+			uuidSet[id] = true
+			sorted = append(sorted, id)
+		}
+		sort.Strings(sorted)
+		sortedUUIDs = sorted
+		shortIDs = adr.ShortestUniquePrefixes(sorted)
+	}
+
+	if !byPathCloned {
+		byPath = base.byPath
+	}
+	if !byUUIDCloned {
+		byUUID = base.byUUID
+	}
+	if !byFilenameCloned {
+		byFilename = base.byFilename
+	}
+	if !bySlugCloned {
+		bySlug = base.bySlug
+	}
+	if !slugCloned {
+		slugLookup = base.slugLookup
+	}
+	return &corpusSnapshot{
+		entries:     newEntries,
+		diagnostics: diagnostics,
+		byPath:      byPath,
+		byUUID:      byUUID,
+		byFilename:  byFilename,
+		bySlug:      bySlug,
+		slugLookup:  slugLookup,
+		sortedUUIDs: sortedUUIDs,
+		shortIDs:    shortIDs,
+	}
+}
+
 // ApplyChanges incrementally updates the cached metadata index for paths
-// reported by the watcher or an internal bulk operation. Paths may be relative
-// to the ADR directory or absolute. Removed paths are dropped; added and
-// changed paths are re-read individually (one file each).
+// reported by the watcher or an internal bulk operation. All changes in one
+// call publish a single immutable snapshot patch. Paths may be relative to the
+// ADR directory or absolute.
 func (r *FSAdrRepository) ApplyChanges(added, changed, removed []string) error {
 	r.snapshotMu.Lock()
 	defer r.snapshotMu.Unlock()
-	if r.snapshot == nil {
+	base := r.snapshot
+	if base == nil {
 		// Nothing is resident yet; the next load scans the directory and sees
 		// the changed files anyway.
 		return nil
 	}
-	entries := append([]*FSAdr(nil), r.snapshot.entries...)
-	diagnostics := append([]adr.Diagnostic(nil), r.snapshot.diagnostics...)
-	changedSet := map[string]bool{}
 	inCorpus := func(path string) bool {
 		return snapshotPathKey(filepath.Dir(path)) == snapshotPathKey(r.dir)
+	}
+	upserts := make(map[string]*FSAdr)
+	removes := make(map[string]bool)
+	affectedPaths := make(map[string]bool)
+	var newDiagnostics []adr.Diagnostic
+	addDiag := func(diag *adr.Diagnostic) {
+		if diag != nil {
+			newDiagnostics = append(newDiagnostics, *diag)
+		}
+	}
+	markRemoved := func(key string) {
+		removes[key] = true
+		delete(upserts, key)
+	}
+	markUpsert := func(key string, entry *FSAdr) {
+		if entry == nil {
+			markRemoved(key)
+			return
+		}
+		upserts[key] = entry
+		delete(removes, key)
 	}
 	for _, raw := range removed {
 		path := r.resolveChangePath(raw)
 		if !inCorpus(path) {
 			continue
 		}
-		entries, diagnostics = removeSnapshotPath(entries, diagnostics, path)
+		key := snapshotPathKey(path)
+		affectedPaths[key] = true
+		markRemoved(key)
 		// A fast delete-and-recreate between watcher polls can deliver Removed
 		// while the path already exists again (for example two API writes
 		// replacing the same ADR). Treat that as a change instead of dropping
 		// a live entry and leaving a 404 window until the next poll.
 		if _, statErr := adrOps.statWithinRoot(r.dir, path); statErr == nil {
 			next, diag := r.snapshotEntryAt(path)
-			if next != nil {
-				entries = append(entries, next)
+			markUpsert(key, next)
+			addDiag(diag)
+		}
+	}
+	changedSet := make(map[string]bool)
+	for _, list := range [][]string{changed, added} {
+		for _, raw := range list {
+			path := r.resolveChangePath(raw)
+			if !inCorpus(path) {
+				continue
 			}
-			if diag != nil {
-				diagnostics = append(diagnostics, *diag)
+			key := snapshotPathKey(path)
+			if changedSet[key] {
+				continue
 			}
+			changedSet[key] = true
+			affectedPaths[key] = true
+			next, diag := r.snapshotEntryAt(path)
+			for attempt := 0; next == nil && attempt < 2; attempt++ {
+				time.Sleep(10 * time.Millisecond)
+				next, diag = r.snapshotEntryAt(path)
+			}
+			markUpsert(key, next)
+			addDiag(diag)
 		}
 	}
-	for _, raw := range changed {
-		path := r.resolveChangePath(raw)
-		if !inCorpus(path) {
-			continue
-		}
-		key := snapshotPathKey(path)
-		if changedSet[key] {
-			continue
-		}
-		changedSet[key] = true
-		entries, diagnostics = removeSnapshotPath(entries, diagnostics, path)
-		next, diag := r.snapshotEntryAt(path)
-		for attempt := 0; next == nil && attempt < 2; attempt++ {
-			time.Sleep(10 * time.Millisecond)
-			next, diag = r.snapshotEntryAt(path)
-		}
-		if next != nil {
-			entries = append(entries, next)
-		}
-		if diag != nil {
-			diagnostics = append(diagnostics, *diag)
-		}
+	if len(affectedPaths) == 0 {
+		return nil
 	}
-	for _, raw := range added {
-		path := r.resolveChangePath(raw)
-		if !inCorpus(path) {
-			continue
-		}
-		key := snapshotPathKey(path)
-		if changedSet[key] {
-			continue
-		}
-		changedSet[key] = true
-		entries, diagnostics = removeSnapshotPath(entries, diagnostics, path)
-		next, diag := r.snapshotEntryAt(path)
-		for attempt := 0; next == nil && attempt < 2; attempt++ {
-			time.Sleep(10 * time.Millisecond)
-			next, diag = r.snapshotEntryAt(path)
-		}
-		if next != nil {
-			entries = append(entries, next)
-		}
-		if diag != nil {
-			diagnostics = append(diagnostics, *diag)
-		}
+	upsertList := make([]*FSAdr, 0, len(upserts))
+	for _, entry := range upserts {
+		upsertList = append(upsertList, entry)
 	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-	r.snapshot = newCorpusSnapshot(entries, diagnostics)
+	sort.SliceStable(upsertList, func(i, j int) bool { return upsertList[i].Path < upsertList[j].Path })
+	removeList := make([]string, 0, len(removes))
+	for path := range removes {
+		removeList = append(removeList, path)
+	}
+	sort.Strings(removeList)
+	removeKeys := make([]string, 0, len(affectedPaths))
+	for key := range affectedPaths {
+		removeKeys = append(removeKeys, key)
+	}
+	diagnostics := updateSnapshotDiagnostics(base.diagnostics, removeKeys, newDiagnostics)
+	r.snapshot = applySnapshotPatch(base, upsertList, removeList, diagnostics)
 	corpusGeneration.Add(1)
 	return nil
 }
@@ -442,25 +852,6 @@ func (r *FSAdrRepository) resolveChangePath(path string) string {
 		return filepath.Clean(path)
 	}
 	return filepath.Clean(filepath.Join(r.dir, path))
-}
-
-func removeSnapshotPath(entries []*FSAdr, diagnostics []adr.Diagnostic, path string) ([]*FSAdr, []adr.Diagnostic) {
-	removeKey := snapshotPathKey(path)
-	kept := make([]*FSAdr, 0, len(entries))
-	for _, entry := range entries {
-		if snapshotPathKey(entry.Path) == removeKey {
-			continue
-		}
-		kept = append(kept, entry)
-	}
-	diagKept := make([]adr.Diagnostic, 0, len(diagnostics))
-	for _, d := range diagnostics {
-		if snapshotPathKey(d.Path) == removeKey {
-			continue
-		}
-		diagKept = append(diagKept, d)
-	}
-	return kept, diagKept
 }
 
 // snapshotEntryAt reads and parses one ADR file into metadata only.
@@ -478,7 +869,7 @@ func (r *FSAdrRepository) snapshotEntryAt(path string) (*FSAdr, *adr.Diagnostic)
 	if err != nil {
 		return nil, &adr.Diagnostic{Path: path, Kind: adr.DiagnosticUnparseable, Message: err.Error()}
 	}
-	entry := &FSAdr{ADR: *parsed, Path: path, etag: adr.ComputeETag(data), size: info.Size(), modTime: info.ModTime()}
+	entry := &FSAdr{ADR: *parsed, Path: path, etag: adr.ComputeETag(data), size: info.Size(), modTime: info.ModTime(), attachmentRefs: collectAttachmentRefKeys(parsed.Body)}
 	entry.Body = ""
 	entry.ClearShape()
 	var diag *adr.Diagnostic
@@ -504,7 +895,7 @@ func (r *FSAdrRepository) patchSnapshotEntry(path string, content []byte) {
 		size = info.Size()
 		modTime = info.ModTime()
 	}
-	entry := &FSAdr{ADR: *parsed, Path: filepath.Clean(path), etag: adr.ComputeETag(content), size: size, modTime: modTime}
+	entry := &FSAdr{ADR: *parsed, Path: filepath.Clean(path), etag: adr.ComputeETag(content), size: size, modTime: modTime, attachmentRefs: collectAttachmentRefKeys(parsed.Body)}
 	entry.Body = ""
 	entry.ClearShape()
 	r.snapshotMu.Lock()
@@ -512,12 +903,12 @@ func (r *FSAdrRepository) patchSnapshotEntry(path string, content []byte) {
 	if r.snapshot == nil {
 		return
 	}
-	entries := append([]*FSAdr(nil), r.snapshot.entries...)
-	diagnostics := append([]adr.Diagnostic(nil), r.snapshot.diagnostics...)
-	entries, diagnostics = removeSnapshotPath(entries, diagnostics, entry.Path)
-	entries = append(entries, entry)
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-	r.snapshot = newCorpusSnapshot(entries, diagnostics)
+	filtered := filterSnapshotDiagnostics(r.snapshot.diagnostics, []string{entry.Path})
+	var diagnostics []adr.Diagnostic
+	if len(filtered) != len(r.snapshot.diagnostics) {
+		diagnostics = filtered
+	}
+	r.snapshot = applySnapshotPatch(r.snapshot, []*FSAdr{entry}, nil, diagnostics)
 	corpusGeneration.Add(1)
 }
 
@@ -528,8 +919,12 @@ func (r *FSAdrRepository) removeSnapshotPath(path string) {
 	if r.snapshot == nil {
 		return
 	}
-	entries, diagnostics := removeSnapshotPath(r.snapshot.entries, r.snapshot.diagnostics, path)
-	r.snapshot = newCorpusSnapshot(entries, diagnostics)
+	filtered := filterSnapshotDiagnostics(r.snapshot.diagnostics, []string{path})
+	var diagnostics []adr.Diagnostic
+	if len(filtered) != len(r.snapshot.diagnostics) {
+		diagnostics = filtered
+	}
+	r.snapshot = applySnapshotPatch(r.snapshot, nil, []string{path}, diagnostics)
 	corpusGeneration.Add(1)
 }
 

@@ -51,6 +51,13 @@ func newCorpusIndexConfigured(adrs []*ADR, filenames map[string]bool, attachment
 }
 
 func buildCorpusIndex(adrs []*ADR, filenames map[string]bool, attachments AttachmentInventory, allowedLabels *[]string) corpusIndex {
+	return buildCorpusIndexWithRefs(adrs, filenames, attachments, allowedLabels, nil)
+}
+
+// buildCorpusIndexWithRefs builds the lint index. When attachmentRefs is
+// non-nil it is the body-free snapshot of attachment references and the
+// existing ADR bodies are not walked again.
+func buildCorpusIndexWithRefs(adrs []*ADR, filenames map[string]bool, attachments AttachmentInventory, allowedLabels *[]string, attachmentRefs map[string]bool) corpusIndex {
 	idx := corpusIndex{
 		byUUID:         make(map[string][]*ADR, len(adrs)),
 		byTitle:        make(map[string][]*ADR, len(adrs)),
@@ -76,12 +83,22 @@ func buildCorpusIndex(adrs []*ADR, filenames map[string]bool, attachments Attach
 	for name := range filenames {
 		idx.byFilename[name] = true
 	}
+	if attachmentRefs != nil {
+		for key := range attachmentRefs {
+			idx.attachmentRefs[key] = true
+		}
+		return idx
+	}
 	for _, a := range adrs {
-		WalkBodyAttachmentRefs(a.Body, func(ref AttachmentRef) {
-			idx.attachmentRefs[ref.Owner+"/"+ref.Name] = true
-		})
+		addBodyAttachmentRefs(a.Body, idx.attachmentRefs)
 	}
 	return idx
+}
+
+func addBodyAttachmentRefs(body string, refs map[string]bool) {
+	WalkBodyAttachmentRefs(body, func(ref AttachmentRef) {
+		refs[ref.Owner+"/"+ref.Name] = true
+	})
 }
 
 // adrCanonicalFilename returns the canonical on-disk filename for an ADR, or
@@ -580,12 +597,27 @@ func lintInFlight(corpus *Corpus, a *ADR, replace bool, also []*ADR, attachments
 	}
 	adrs = append(adrs, also...)
 
-	var idx corpusIndex
-	if allowedLabels != nil {
-		idx = newCorpusIndexConfigured(adrs, corpus.byFilename, attachments, *allowedLabels)
-	} else {
-		idx = newCorpusIndexWithAttachments(adrs, corpus.byFilename, attachments)
+	var refs map[string]bool
+	if corpus.attachmentRefs != nil {
+		refs = make(map[string]bool)
+		replacedRefs := false
+		for _, existing := range corpus.adrs {
+			if replace && !replacedRefs && a.Frontmatter.ID != "" && existing.Frontmatter.ID == a.Frontmatter.ID {
+				replacedRefs = true
+				continue
+			}
+			for key := range corpus.attachmentRefs[existing] {
+				refs[key] = true
+			}
+		}
+		addBodyAttachmentRefs(a.Body, refs)
+		for _, other := range also {
+			if other != nil {
+				addBodyAttachmentRefs(other.Body, refs)
+			}
+		}
 	}
+	idx := buildCorpusIndexWithRefs(adrs, corpus.byFilename, attachments, allowedLabels, refs)
 	findings := Validate(a)
 	findings = append(findings, lintContentRules(a)...)
 	if idx.allowedLabels != nil {
