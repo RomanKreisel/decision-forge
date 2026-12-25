@@ -659,7 +659,7 @@ export class ChatDrawerComponent {
     if (message === '') {
       return;
     }
-    this.draft.set('');
+    this.clearComposer();
     this.focusComposer();
     void this.chat.send(message);
   }
@@ -676,12 +676,26 @@ export class ChatDrawerComponent {
     if (this.chat.queueMessage(message) === 'full') {
       return;
     }
-    this.draft.set('');
+    this.clearComposer();
     this.focusComposer();
   }
 
   protected removeQueued(index: number): void {
     this.chat.removeQueued(index);
+  }
+
+  /**
+   * Clears both the signal and the native textarea. Angular may not run change
+   * detection between typing and Enter, so clearing only the signal can leave
+   * the model bound at "" and the DOM value unchanged; the next keystroke would
+   * then append to the sent message.
+   */
+  private clearComposer(): void {
+    const input = this.composerInput()?.nativeElement;
+    if (input !== undefined) {
+      input.value = '';
+    }
+    this.draft.set('');
   }
 
   private focusComposer(): void {

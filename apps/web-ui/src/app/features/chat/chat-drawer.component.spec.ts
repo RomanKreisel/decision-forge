@@ -149,6 +149,28 @@ describe('ChatDrawerComponent', () => {
     expect(input.value).toBe('');
   });
 
+  it('clears the native composer value when Enter follows typing before change detection', () => {
+    const fixture = TestBed.createComponent(ChatDrawerComponent);
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('[data-testid="chat-input"]') as HTMLTextAreaElement;
+    input.focus();
+    const component = fixture.componentInstance as unknown as {
+      draft: { set(value: string): void };
+      onEnter(event: KeyboardEvent): void;
+    };
+    // Simulate the DOM and signal holding typed text before Angular has bound
+    // the intermediate model value: clearing only the signal leaves the old
+    // value in the textarea.
+    input.value = 'fast message';
+    component.draft.set('fast message');
+    component.onEnter(new KeyboardEvent('keydown', { key: 'Enter' }));
+
+    expect(chat['send']).toHaveBeenCalledWith('fast message');
+    expect(input.value).toBe('');
+    fixture.detectChanges();
+    expect(input.value).toBe('');
+  });
+
   it('opens the dirty-target dialog naming the ADR and sends save', async () => {
     dialogOpen.mockReturnValue({ afterClosed: () => of('save') });
     const dirtyTarget = chat['dirtyTarget'] as WritableSignal<{ runId: string; adrId: string; adrTitle?: string } | null>;

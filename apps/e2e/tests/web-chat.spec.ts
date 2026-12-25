@@ -383,6 +383,7 @@ test.describe.serial('web chat', () => {
     await input.click();
     await input.fill('adrlink');
     await page.keyboard.press('Enter');
+    await expect(input).toHaveValue('');
 
     // Regression: disabling the textarea while the answer streams moved focus
     // to the body, so the user had to click back in for every follow-up.

@@ -75,6 +75,45 @@ func TestValidateOutputDirAllowsProjectSubdirectoriesWithoutLinks(t *testing.T) 
 	}
 }
 
+func TestValidateOutputDirAllowsProjectSubdirectoryThroughPathAlias(t *testing.T) {
+	base := t.TempDir()
+	real := filepath.Join(base, "real")
+	project := filepath.Join(real, "project")
+	adrDir := filepath.Join(project, "docs", "adr")
+	if err := os.MkdirAll(adrDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(base, "alias")
+	linkDirectoryForExportTest(t, real, alias)
+	aliasedProject := filepath.Join(alias, "project")
+
+	existing := filepath.Join(aliasedProject, "_site", "adr")
+	if err := os.MkdirAll(existing, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateOutputDir(project, adrDir, existing); err != nil {
+		t.Fatalf("ValidateOutputDir rejected existing aliased project subdirectory: %v", err)
+	}
+	missing := filepath.Join(aliasedProject, "public", "adr")
+	if err := ValidateOutputDir(project, adrDir, missing); err != nil {
+		t.Fatalf("ValidateOutputDir rejected missing aliased project subdirectory: %v", err)
+	}
+
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkDirectoryForExportTest(t, outside, filepath.Join(project, "site"))
+	linked := filepath.Join(aliasedProject, "site", "adr")
+	err := ValidateOutputDir(project, adrDir, linked)
+	if err == nil {
+		t.Fatal("ValidateOutputDir accepted a linked subdirectory through the aliased project root")
+	}
+	if !strings.Contains(err.Error(), "symlink or junction") {
+		t.Fatalf("err = %v, want clear symlink/junction reason", err)
+	}
+}
+
 func TestValidateOutputDirRejectsLinkedSubdirectoryInsideProject(t *testing.T) {
 	base := t.TempDir()
 	project := filepath.Join(base, "project")
