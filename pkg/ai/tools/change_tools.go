@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 	"github.com/romankreisel/decision-forge/pkg/app"
@@ -249,7 +250,7 @@ func applyDeleteAdr(ctx context.Context, deps Deps, reference, summary string) (
 // inboundReferences lists the ADRs whose body or supersededBy still points at
 // uuid. Deletion is refused while any exist; the caller must repair those
 // normal content edits first.
-func inboundReferences(repo *adr.FSAdrRepository, uuid string) ([]*adr.ADR, error) {
+func inboundReferences(repo *adrstore.FSAdrRepository, uuid string) ([]*adr.ADR, error) {
 	entries, err := repo.AllWithPaths()
 	if err != nil {
 		return nil, err
@@ -415,7 +416,7 @@ func applyAdrChanges(ctx context.Context, deps Deps, args adrChangeSetArgs) (age
 
 // changeTarget names the ADR a write result applies to. For supersede the
 // target is the old ADR named by the call, not the newly created replacement.
-func changeTarget(repo *adr.FSAdrRepository, args adrChangeSetArgs, plan *adr.ChangeSetPlan) *agent.ToolTarget {
+func changeTarget(repo *adrstore.FSAdrRepository, args adrChangeSetArgs, plan *adr.ChangeSetPlan) *agent.ToolTarget {
 	if len(args.Changes) == 0 {
 		return nil
 	}
@@ -435,7 +436,7 @@ func changeTarget(repo *adr.FSAdrRepository, args adrChangeSetArgs, plan *adr.Ch
 	return &agent.ToolTarget{Reference: refFor(repo, current), Title: current.Title, Kind: kind}
 }
 
-func buildPlannedChanges(deps Deps, repo *adr.FSAdrRepository, args adrChangeSetArgs) ([]adr.Change, error) {
+func buildPlannedChanges(deps Deps, repo *adrstore.FSAdrRepository, args adrChangeSetArgs) ([]adr.Change, error) {
 	created := make(map[string]string) // lower supplied id -> UUID
 	updated := make(map[string]bool)
 	planned := make([]adr.Change, 0, len(args.Changes))
@@ -531,7 +532,7 @@ func buildPlannedChanges(deps Deps, repo *adr.FSAdrRepository, args adrChangeSet
 
 // createsSupersessionCycle reports whether pointing target at successor would
 // close a supersession loop.
-func createsSupersessionCycle(repo *adr.FSAdrRepository, target, successor string) bool {
+func createsSupersessionCycle(repo *adrstore.FSAdrRepository, target, successor string) bool {
 	seen := map[string]bool{}
 	current := successor
 	for current != "" && !seen[strings.ToLower(current)] {
@@ -552,7 +553,7 @@ func createsSupersessionCycle(repo *adr.FSAdrRepository, target, successor strin
 	return false
 }
 
-func createID(repo *adr.FSAdrRepository, created map[string]string, supplied string, a *adr.ADR, deps Deps) (string, error) {
+func createID(repo *adrstore.FSAdrRepository, created map[string]string, supplied string, a *adr.ADR, deps Deps) (string, error) {
 	supplied = strings.TrimSpace(supplied)
 	if supplied != "" {
 		parsed, parseErr := uuidParse(supplied)

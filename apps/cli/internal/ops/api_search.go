@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/api"
 )
 
@@ -95,7 +96,7 @@ func normalizeSearchStatuses(values []string) []string {
 
 // adrReferenceFor builds the canonical adr:// reference from the file on disk,
 // matching the chat tools' reference format.
-func adrReferenceFor(repo *adr.FSAdrRepository, id string) string {
+func adrReferenceFor(repo *adrstore.FSAdrRepository, id string) string {
 	entry, _, err := repo.GetByUUID(id)
 	if err != nil {
 		return "adr://" + id

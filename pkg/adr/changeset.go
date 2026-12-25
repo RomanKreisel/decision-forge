@@ -58,7 +58,9 @@ func (e *ErrInvalidChangeSet) Error() string {
 	return "invalid change set: " + e.Reason
 }
 
-func invalidChangeSet(format string, args ...any) error {
+// InvalidChangeSet constructs an ErrInvalidChangeSet with a formatted reason.
+// It is used by the storage layer, which validates write plans.
+func InvalidChangeSet(format string, args ...any) error {
 	return &ErrInvalidChangeSet{Reason: fmt.Sprintf(format, args...)}
 }
 

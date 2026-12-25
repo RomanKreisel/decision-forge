@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	exporter "github.com/romankreisel/decision-forge/pkg/export"
@@ -14,7 +15,7 @@ import (
 // newExportSnapshot builds the read-only corpus view shared by the CLI export
 // command and the HTTP export endpoints. The caller owns loading entries and
 // configuration so each surface keeps its own error mapping and cache policy.
-func newExportSnapshot(projectRoot, adrDir string, cfg *config.Config, entries []*adr.FSAdr) *exportSnapshot {
+func newExportSnapshot(projectRoot, adrDir string, cfg *config.Config, entries []*adrstore.FSAdr) *exportSnapshot {
 	adrs := make([]*adr.ADR, len(entries))
 	paths := make(map[string]string, len(entries))
 	filenames := make(map[string]string, len(entries))

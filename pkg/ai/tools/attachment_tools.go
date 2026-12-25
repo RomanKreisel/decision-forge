@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 )
@@ -15,7 +16,7 @@ import (
 // call is expensive; larger files belong to the UI upload.
 const aiAttachmentMaxBytes = 2 << 20
 
-func attachmentStore(deps Deps) (*adr.AttachmentStore, error) {
+func attachmentStore(deps Deps) (*adrstore.AttachmentStore, error) {
 	if deps.Attachments == nil {
 		return nil, fmt.Errorf("attachments are not available")
 	}
@@ -264,7 +265,7 @@ func deleteAdrAttachmentTool(deps Deps) *Tool {
 	}
 }
 
-func resolveAttachmentTarget(deps Deps, reference string) (*adr.FSAdrRepository, *adr.ADR, *adr.AttachmentStore, error) {
+func resolveAttachmentTarget(deps Deps, reference string) (*adrstore.FSAdrRepository, *adr.ADR, *adrstore.AttachmentStore, error) {
 	repo, err := requireRepo(deps)
 	if err != nil {
 		return nil, nil, nil, err
@@ -297,7 +298,7 @@ func decodeAttachmentBytes(content string) ([]byte, error) {
 func recordAttachmentChange(
 	ctx context.Context,
 	deps Deps,
-	repo *adr.FSAdrRepository,
+	repo *adrstore.FSAdrRepository,
 	a *adr.ADR,
 	path, operation, preContent, postContent, summary string,
 ) (agent.ToolResult, error) {

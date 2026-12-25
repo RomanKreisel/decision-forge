@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
@@ -264,7 +265,7 @@ func TestExportSummaryHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proj := &Project{Root: root, AdrDir: cfg.AdrDirAbs(root), Config: cfg, Repo: adr.NewFSAdrRepository(cfg.AdrDirAbs(root))}
+	proj := &Project{Root: root, AdrDir: cfg.AdrDirAbs(root), Config: cfg, Repo: adrstore.NewFSAdrRepository(cfg.AdrDirAbs(root))}
 	refs, err := resolveExportRefs(proj, []string{"", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"})
 	if err != nil || len(refs) != 1 || refs[0] != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" {
 		t.Fatalf("resolveExportRefs = %v, %v", refs, err)

@@ -28,9 +28,9 @@ type Frontmatter struct {
 	Labels []string `yaml:"labels,omitempty"`
 }
 
-// normalizeLabels trims surrounding whitespace from every label. Blank entries
+// NormalizeLabels trims surrounding whitespace from every label. Blank entries
 // are preserved so lint can report them; an empty or nil input stays nil.
-func normalizeLabels(labels []string) []string {
+func NormalizeLabels(labels []string) []string {
 	if len(labels) == 0 {
 		return nil
 	}
@@ -72,6 +72,54 @@ type rawDocument struct {
 	frontmatter *yaml.Node // DocumentNode of the frontmatter block
 	eol         string     // "\n" or "\r\n"
 	bom         bool
+}
+
+// DocumentShape is the parse-time frontmatter node tree and byte-level shape
+// of an ADR. It is exposed so the storage layer can preserve comments, key
+// order, unknown keys, scalar styles, BOM, and line endings across a rewrite
+// without reaching into the model's unexported parse state.
+type DocumentShape struct {
+	Frontmatter *yaml.Node
+	EOL         string
+	BOM         bool
+}
+
+// Shape returns the preserved document shape and whether one is present.
+func (a *ADR) Shape() (DocumentShape, bool) {
+	if a == nil || a.raw == nil {
+		return DocumentShape{}, false
+	}
+	return DocumentShape{Frontmatter: a.raw.frontmatter, EOL: a.raw.eol, BOM: a.raw.bom}, true
+}
+
+// SetShape installs a preserved document shape, replacing any existing one.
+func (a *ADR) SetShape(shape DocumentShape) {
+	if a == nil {
+		return
+	}
+	a.raw = &rawDocument{frontmatter: shape.Frontmatter, eol: shape.EOL, bom: shape.BOM}
+}
+
+// CopyShapeFrom adopts the preserved document shape of other, or clears this
+// ADR's shape when other has none.
+func (a *ADR) CopyShapeFrom(other *ADR) {
+	if a == nil {
+		return
+	}
+	if other == nil || other.raw == nil {
+		a.raw = nil
+		return
+	}
+	shape := *other.raw
+	a.raw = &shape
+}
+
+// ClearShape discards the preserved parse state so the next write serializes
+// canonically.
+func (a *ADR) ClearShape() {
+	if a != nil {
+		a.raw = nil
+	}
 }
 
 // ParseBytes parses the raw bytes of an ADR file into an ADR, extracting the
@@ -125,7 +173,7 @@ func ParseBytes(data []byte) (*ADR, error) {
 	if err := doc.Decode(&fm); err != nil {
 		return nil, fmt.Errorf("parse frontmatter: %w", err)
 	}
-	fm.Labels = normalizeLabels(fm.Labels)
+	fm.Labels = NormalizeLabels(fm.Labels)
 
 	title, body := splitH1(bodyStr)
 	return &ADR{

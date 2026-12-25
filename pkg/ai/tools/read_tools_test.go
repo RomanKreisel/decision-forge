@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
@@ -48,7 +48,7 @@ func writeListADRLabels(t *testing.T, dir, id, title, date, body string, labels 
 func listTool(t *testing.T, dir string, summarizer AdrSummarizer) *Tool {
 	t.Helper()
 	registry := NewRegistry(Deps{
-		Repo:       func() (*adr.FSAdrRepository, error) { return adr.NewFSAdrRepository(dir), nil },
+		Repo:       func() (*adrstore.FSAdrRepository, error) { return adrstore.NewFSAdrRepository(dir), nil },
 		Summarizer: summarizer,
 	})
 	tool, ok := registry.Get(Namespace + "list_adrs")
@@ -248,7 +248,7 @@ func TestKeywordSearchFindsLiteralMatches(t *testing.T) {
 	id := "11111111-1111-4111-8111-111111111111"
 	writeListADR(t, dir, id, "Storage decision", "2026-01-01", "We use SQLite for local storage.")
 	registry := NewRegistry(Deps{
-		Repo: func() (*adr.FSAdrRepository, error) { return adr.NewFSAdrRepository(dir), nil },
+		Repo: func() (*adrstore.FSAdrRepository, error) { return adrstore.NewFSAdrRepository(dir), nil },
 	})
 	raw, ok := registry.Get(Namespace + "search_adrs_keyword")
 	if !ok {
@@ -330,7 +330,7 @@ func TestReadProjectFileCapsLargeFiles(t *testing.T) {
 
 func TestReadAdrToolCarriesTheTargetMetadata(t *testing.T) {
 	repo, _ := toolRepo(t)
-	registry := NewRegistry(Deps{Repo: func() (*adr.FSAdrRepository, error) { return repo, nil }})
+	registry := NewRegistry(Deps{Repo: func() (*adrstore.FSAdrRepository, error) { return repo, nil }})
 	tool, ok := registry.Get(Namespace + "read_adr")
 	if !ok {
 		t.Fatal("read_adr tool is not registered")

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 )
 
@@ -69,8 +69,8 @@ func readAdrSamplesTool(deps Deps) *Tool {
 
 // selectAdrSamples splits entries into the newest records and a random sample
 // of the rest. It never returns the same ADR twice.
-func selectAdrSamples(entries []*adr.FSAdr) (latest, random []*adr.FSAdr) {
-	sorted := append([]*adr.FSAdr(nil), entries...)
+func selectAdrSamples(entries []*adrstore.FSAdr) (latest, random []*adrstore.FSAdr) {
+	sorted := append([]*adrstore.FSAdr(nil), entries...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		if sorted[i].Frontmatter.Date != sorted[j].Frontmatter.Date {
 			return sorted[i].Frontmatter.Date > sorted[j].Frontmatter.Date
@@ -79,7 +79,7 @@ func selectAdrSamples(entries []*adr.FSAdr) (latest, random []*adr.FSAdr) {
 	})
 	latestCount := min(adrSampleLatest, len(sorted))
 	latest = sorted[:latestCount]
-	rest := append([]*adr.FSAdr(nil), sorted[latestCount:]...)
+	rest := append([]*adrstore.FSAdr(nil), sorted[latestCount:]...)
 	if len(rest) > adrSampleRandom {
 		rand.Shuffle(len(rest), func(i, j int) { rest[i], rest[j] = rest[j], rest[i] })
 	}
@@ -91,7 +91,7 @@ func selectAdrSamples(entries []*adr.FSAdr) (latest, random []*adr.FSAdr) {
 
 // writeAdrSamples renders each sample with the metadata and headings the model
 // needs to imitate the project's writing style.
-func writeAdrSamples(b *strings.Builder, repo *adr.FSAdrRepository, samples []*adr.FSAdr) {
+func writeAdrSamples(b *strings.Builder, repo *adrstore.FSAdrRepository, samples []*adrstore.FSAdr) {
 	for _, entry := range samples {
 		fmt.Fprintf(b, "\n### %s — %s\n", refFor(repo, &entry.ADR), entry.Title)
 		fmt.Fprintf(b, "status: %s | date: %s | decision-makers: %d | consulted: %d | informed: %d\n",

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
@@ -26,16 +27,16 @@ const (
 type Service struct {
 	projectRoot string
 	adrDir      string
-	repo        *adr.FSAdrRepository
+	repo        *adrstore.FSAdrRepository
 }
 
 // Open wires the repository and the maintenance scopes for a project.
 func Open(projectRoot, adrDir string) *Service {
-	return &Service{projectRoot: projectRoot, adrDir: adrDir, repo: adr.NewFSAdrRepository(adrDir)}
+	return &Service{projectRoot: projectRoot, adrDir: adrDir, repo: adrstore.NewFSAdrRepository(adrDir)}
 }
 
 // Repo exposes the repository for read-only helpers such as lint.
-func (s *Service) Repo() *adr.FSAdrRepository { return s.repo }
+func (s *Service) Repo() *adrstore.FSAdrRepository { return s.repo }
 
 // ADRDir returns the corpus directory.
 func (s *Service) ADRDir() string { return s.adrDir }
@@ -44,7 +45,7 @@ func (s *Service) ADRDir() string { return s.adrDir }
 func (s *Service) ProjectRoot() string { return s.projectRoot }
 
 // List returns every parseable ADR and the diagnostics of the scan.
-func (s *Service) List() ([]*adr.FSAdr, []adr.Diagnostic, error) {
+func (s *Service) List() ([]*adrstore.FSAdr, []adr.Diagnostic, error) {
 	return s.repo.LoadWithDiagnostics()
 }
 

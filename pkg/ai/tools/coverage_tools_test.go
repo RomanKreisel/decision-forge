@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/websearch"
@@ -92,7 +93,7 @@ func TestOpenPageToolCoversAllTargetsAndValidation(t *testing.T) {
 func TestOpenToolsResolveReferencesAndChangeIDs(t *testing.T) {
 	repo, _ := toolRepo(t)
 	notifier := &navNotifier{}
-	adrTool := openAdrTool(Deps{Repo: func() (*adr.FSAdrRepository, error) { return repo, nil }, Run: RunInfo{Notifier: notifier}})
+	adrTool := openAdrTool(Deps{Repo: func() (*adrstore.FSAdrRepository, error) { return repo, nil }, Run: RunInfo{Notifier: notifier}})
 	summary, err := runNavTool(t, adrTool, map[string]any{"reference": "11111111-1111-4111-8111-111111111111"})
 	if err != nil || summary != "open=adr" {
 		t.Fatalf("open_adr summary = %q, err=%v", summary, err)
@@ -156,7 +157,7 @@ func TestReadTemplateAndLintTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps := Deps{
-		Repo:   func() (*adr.FSAdrRepository, error) { return repo, nil },
+		Repo:   func() (*adrstore.FSAdrRepository, error) { return repo, nil },
 		Config: func() (*config.Config, error) { return &config.Config{Labels: []string{"Technology"}}, nil },
 	}
 	lintOne := lintAdrTool(deps)
@@ -177,8 +178,8 @@ func TestReadTemplateAndLintTools(t *testing.T) {
 	if result, err := lintAll.Run(context.Background(), "{}"); err != nil || !strings.Contains(result.Summary, "findings") {
 		t.Fatalf("lint_all findings = %+v, err=%v", result, err)
 	}
-	cleanRepo := adr.NewFSAdrRepository(t.TempDir())
-	cleanTool := lintAllAdrsTool(Deps{Repo: func() (*adr.FSAdrRepository, error) { return cleanRepo, nil }})
+	cleanRepo := adrstore.NewFSAdrRepository(t.TempDir())
+	cleanTool := lintAllAdrsTool(Deps{Repo: func() (*adrstore.FSAdrRepository, error) { return cleanRepo, nil }})
 	if result, err := cleanTool.Run(context.Background(), "{}"); err != nil || !strings.Contains(result.Summary, "clean") {
 		t.Fatalf("lint_all clean = %+v, err=%v", result, err)
 	}

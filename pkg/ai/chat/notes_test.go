@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
@@ -19,7 +20,7 @@ func TestBuildRunNotesCarriesReadsChangesChainsAndBlockers(t *testing.T) {
 	if err := os.MkdirAll(cfg.AdrDirAbs(root), 0o755); err != nil {
 		t.Fatalf("mkdir adr dir: %v", err)
 	}
-	repo := adr.NewFSAdrRepository(cfg.AdrDirAbs(root))
+	repo := adrstore.NewFSAdrRepository(cfg.AdrDirAbs(root))
 	replacement := &adr.ADR{
 		Frontmatter: adr.Frontmatter{
 			ID: "22222222-2222-4222-8222-222222222222", Status: "accepted", Date: "2026-01-02",

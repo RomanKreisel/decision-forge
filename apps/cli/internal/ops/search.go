@@ -10,6 +10,7 @@ import (
 
 	"github.com/romankreisel/decision-forge/apps/cli/internal/terminalmd"
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/aisearch"
 	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
@@ -188,7 +189,7 @@ func runKeywordSearch(env Env, proj *Project, opts SearchOptions, format string)
 	return nil
 }
 
-func semanticHitJSON(repo *adr.FSAdrRepository, hit aisearch.Hit) searchHitJSON {
+func semanticHitJSON(repo *adrstore.FSAdrRepository, hit aisearch.Hit) searchHitJSON {
 	path, _ := repo.FilePath(hit.ID)
 	return searchHitJSON{
 		ID: hit.ID, ShortID: shortID(hit.ID), Reference: hit.Reference, Title: hit.Title,

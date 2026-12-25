@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
@@ -32,10 +33,10 @@ const listSummaryProviderCallBudget = 4
 // tool and none touch HTTP or SSE.
 type Deps struct {
 	// Repo resolves the ADR repository of the current project.
-	Repo func() (*adr.FSAdrRepository, error)
+	Repo func() (*adrstore.FSAdrRepository, error)
 	// Attachments resolves the current project's attachment store; nil omits
 	// the attachment tools.
-	Attachments func() (*adr.AttachmentStore, error)
+	Attachments func() (*adrstore.AttachmentStore, error)
 	// Templates resolves the configured template store.
 	Templates func() (*adrtemplate.Store, error)
 	// Config resolves the current project configuration (values only; the
@@ -167,7 +168,7 @@ func NewRegistryBase() *Registry {
 // ---------- helpers ----------
 
 // requireRepo resolves the repository or fails the tool call.
-func requireRepo(deps Deps) (*adr.FSAdrRepository, error) {
+func requireRepo(deps Deps) (*adrstore.FSAdrRepository, error) {
 	if deps.Repo == nil {
 		return nil, fmt.Errorf("no project is open")
 	}
@@ -179,7 +180,7 @@ func requireRepo(deps Deps) (*adr.FSAdrRepository, error) {
 }
 
 // resolveRef resolves an adr:// reference, a filename, or a UUID/prefix.
-func resolveRef(repo *adr.FSAdrRepository, reference string) (*adr.ADR, error) {
+func resolveRef(repo *adrstore.FSAdrRepository, reference string) (*adr.ADR, error) {
 	reference = strings.TrimSpace(reference)
 	if parsed, ok := adr.ParseAdrRefValue(reference); ok {
 		a, _, err := repo.GetByUUID(parsed.UUID)
@@ -190,7 +191,7 @@ func resolveRef(repo *adr.FSAdrRepository, reference string) (*adr.ADR, error) {
 
 // refFor returns the canonical adr:// reference of an ADR based on its actual
 // on-disk filename when available.
-func refFor(repo *adr.FSAdrRepository, a *adr.ADR) string {
+func refFor(repo *adrstore.FSAdrRepository, a *adr.ADR) string {
 	filename := adr.CanonicalFilename(a)
 	if actual, err := repo.Filename(a.Frontmatter.ID); err == nil {
 		filename = actual
@@ -828,7 +829,7 @@ func lintCorpus(deps Deps, corpus *adr.Corpus, uuid string) []adr.ADRFindings {
 }
 
 // lintResult renders lint findings for one ADR.
-func lintResult(deps Deps, repo *adr.FSAdrRepository, a *adr.ADR) (agent.ToolResult, error) {
+func lintResult(deps Deps, repo *adrstore.FSAdrRepository, a *adr.ADR) (agent.ToolResult, error) {
 	corpus, err := adr.NewCorpus(repo)
 	if err != nil {
 		return agent.ToolResult{}, err

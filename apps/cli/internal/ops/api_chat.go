@@ -12,7 +12,7 @@ import (
 	"uuid"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/ai/agent"
@@ -44,7 +44,7 @@ type agentRegistry = agent.Registry
 // provider selection, config values) is resolved through the factories below,
 // so a config edit takes effect on the next run.
 type chatWiring struct {
-	repo      *adr.FSAdrRepository
+	repo      *adrstore.FSAdrRepository
 	templates *adrtemplate.Store
 	changes   *changes.Store
 	targets   changes.TargetStore
@@ -84,7 +84,7 @@ func newChatWiring(h *APIHandler, projectRoot string) (*chatWiring, error) {
 	if err := store.ReconcileAll(targets); err != nil {
 		return nil, fmt.Errorf("reconcile change store: %w", err)
 	}
-	repo.SetContentWriteObserver(func(event adr.ContentWrite) {
+	repo.SetContentWriteObserver(func(event adrstore.ContentWrite) {
 		_ = store.RebaseAfterWrite(changes.TargetRef{
 			Target: changes.TargetADR, ADRUUID: event.UUID, Path: event.Path,
 		}, event.NewContent, !event.Deleted)
@@ -122,7 +122,7 @@ func (h *APIHandler) chatRegistryFactory(wiring *chatWiring, run tools.RunInfo) 
 		return nil, chat.ErrUnavailable
 	}
 	deps := tools.Deps{
-		Repo: func() (*adr.FSAdrRepository, error) {
+		Repo: func() (*adrstore.FSAdrRepository, error) {
 			return wiring.repo, nil
 		},
 		Attachments: h.attachmentStore,

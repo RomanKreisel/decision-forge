@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/api"
 )
 
@@ -52,7 +53,7 @@ func (h *APIHandler) FixLint(ctx context.Context, input *api.FixLintInput) (*api
 	}}, nil
 }
 
-func (h *APIHandler) lintReport(repo *adr.FSAdrRepository) (api.LintReportBody, error) {
+func (h *APIHandler) lintReport(repo *adrstore.FSAdrRepository) (api.LintReportBody, error) {
 	entries, diagnostics, err := repo.LoadWithDiagnostics()
 	if err != nil {
 		return api.LintReportBody{}, api.MapRepositoryError(err)

@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 )
 
 func TestBuildCorpusIndexListsShortIdsAndSupersession(t *testing.T) {
 	dir := t.TempDir()
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	replacement := &adr.ADR{
 		Frontmatter: adr.Frontmatter{
 			ID:     "22222222-2222-4222-8222-222222222222",

@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	aiopenrouter "github.com/romankreisel/decision-forge/pkg/ai/openrouter"
@@ -42,7 +43,7 @@ type APIHandler struct {
 	// repo and templates are the fallback when no project root is wired (tests
 	// and spec generation). With a project root, every request resolves the
 	// current on-disk config instead.
-	repo      *adr.FSAdrRepository
+	repo      *adrstore.FSAdrRepository
 	bodyLinks adr.BodyLinkAdapter
 	templates *adrtemplate.Store
 
@@ -135,7 +136,7 @@ func (h *APIHandler) setSidecarUpdater(u *sidecarUpdater) {
 // NewAPIHandler creates a new API handler for the given repository. Without
 // WithTemplateStore it exposes the default template path below the repository
 // directory.
-func NewAPIHandler(repo *adr.FSAdrRepository, opts ...APIHandlerOption) *APIHandler {
+func NewAPIHandler(repo *adrstore.FSAdrRepository, opts ...APIHandlerOption) *APIHandler {
 	h := &APIHandler{repo: repo, bodyLinks: bodylinks.Adapter{}, aiClient: aiopenrouter.NewClient("")}
 	for _, opt := range opts {
 		if opt != nil {
@@ -178,7 +179,7 @@ func (h *APIHandler) allowedLabels() []string {
 	return cfg.EffectiveLabels()
 }
 
-func (h *APIHandler) projectRepo() (*adr.FSAdrRepository, error) {
+func (h *APIHandler) projectRepo() (*adrstore.FSAdrRepository, error) {
 	svc, err := h.projectService()
 	if err != nil {
 		return nil, err
@@ -212,7 +213,7 @@ func (h *APIHandler) changeStore() *changes.Store {
 	return h.changesStore
 }
 
-func (h *APIHandler) lookup(repo *adr.FSAdrRepository) (adr.SlugLookup, error) {
+func (h *APIHandler) lookup(repo *adrstore.FSAdrRepository) (adr.SlugLookup, error) {
 	adrs, err := repo.All()
 	if err != nil {
 		return nil, api.MapRepositoryError(err)
@@ -220,7 +221,7 @@ func (h *APIHandler) lookup(repo *adr.FSAdrRepository) (adr.SlugLookup, error) {
 	return adr.NewSlugLookup(adrs), nil
 }
 
-func (h *APIHandler) adrToBody(repo *adr.FSAdrRepository, a *adr.ADR) (api.ADRBody, error) {
+func (h *APIHandler) adrToBody(repo *adrstore.FSAdrRepository, a *adr.ADR) (api.ADRBody, error) {
 	lookup, err := h.lookup(repo)
 	if err != nil {
 		return api.ADRBody{}, err
@@ -513,18 +514,18 @@ func (h *APIHandler) ValidateAdrEdit(ctx context.Context, input *api.ValidateAdr
 }
 
 // attachmentStore resolves the current project's attachment store.
-func (h *APIHandler) attachmentStore() (*adr.AttachmentStore, error) {
+func (h *APIHandler) attachmentStore() (*adrstore.AttachmentStore, error) {
 	if h.projectRoot == "" {
 		if h.repo == nil {
 			return nil, huma.Error500InternalServerError("attachment store is not configured")
 		}
-		return adr.NewAttachmentStore(h.repo.Dir(), 0), nil
+		return adrstore.NewAttachmentStore(h.repo.Dir(), 0), nil
 	}
 	cfg, err := h.loadConfig()
 	if err != nil {
 		return nil, huma.Error500InternalServerError(fmt.Sprintf("read config: %v", err))
 	}
-	return adr.NewAttachmentStore(cfg.AdrDirAbs(h.projectRoot), cfg.Attachments.MaxFileBytes), nil
+	return adrstore.NewAttachmentStore(cfg.AdrDirAbs(h.projectRoot), cfg.Attachments.MaxFileBytes), nil
 }
 
 func mapAttachmentError(err error) error {
@@ -1413,7 +1414,7 @@ func findingsToBody(findings []adr.Finding) []api.FindingBody {
 // relativizeDraft normalizes incoming API-form references to the on-disk form
 // before linting or writing. Unresolved references stay in the draft so the
 // shared in-flight lint reports them as findings.
-func (h *APIHandler) relativizeDraft(repo *adr.FSAdrRepository, a *adr.ADR) error {
+func (h *APIHandler) relativizeDraft(repo *adrstore.FSAdrRepository, a *adr.ADR) error {
 	if err := app.RelativizeDraft(repo, h.bodyLinks, a); err != nil {
 		return api.MapRepositoryError(err)
 	}
@@ -1422,7 +1423,7 @@ func (h *APIHandler) relativizeDraft(repo *adr.FSAdrRepository, a *adr.ADR) erro
 
 // lintDraft runs the shared application-layer in-flight lint with the project's
 // attachment inventory and label taxonomy.
-func (h *APIHandler) lintDraft(repo *adr.FSAdrRepository, a *adr.ADR, replace bool) ([]adr.Finding, error) {
+func (h *APIHandler) lintDraft(repo *adrstore.FSAdrRepository, a *adr.ADR, replace bool) ([]adr.Finding, error) {
 	store, err := h.attachmentStore()
 	if err != nil {
 		return nil, err

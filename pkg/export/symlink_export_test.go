@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 )
 
 func linkDirectoryForExportTest(t *testing.T, target, link string) {
@@ -46,7 +47,7 @@ func symlinkedAttachmentFixture(t *testing.T) (Input, Options) {
 		Title:       "Linked Attachment",
 		Body:        "## Context\n\n![diagram](attachments/" + printAlphaID + "/diagram.png)\n",
 	}
-	data, err := adr.Marshal(a)
+	data, err := adrstore.Marshal(a)
 	if err != nil {
 		t.Fatal(err)
 	}

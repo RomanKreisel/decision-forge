@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 )
 
 const (
@@ -39,7 +40,7 @@ func printCorpus(t *testing.T, adrs []*adr.ADR, attachments map[string][]byte) (
 	for _, a := range adrs {
 		filename := adr.CanonicalFilename(a)
 		path := filepath.Join(dir, filename)
-		data, err := adr.Marshal(a)
+		data, err := adrstore.Marshal(a)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,7 +259,7 @@ func TestGeneratePrintRejectsSymlinkedAttachment(t *testing.T) {
 		Body:        "## Context\n\n![link](" + printAttachmentDir + "link.png)\n",
 	}
 	paths := map[string]string{}
-	data, err := adr.Marshal(a)
+	data, err := adrstore.Marshal(a)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/api"
 	"github.com/romankreisel/decision-forge/pkg/app"
@@ -26,7 +27,7 @@ func newAPIServer(t *testing.T) (*httptest.Server, string) {
 	if err := adrtemplate.WriteDefaultTemplate(dir); err != nil {
 		t.Fatalf("WriteDefaultTemplate: %v", err)
 	}
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	store := adrtemplate.NewStore(dir, []config.TemplateRef{
 		{Name: adrtemplate.DefaultTemplateName, Path: adrtemplate.DefaultTemplatePath},
 	})
@@ -434,7 +435,7 @@ func TestAPIHandler_AdrTemplateByName(t *testing.T) {
 	if err := os.WriteFile(secondPath, adrtemplate.Content, 0o644); err != nil {
 		t.Fatalf("write second template: %v", err)
 	}
-	repo := adr.NewFSAdrRepository(dir)
+	repo := adrstore.NewFSAdrRepository(dir)
 	store := adrtemplate.NewStore(dir, []config.TemplateRef{
 		{Name: adrtemplate.DefaultTemplateName, Path: adrtemplate.DefaultTemplatePath},
 		{Name: "Second", Path: "templates/second.md"},

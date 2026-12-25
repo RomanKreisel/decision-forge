@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
@@ -35,7 +35,7 @@ ai_embedding_model: test/embed
 		}
 	}
 
-	handler := NewAPIHandler(adr.NewFSAdrRepository(adrDir), WithProjectConfig(root), WithSecretStore(secrets.NewMemoryStore()))
+	handler := NewAPIHandler(adrstore.NewFSAdrRepository(adrDir), WithProjectConfig(root), WithSecretStore(secrets.NewMemoryStore()))
 	updater := &sidecarUpdater{handler: handler}
 	if err := updater.update(context.Background()); err != nil {
 		t.Fatalf("first update: %v", err)

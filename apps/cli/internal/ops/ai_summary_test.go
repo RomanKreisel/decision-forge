@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
@@ -27,7 +27,7 @@ func TestResolvingSummariesWritesSidecarsWithFakeProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewAPIHandler(adr.NewFSAdrRepository(adrDir), WithProjectConfig(root), WithSecretStore(secrets.NewMemoryStore()))
+	handler := NewAPIHandler(adrstore.NewFSAdrRepository(adrDir), WithProjectConfig(root), WithSecretStore(secrets.NewMemoryStore()))
 	_ = cfg
 	summaries, err := (&resolvingAdrSummaries{handler: handler}).Summarize(context.Background())
 	if err != nil {

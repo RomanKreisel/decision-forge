@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/adrstore"
 )
 
 // LintOptions configures RunLint.
@@ -60,7 +61,7 @@ func RunLint(env Env, opts LintOptions) error {
 	if err != nil {
 		return err
 	}
-	inventory, err := adr.NewAttachmentStore(proj.AdrDir, 0).Inventory()
+	inventory, err := adrstore.NewAttachmentStore(proj.AdrDir, 0).Inventory()
 	if err != nil {
 		return fmt.Errorf("read attachment inventory: %w", err)
 	}
@@ -141,7 +142,7 @@ func severitySummary(errors, warnings int) string {
 		warnings, pluralize(warnings, "warning"))
 }
 
-func printLintJSON(env Env, entries []*adr.FSAdr, adrFindings []adr.ADRFindings, diagnostics []adr.Diagnostic, strict bool, errorCount, warningCount int) error {
+func printLintJSON(env Env, entries []*adrstore.FSAdr, adrFindings []adr.ADRFindings, diagnostics []adr.Diagnostic, strict bool, errorCount, warningCount int) error {
 	report := lintReport{
 		Files:        make([]lintFile, 0, len(adrFindings)),
 		Diagnostics:  diagnostics,
@@ -208,7 +209,7 @@ func pluralize(n int, word string) string {
 // checks. Filename findings are file-level and are not part of LintAll, so they
 // must be collected for every entry: a clean document with a stale slug would
 // otherwise pass unmentioned.
-func lintWithFS(repo adr.FSAdrOps, entries []*adr.FSAdr, c *adr.Corpus, uuid string, inventory adr.AttachmentInventory, allowed []string) []adr.ADRFindings {
+func lintWithFS(repo adrstore.FSAdrOps, entries []*adrstore.FSAdr, c *adr.Corpus, uuid string, inventory adr.AttachmentInventory, allowed []string) []adr.ADRFindings {
 	byIndex := map[int][]adr.Finding{}
 	var synthetic []adr.ADRFindings
 	var findings []adr.ADRFindings
@@ -263,7 +264,7 @@ func lintWithFS(repo adr.FSAdrOps, entries []*adr.FSAdr, c *adr.Corpus, uuid str
 
 // lintFindingFile names the file a finding belongs to, including synthetic
 // attachment entries that have no ADR.
-func lintFindingFile(af adr.ADRFindings, entries []*adr.FSAdr) string {
+func lintFindingFile(af adr.ADRFindings, entries []*adrstore.FSAdr) string {
 	if af.Path != "" {
 		return af.Path
 	}
@@ -273,7 +274,7 @@ func lintFindingFile(af adr.ADRFindings, entries []*adr.FSAdr) string {
 	return "attachments"
 }
 
-func printLintTable(w io.Writer, adrFindings []adr.ADRFindings, entries []*adr.FSAdr, useColor bool) {
+func printLintTable(w io.Writer, adrFindings []adr.ADRFindings, entries []*adrstore.FSAdr, useColor bool) {
 	headers := []string{"FILE", "LINE", "SEVERITY", "MESSAGE"}
 	var rows [][]string
 	for _, af := range adrFindings {
@@ -293,7 +294,7 @@ func printLintTable(w io.Writer, adrFindings []adr.ADRFindings, entries []*adr.F
 	printTable(w, headers, rows, colorizers, colorizeHeader, useColor)
 }
 
-func printLintVerbose(w io.Writer, adrFindings []adr.ADRFindings, entries []*adr.FSAdr, useColor bool) {
+func printLintVerbose(w io.Writer, adrFindings []adr.ADRFindings, entries []*adrstore.FSAdr, useColor bool) {
 	sort.Slice(adrFindings, func(i, j int) bool {
 		return lintFindingFile(adrFindings[i], entries) < lintFindingFile(adrFindings[j], entries)
 	})
