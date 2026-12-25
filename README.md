@@ -181,7 +181,10 @@ decision-forge/
 │   ├── launcher/     # Windows tray launcher
 │   ├── web-ui/       # Angular web UI
 │   └── e2e/          # Playwright E2E suite and demo harness
-├── pkg/              # Shared Go domain, API, AI, RAG, export, and config packages
+├── pkg/              # Shared Go packages
+│   ├── adr/          # ADR domain model, lint, references, and filesystem repository
+│   ├── app/          # Application-layer ADR use cases shared by the HTTP API and AI tools
+│   └── ...           # API contract, AI, RAG, export, config, and fsutil packages
 ├── docs/             # ADR corpus, assets, and demo docs
 ├── tools/            # Build, codegen, and release tooling
 └── tools.go          # Pinned Go tool dependencies

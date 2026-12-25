@@ -550,6 +550,14 @@ func LintInFlightConfigured(corpus *Corpus, a *ADR, replace bool, also []*ADR, a
 	return lintInFlight(corpus, a, replace, also, AttachmentInventory{}, &allowed)
 }
 
+// LintInFlightWithAttachmentsConfigured validates a against the corpus extended
+// with related in-flight documents, the on-disk attachment inventory, and the
+// project's label taxonomy. It is the complete in-flight check shared by the
+// HTTP API and the AI change-set flows.
+func LintInFlightWithAttachmentsConfigured(corpus *Corpus, a *ADR, replace bool, also []*ADR, attachments AttachmentInventory, allowed []string) []Finding {
+	return lintInFlight(corpus, a, replace, also, attachments, &allowed)
+}
+
 func lintInFlight(corpus *Corpus, a *ADR, replace bool, also []*ADR, attachments AttachmentInventory, allowedLabels *[]string) []Finding {
 	adrs := make([]*ADR, 0, len(corpus.adrs)+1+len(also))
 	replaced := false

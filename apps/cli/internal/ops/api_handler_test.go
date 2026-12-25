@@ -14,6 +14,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/app"
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
@@ -131,7 +132,7 @@ func TestHasErrorFindingsSkipsCorpusLevelAttachmentFindings(t *testing.T) {
 		Code:     "attachmentUnreferenced",
 		Field:    "attachment",
 	}}
-	if hasErrorFindings(corpusLevel) {
+	if app.HasBlockingError(corpusLevel) {
 		t.Fatal("an unreferenced attachment must not block a write")
 	}
 	bodyLevel := []adr.Finding{{
@@ -139,8 +140,32 @@ func TestHasErrorFindingsSkipsCorpusLevelAttachmentFindings(t *testing.T) {
 		Code:     "attachmentCrossAdr",
 		Field:    "body",
 	}}
-	if !hasErrorFindings(bodyLevel) {
+	if !app.HasBlockingError(bodyLevel) {
 		t.Fatal("a cross-ADR attachment link must block a write")
+	}
+}
+
+func TestAPIHandler_ValidateReportsUnresolvedReferenceAsFinding(t *testing.T) {
+	srv, _ := newAPIServer(t)
+	const unknownID = "99999999-9999-4999-8999-999999999999"
+	body := sampleBody("Unresolved Reference", "## Context\n\nSee [gone](adr://"+unknownID+"/gone.md).\n")
+
+	resp, data := doJSON(t, http.MethodPost, srv.URL+"/api/adrs/validate", body, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("validate: status = %d, body = %s", resp.StatusCode, data)
+	}
+	var findings []api.FindingBody
+	if err := json.Unmarshal(data, &findings); err != nil {
+		t.Fatalf("decode findings: %v", err)
+	}
+	found := false
+	for _, finding := range findings {
+		if finding.Code == "referenceTargetNotFound" && finding.Field == "body" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("findings = %+v, want a referenceTargetNotFound body finding", findings)
 	}
 }
 

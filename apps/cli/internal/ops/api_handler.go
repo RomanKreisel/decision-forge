@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -19,6 +18,7 @@ import (
 	aiopenrouter "github.com/romankreisel/decision-forge/pkg/ai/openrouter"
 	"github.com/romankreisel/decision-forge/pkg/ai/prompts"
 	"github.com/romankreisel/decision-forge/pkg/api"
+	"github.com/romankreisel/decision-forge/pkg/app"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
@@ -252,24 +252,6 @@ func fromLabels(labels []string) []string {
 	return out
 }
 
-// relativizeReferences converts incoming API-form references (body links and
-// supersededBy) to the on-disk form before linting or writing.
-func (h *APIHandler) relativizeReferences(repo *adr.FSAdrRepository, a *adr.ADR) error {
-	lookup, err := h.lookup(repo)
-	if err != nil {
-		return err
-	}
-	a.Body = h.bodyLinks.Relativize(a.Body, lookup)
-	if strings.TrimSpace(a.Frontmatter.SupersededBy) != "" {
-		normalized, ok := adr.RelativizeSupersededBy(a.Frontmatter.SupersededBy, lookup)
-		if !ok {
-			return fmt.Errorf("%w: %q", adr.ErrUnresolvedSupersededBy, a.Frontmatter.SupersededBy)
-		}
-		a.Frontmatter.SupersededBy = normalized
-	}
-	return nil
-}
-
 func toRoleMembers(members []adr.RoleMember) []api.RoleMemberBody {
 	if len(members) == 0 {
 		return nil
@@ -308,30 +290,6 @@ func (h *APIHandler) bodyToADR(body api.ADRBody) *adr.ADR {
 		Title: body.Title,
 		Body:  body.Body,
 	}
-}
-
-// hasErrorFindings reports whether any finding has error severity. Warnings
-// are informational and must not block a write. Filename findings are excluded
-// because a title change leaves the filename stale until the fixer runs; the
-// writable-corpus guard still refuses a real filename/UUID mismatch.
-func hasErrorFindings(findings []adr.Finding) bool {
-	for _, f := range findings {
-		if f.Severity == adr.SeverityError && f.Field != "filename" && f.Field != "attachment" {
-			return true
-		}
-	}
-	return false
-}
-
-// hasDuplicateFinding reports whether a validation result is an identity
-// conflict, which the API maps to 409 rather than a 400 field error.
-func hasDuplicateFinding(findings []adr.Finding) bool {
-	for _, f := range findings {
-		if f.Severity == adr.SeverityError && (f.Code == "duplicateId" || f.Code == "duplicateTitle") {
-			return true
-		}
-	}
-	return false
 }
 
 func findingToBody(f adr.Finding) api.FindingBody {
@@ -445,15 +403,15 @@ func (h *APIHandler) CreateAdr(ctx context.Context, input *api.CreateAdrInput) (
 		return nil, err
 	}
 	a := h.bodyToADR(input.Body)
-	if err := h.relativizeReferences(repo, a); err != nil {
+	if err := h.relativizeDraft(repo, a); err != nil {
 		return nil, err
 	}
-	findings, err := h.lintInFlight(repo, a, false)
+	findings, err := h.lintDraft(repo, a, false)
 	if err != nil {
 		return nil, err
 	}
-	if hasErrorFindings(findings) {
-		if hasDuplicateFinding(findings) {
+	if app.HasBlockingError(findings) {
+		if app.IsDuplicateConflict(findings) {
 			return nil, huma.Error409Conflict("duplicate ADR identity")
 		}
 		return nil, huma.Error400BadRequest("ADR validation failed")
@@ -480,15 +438,15 @@ func (h *APIHandler) UpdateAdr(ctx context.Context, input *api.UpdateAdrInput) (
 	}
 	a := h.bodyToADR(input.Body)
 	a.Frontmatter.ID = input.AdrUUID
-	if err := h.relativizeReferences(repo, a); err != nil {
+	if err := h.relativizeDraft(repo, a); err != nil {
 		return nil, err
 	}
-	findings, err := h.lintInFlight(repo, a, true)
+	findings, err := h.lintDraft(repo, a, true)
 	if err != nil {
 		return nil, err
 	}
-	if hasErrorFindings(findings) {
-		if hasDuplicateFinding(findings) {
+	if app.HasBlockingError(findings) {
+		if app.IsDuplicateConflict(findings) {
 			return nil, huma.Error409Conflict("duplicate ADR identity")
 		}
 		return nil, huma.Error400BadRequest("ADR validation failed")
@@ -526,10 +484,10 @@ func (h *APIHandler) ValidateAdr(ctx context.Context, input *api.ValidateAdrInpu
 		return nil, err
 	}
 	a := h.bodyToADR(input.Body)
-	if err := h.relativizeReferences(repo, a); err != nil {
+	if err := h.relativizeDraft(repo, a); err != nil {
 		return nil, err
 	}
-	findings, err := h.lintInFlight(repo, a, false)
+	findings, err := h.lintDraft(repo, a, false)
 	if err != nil {
 		return nil, err
 	}
@@ -544,10 +502,10 @@ func (h *APIHandler) ValidateAdrEdit(ctx context.Context, input *api.ValidateAdr
 	}
 	a := h.bodyToADR(input.Body)
 	a.Frontmatter.ID = input.AdrUUID
-	if err := h.relativizeReferences(repo, a); err != nil {
+	if err := h.relativizeDraft(repo, a); err != nil {
 		return nil, err
 	}
-	findings, err := h.lintInFlight(repo, a, true)
+	findings, err := h.lintDraft(repo, a, true)
 	if err != nil {
 		return nil, err
 	}
@@ -849,7 +807,7 @@ func (h *APIHandler) UpdateAdrTemplate(ctx context.Context, input *api.UpdateAdr
 		return nil, err
 	}
 	content := []byte(input.Body.Content)
-	if hasErrorFindings(adr.LintTemplate(content)) {
+	if app.HasBlockingError(adr.LintTemplate(content)) {
 		return nil, huma.Error400BadRequest("ADR template validation failed")
 	}
 	t, etag, err := templates.WriteByName(input.Name, content, string(api.ParseIfMatch(input.IfMatch)))
@@ -1452,11 +1410,19 @@ func findingsToBody(findings []adr.Finding) []api.FindingBody {
 	return out
 }
 
-func (h *APIHandler) lintInFlight(repo *adr.FSAdrRepository, a *adr.ADR, replace bool) ([]adr.Finding, error) {
-	corpus, err := adr.NewCorpus(repo)
-	if err != nil {
-		return nil, api.MapRepositoryError(err)
+// relativizeDraft normalizes incoming API-form references to the on-disk form
+// before linting or writing. Unresolved references stay in the draft so the
+// shared in-flight lint reports them as findings.
+func (h *APIHandler) relativizeDraft(repo *adr.FSAdrRepository, a *adr.ADR) error {
+	if err := app.RelativizeDraft(repo, h.bodyLinks, a); err != nil {
+		return api.MapRepositoryError(err)
 	}
+	return nil
+}
+
+// lintDraft runs the shared application-layer in-flight lint with the project's
+// attachment inventory and label taxonomy.
+func (h *APIHandler) lintDraft(repo *adr.FSAdrRepository, a *adr.ADR, replace bool) ([]adr.Finding, error) {
 	store, err := h.attachmentStore()
 	if err != nil {
 		return nil, err
@@ -1465,23 +1431,9 @@ func (h *APIHandler) lintInFlight(repo *adr.FSAdrRepository, a *adr.ADR, replace
 	if err != nil {
 		return nil, huma.Error500InternalServerError(fmt.Sprintf("read attachment inventory: %v", err))
 	}
-	findings := adr.LintOneInFlightWithAttachmentsConfigured(corpus, a, replace, inventory, h.allowedLabels())
-
-	// Filename findings are file-level, not field-level: report them so the SPA
-	// can show the pending rename banner. The path is the one the write will
-	// use: the current file for an update (deferred renames), the canonical
-	// filename for a create.
-	var path string
-	if replace {
-		if p, pathErr := repo.FilePath(a.Frontmatter.ID); pathErr == nil {
-			path = p
-		}
-	} else {
-		path = filepath.Join(repo.Dir(), adr.CanonicalFilename(a))
-	}
-	if path != "" {
-		entry := &adr.FSAdr{ADR: *a, Path: path}
-		findings = append(findings, repo.ValidateFilenameConsistency(entry)...)
+	findings, err := app.LintDraft(repo, a, replace, inventory, h.allowedLabels())
+	if err != nil {
+		return nil, api.MapRepositoryError(err)
 	}
 	return findings, nil
 }
