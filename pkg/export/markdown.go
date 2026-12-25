@@ -89,17 +89,9 @@ func RenderMarkdown(body string, ctx RenderContext) (MarkdownResult, error) {
 	}
 	idMap, headings := assignMarkdownIDs(root, ctx.IDPrefix)
 	replaceMermaidBlocks(root, ctx)
-	var text strings.Builder
 	walkHTML(root, func(n *xhtml.Node, parent *xhtml.Node) {
-		switch n.Type {
-		case xhtml.TextNode:
-			if parent != nil && (parent.Data == "script" || parent.Data == "style") {
-				return
-			}
-			text.WriteString(n.Data)
-			text.WriteByte(' ')
+		if n.Type != xhtml.ElementNode {
 			return
-		case xhtml.ElementNode:
 		}
 		switch n.Data {
 		case "a":
@@ -213,12 +205,43 @@ func RenderMarkdown(body string, ctx RenderContext) (MarkdownResult, error) {
 			return MarkdownResult{}, fmt.Errorf("render sanitized html: %w", err)
 		}
 	}
+	return MarkdownResult{HTML: out.String(), Headings: headings, PlainText: collectPlainText(bodyRoot)}, nil
+}
+
+// collectPlainText extracts body prose for meta descriptions while skipping
+// headings and diagram markup, so the description starts with readable text
+// rather than a section title.
+func collectPlainText(root *xhtml.Node) string {
+	var text strings.Builder
+	var walk func(*xhtml.Node, bool)
+	walk = func(node *xhtml.Node, inHeading bool) {
+		switch node.Type {
+		case xhtml.TextNode:
+			if !inHeading {
+				text.WriteString(node.Data)
+				text.WriteByte(' ')
+			}
+			return
+		case xhtml.ElementNode:
+			tag := strings.ToLower(node.Data)
+			if tag == "script" || tag == "style" || tag == "svg" {
+				return
+			}
+			if len(tag) == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6' {
+				inHeading = true
+			}
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			walk(child, inHeading)
+		}
+	}
+	walk(root, false)
 	plain := strings.Join(strings.Fields(text.String()), " ")
 	if utf8.RuneCountInString(plain) > 20000 {
 		runes := []rune(plain)
 		plain = string(runes[:20000])
 	}
-	return MarkdownResult{HTML: out.String(), Headings: headings, PlainText: plain}, nil
+	return plain
 }
 
 const mermaidCodeLanguage = "language-mermaid"

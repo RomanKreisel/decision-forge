@@ -73,6 +73,7 @@ jobs:
           cp -R apps/web-ui/public/favicons _site/favicons
           cp LICENSE.txt _site/LICENSE.txt
           node tools/coverage-site.mjs _site/coverage
+          node tools/pages-site.mjs _site
 
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
 

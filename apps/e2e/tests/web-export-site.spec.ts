@@ -30,6 +30,9 @@ test.describe('exported static site', () => {
       await page.getByRole('link', { name: 'No JS Decision' }).click();
       await expect(page.getByTestId('adr-permalink')).toContainText('adr/');
       await expect(page.locator('.df-copy')).toBeHidden();
+      const description = await page.locator('meta[name="description"]').getAttribute('content');
+      expect(description).toBeTruthy();
+      expect(description).not.toMatch(/^(Context|Decision)\b/);
 
       // The on-page TOC is a native disclosure: collapsed by default and
       // expandable without JavaScript.

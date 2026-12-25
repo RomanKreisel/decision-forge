@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/adr/bodylinks"
@@ -569,10 +570,23 @@ func metaDescription(summary, plain string) string {
 	}
 	text = strings.Join(strings.Fields(text), " ")
 	runes := []rune(text)
-	if len(runes) > 160 {
-		text = string(runes[:160]) + "…"
+	const limit = 160
+	if len(runes) <= limit {
+		return text
 	}
-	return text
+	// Reserve one rune for the ellipsis and cut at a word boundary.
+	cut := limit - 1
+	for i := cut - 1; i >= 0; i-- {
+		if unicode.IsSpace(runes[i]) {
+			cut = i
+			break
+		}
+	}
+	trimmed := strings.TrimRight(string(runes[:cut]), " .,;:-–—")
+	if trimmed == "" {
+		trimmed = string(runes[:limit-1])
+	}
+	return trimmed + "…"
 }
 
 func filePaths(files []fileInfo) []string {
