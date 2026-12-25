@@ -54,7 +54,7 @@ func (h *APIHandler) FixLint(ctx context.Context, input *api.FixLintInput) (*api
 }
 
 func (h *APIHandler) lintReport(repo *adrstore.FSAdrRepository) (api.LintReportBody, error) {
-	entries, diagnostics, err := repo.LoadWithDiagnostics()
+	entries, diagnostics, err := repo.LoadFullWithDiagnostics()
 	if err != nil {
 		return api.LintReportBody{}, api.MapRepositoryError(err)
 	}

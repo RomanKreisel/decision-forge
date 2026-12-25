@@ -175,8 +175,8 @@ func runWeb(env Env, opts WebOptions, out webOutput) error {
 		Dirs:       watchDirsList,
 		ExtraFiles: extraFiles,
 		Debounce:   watchDebounce,
-		OnChange: func() {
-			handler.invalidateCorpusView()
+		OnChange: func(changes watch.ChangeSet) {
+			handler.applyCorpusChanges(changes)
 			cfg, err := handler.loadConfig()
 			if err != nil {
 				lifecycle.Broadcast(api.LifecycleEvent{Type: "corpus.changed"})
@@ -185,7 +185,7 @@ func runWeb(env Env, opts WebOptions, out webOutput) error {
 			}
 			// A manual config edit can move adr_dir or change templates; keep
 			// the watcher directory set in sync with the loaded configuration.
-			watcher.SetDirs(watchDirs(proj.Root, cfg.AdrDirAbs(proj.Root), cfg))
+			setWatcherDirsIfChanged(watcher, watchDirs(proj.Root, cfg.AdrDirAbs(proj.Root), cfg))
 			if cfg.WatcherOn() {
 				lifecycle.Broadcast(api.LifecycleEvent{Type: "corpus.changed"})
 			}

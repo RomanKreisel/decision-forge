@@ -2364,9 +2364,9 @@ test.describe('HTTP API contract', () => {
       const config = await server.api<ConfigBody>('/api/config');
       expect(config.status).toBe(200);
       const seeded = [
-        { id: '44444444-4444-4444-8444-444444444444', title: 'Semantic alpha storage' },
-        { id: '55555555-5555-4555-8555-555555555555', title: 'Semantic beta storage' },
-        { id: '66666666-6666-4666-8666-666666666666', title: 'Semantic gamma storage' },
+        { id: '44444444-4444-4444-8444-444444444444', title: 'Semantic alpha storage', slug: 'semantic-alpha-storage' },
+        { id: '55555555-5555-4555-8555-555555555555', title: 'Semantic beta storage', slug: 'semantic-beta-storage' },
+        { id: '66666666-6666-4666-8666-666666666666', title: 'Semantic gamma storage', slug: 'semantic-gamma-storage' },
       ];
       for (const entry of seeded) {
         const created = await server.api('/api/adrs', {
@@ -2376,6 +2376,7 @@ test.describe('HTTP API contract', () => {
             id: entry.id,
             title: entry.title,
             status: 'accepted',
+            labels: ['Data', 'Technology'],
             body: `## Context\n\n${entry.title}.\n\n## Decision\n\nUse SQLite with WAL mode for embedded storage.\n\n## Consequences\n\nLocal storage.`,
           })),
         });
@@ -2416,12 +2417,16 @@ test.describe('HTTP API contract', () => {
 
       const reranked = await server.api<{
         answer?: string;
-        hits: { id: string; title: string; rating?: string }[];
+        hits: { id: string; reference: string; title: string; labels: string[]; rating?: string }[];
         eligibleCount: number;
         statusCounts: Record<string, number>;
       }>('/api/ai/search?q=Which%20storage%20decision%20should%20we%20use%3F');
       expect(reranked.status).toBe(200);
       expect(reranked.body.hits.map(hit => hit.id)).toEqual(seeded.map(entry => entry.id).reverse());
+      expect(reranked.body.hits.map(hit => hit.reference)).toEqual(
+        seeded.map(entry => `adr://${entry.id}/${entry.slug}.md`).reverse(),
+      );
+      expect(reranked.body.hits.map(hit => hit.labels)).toEqual(seeded.map(() => ['Data', 'Technology']).reverse());
       expect(reranked.body.answer).toContain('SQLite');
       expect(reranked.body.answer).toContain('[Semantic alpha storage](adr://');
       expect(reranked.body.hits.map(hit => hit.rating)).toEqual(['high', 'medium', 'low']);
@@ -2798,16 +2803,25 @@ test.describe('External-writer safety contract', () => {
     const adrDir = path.join(loadState().projectDir, config.body.adrDir);
     const filename = 'guard-mismatch_99999999-9999-4999-8999-999999999999.md';
     const filePath = path.join(adrDir, filename);
-    writeFileSync(filePath, readFileSync(path.join(adrDir, readdirSync(adrDir).find(name => name.endsWith('.md')) as string), 'utf8'));
+    const copied = readFileSync(path.join(adrDir, readdirSync(adrDir).find(name => name.endsWith('.md')) as string), 'utf8');
+    const copiedID = /^id:\s*["']?([0-9a-fA-F-]{36})["']?\s*$/m.exec(copied)?.[1] ?? '';
+    writeFileSync(filePath, copied);
     try {
       const fixed = await fixLint();
       expect(fixed.status).toBe(409);
       expect(fixed.text).toContain('identity');
     } finally {
-      await apiFetch(`/api/adrs`, { method: 'GET' });
       // Remove the damaged file directly so the rest of the suite is unaffected.
       const { unlinkSync } = await import('node:fs');
       unlinkSync(filePath);
+      // The repository trusts its invalidated in-memory snapshot; wait for the
+      // watcher to apply the external removal before asserting on the corpus.
+      await expect
+        .poll(async () => {
+          const listing = await listAdrs();
+          return (listing.body?.items ?? []).filter(item => item.id === copiedID).length;
+        }, { timeout: 5000 })
+        .toBe(1);
     }
   });
 

@@ -67,7 +67,7 @@ func RunExport(ctx context.Context, env Env, opts ExportOptions) error {
 	if err != nil {
 		return err
 	}
-	entries, err := project.Repo.AllWithPaths()
+	entries, _, err := project.Repo.LoadFullWithDiagnostics()
 	if err != nil {
 		return fmt.Errorf("load ADRs: %w", err)
 	}

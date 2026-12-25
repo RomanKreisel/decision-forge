@@ -49,7 +49,14 @@ func (h *APIHandler) SearchADRs(ctx context.Context, input *api.SearchADRsInput)
 	if err != nil {
 		return nil, serviceUnavailableProblem(problemSearchAIUnavailable, "semantic search is unavailable: "+err.Error())
 	}
-	result, err := runSemanticSearch(ctx, h.projectRoot, rt.Config, rt, input.Query, input.Status, semanticSearchOptions{})
+	opts := semanticSearchOptions{}
+	if svc, svcErr := h.projectService(); svcErr == nil {
+		opts.Repo = svc.Repo()
+	}
+	if model := rt.Config.EffectiveAIEmbeddingModel(); strings.TrimSpace(model) != "" {
+		opts.VectorIndex = h.ragVectorIndex(rt.Config.AdrDirAbs(h.projectRoot), model)
+	}
+	result, err := runSemanticSearch(ctx, h.projectRoot, rt.Config, rt, input.Query, input.Status, opts)
 	if err != nil {
 		var semanticErr *semanticSearchError
 		problemType := problemSearchSemanticUnavailable

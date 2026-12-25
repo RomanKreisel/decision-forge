@@ -55,7 +55,7 @@ func RunAIAsk(env Env, opts AIAskOptions) error {
 	if err != nil {
 		return fmt.Errorf("AI is unavailable: %w", err)
 	}
-	result, err := runSemanticSearch(context.Background(), proj.Root, rt.Config, rt, opts.Query, opts.Statuses, semanticSearchOptions{ForceAnswer: true})
+	result, err := runSemanticSearch(context.Background(), proj.Root, rt.Config, rt, opts.Query, opts.Statuses, semanticSearchOptions{ForceAnswer: true, Repo: proj.Repo})
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func RunAIAsk(env Env, opts AIAskOptions) error {
 			Hits: make([]searchHitJSON, 0, len(hits)),
 		}
 		for _, hit := range hits {
-			body.Hits = append(body.Hits, semanticHitJSON(proj.Repo, hit))
+			body.Hits = append(body.Hits, semanticHitJSON(hit))
 		}
 		return printSearchJSON(env, body)
 	}

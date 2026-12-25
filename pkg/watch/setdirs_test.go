@@ -17,7 +17,7 @@ func TestWatcher_SetDirsWatchesNewDirectory(t *testing.T) {
 		Dirs:     []string{oldDir},
 		Interval: 15 * time.Millisecond,
 		Debounce: 20 * time.Millisecond,
-		OnChange: func() { events.Add(1) },
+		OnChange: func(ChangeSet) { events.Add(1) },
 	})
 	w.Start()
 	defer w.Stop()

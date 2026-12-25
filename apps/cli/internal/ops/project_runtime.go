@@ -6,12 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
 	"github.com/romankreisel/decision-forge/pkg/changes"
 	"github.com/romankreisel/decision-forge/pkg/config"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/rag"
+	"github.com/romankreisel/decision-forge/pkg/watch"
 	"github.com/romankreisel/decision-forge/pkg/workspace"
 )
 
@@ -105,6 +109,75 @@ func (h *APIHandler) invalidateRuntime() {
 	h.runtimeMu.Unlock()
 }
 
+// applyCorpusChanges updates the repository's cached metadata index for the
+// paths a watcher notification reported, instead of clearing the whole view.
+// Paths outside the ADR directory (for example template or config files) only
+// trigger the runtime/template refresh handled by the caller.
+func (h *APIHandler) applyCorpusChanges(changes watch.ChangeSet) {
+	h.runtimeMu.Lock()
+	svc := h.runtime.service
+	h.runtimeMu.Unlock()
+	if svc == nil {
+		return
+	}
+	adrDir := filepath.Clean(svc.ADRDir())
+	filter := func(paths []string) []string {
+		out := make([]string, 0, len(paths))
+		for _, p := range paths {
+			clean := filepath.Clean(p)
+			if filepath.Dir(clean) != adrDir {
+				continue
+			}
+			out = append(out, clean)
+		}
+		return out
+	}
+	added, changed, removed := filter(changes.Added), filter(changes.Changed), filter(changes.Removed)
+	if len(added)+len(changed)+len(removed) == 0 {
+		return
+	}
+	_ = svc.Repo().ApplyChanges(added, changed, removed)
+	affected := append(append([]string(nil), changed...), removed...)
+	if len(affected) > 0 {
+		h.invalidateVectorPaths(adrDir, affected...)
+	}
+}
+
+// ragVectorIndex returns the long-lived vector index for one resolved ADR
+// directory and embedding model. The map is keyed by both so switching the
+// embedding model keeps old indexes disposable and forces a fresh model load.
+func (h *APIHandler) ragVectorIndex(adrDir, model string) *rag.VectorIndex {
+	key := adrDir + "\x00" + model
+	h.runtimeMu.Lock()
+	defer h.runtimeMu.Unlock()
+	if h.runtime.ragIndexes == nil {
+		h.runtime.ragIndexes = map[string]*rag.VectorIndex{}
+	}
+	if index, ok := h.runtime.ragIndexes[key]; ok {
+		return index
+	}
+	index := rag.NewVectorIndex(adrDir, model)
+	h.runtime.ragIndexes[key] = index
+	return index
+}
+
+// invalidateVectorPaths removes only the affected entries from shared vector
+// indexes after a watcher notification or app write; the next search lazily
+// revalidates those paths while keeping every other resident vector.
+func (h *APIHandler) invalidateVectorPaths(adrDir string, paths ...string) {
+	h.runtimeMu.Lock()
+	indexes := make([]*rag.VectorIndex, 0, len(h.runtime.ragIndexes))
+	for key, index := range h.runtime.ragIndexes {
+		if strings.HasPrefix(key, adrDir+"\x00") {
+			indexes = append(indexes, index)
+		}
+	}
+	h.runtimeMu.Unlock()
+	for _, index := range indexes {
+		index.InvalidatePaths(paths...)
+	}
+}
+
 // invalidateCorpusView asks the current repository to discard any cached corpus
 // snapshot after a watcher notification or external-change hint.
 func (h *APIHandler) invalidateCorpusView() {
@@ -116,6 +189,32 @@ func (h *APIHandler) invalidateCorpusView() {
 	}
 }
 
+// setWatcherDirsIfChanged calls SetDirs only when the watched directory set
+// actually differs. Watchers without a Dirs accessor are updated directly.
+func setWatcherDirsIfChanged(updater interface{ SetDirs([]string) }, dirs []string) {
+	if updater == nil {
+		return
+	}
+	if current, ok := updater.(interface{ Dirs() []string }); ok {
+		if slicesEqual(current.Dirs(), dirs) {
+			return
+		}
+	}
+	updater.SetDirs(dirs)
+}
+
+func slicesEqual(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // applyRuntimeConfigChange rebuilds config-derived wiring after a successful
 // config save: invalidates chat wiring, updates the watcher directory set and
 // clears the runtime cache while priming it with the saved configuration.
@@ -124,7 +223,7 @@ func (h *APIHandler) applyRuntimeConfigChange(cfg *config.Config) {
 	updater := h.watcherDirsUpdater
 	h.runtimeMu.Unlock()
 	if updater != nil {
-		updater.SetDirs(watchDirs(h.projectRoot, cfg.AdrDirAbs(h.projectRoot), cfg))
+		setWatcherDirsIfChanged(updater, watchDirs(h.projectRoot, cfg.AdrDirAbs(h.projectRoot), cfg))
 	}
 	h.chatMu.Lock()
 	h.chat = nil

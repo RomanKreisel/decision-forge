@@ -134,6 +134,9 @@ func TestGetByUUID_AmbiguousCorpusIsAnError(t *testing.T) {
 	if err := os.WriteFile(copied, original, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The repository trusts its metadata snapshot until a watcher hint or
+	// explicit reload; apply the external addition before reading.
+	repo.Invalidate()
 
 	var ambiguous *adrdom.ErrAmbiguousID
 	if _, _, err := repo.GetByUUID("11111111-1111-4111-8111-111111111111"); !errors.As(err, &ambiguous) {
@@ -154,6 +157,7 @@ func TestLoadWithDiagnostics_ReportsUnusableEntries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte("---\nstatus: proposed\n---\n\n# Notes\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	repo.Invalidate()
 
 	adrs, diagnostics, err := repo.LoadWithDiagnostics()
 	if err != nil {

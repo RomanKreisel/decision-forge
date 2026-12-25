@@ -36,7 +36,7 @@ func loadCorpus(t *testing.T, pack Pack) (*adr.Corpus, []*adrstore.FSAdr) {
 	install(t, pack, dir)
 
 	repo := adrstore.NewFSAdrRepository(dir)
-	entries, diagnostics, err := repo.LoadWithDiagnostics()
+	entries, diagnostics, err := repo.LoadFullWithDiagnostics()
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}

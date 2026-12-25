@@ -117,7 +117,7 @@ func RunCreate(env Env, opts CreateOptions) error {
 	}
 
 	if !opts.NoLint {
-		entries, err := repo.AllWithPaths()
+		entries, _, err := repo.LoadFullWithDiagnostics()
 		if err != nil {
 			return fmt.Errorf("read ADRs for lint: %w", err)
 		}

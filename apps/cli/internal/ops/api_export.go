@@ -60,7 +60,7 @@ func (h *APIHandler) loadExportSnapshot() (*exportSnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := svc.Repo().AllWithPaths()
+	entries, _, err := svc.Repo().LoadFullWithDiagnostics()
 	if err != nil {
 		return nil, api.MapRepositoryError(err)
 	}

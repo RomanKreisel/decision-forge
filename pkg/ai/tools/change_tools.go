@@ -251,7 +251,7 @@ func applyDeleteAdr(ctx context.Context, deps Deps, reference, summary string) (
 // uuid. Deletion is refused while any exist; the caller must repair those
 // normal content edits first.
 func inboundReferences(repo *adrstore.FSAdrRepository, uuid string) ([]*adr.ADR, error) {
-	entries, err := repo.AllWithPaths()
+	entries, _, err := repo.LoadFullWithDiagnostics()
 	if err != nil {
 		return nil, err
 	}

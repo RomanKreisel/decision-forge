@@ -44,7 +44,9 @@ Retrieval is **whole-document, in-memory, and gated**.
 
 ### Index and search response
 
-- The index is **in memory only**: a flat list of vectors and metadata with brute-force cosine similarity over the current corpus.
+- The index is **in memory only**: an immutable corpus metadata snapshot (UUID, path, title, status, date, labels, roles, notes, supersededBy, content SHA-256/ETag, size and mtime; no ADR bodies) plus a flat list of `float32` vectors keyed by resolved ADR directory and embedding model, with brute-force cosine similarity accumulated in `float64` over the current corpus.
+- Cache hits for metadata, filename, path, UUID-prefix resolution, status facets, and top-K ranking are map lookups; there is no per-request directory walk, no sidecar read on a warm search, and no per-hit repository scan. `GetAdr` reads one file and semantic search reads only the top-K hit bodies; lint, export, keyword search, and reference rewrites explicitly scan bodies when invoked.
+- The long-lived API runtime owns the shared vector cache keyed by ADR directory and embedding model; the chat `search_adrs` tool and the CLI single-command loader use the same cache types. Model or content-hash changes reload only affected entries; removed documents drop out of the index.
 - Apply the selected ADR status filters before passing results to the LLM. Send all eligible ADRs at or above the relevance threshold (40% cosine similarity), but at least the top ten when available, to the configured search model.
 - The search model returns the ordered candidates together with a coarse relevance rating (`high`, `medium`, `low`) per record, and may include a short textual `answer` when it decides the query is a question. Invalid output retains cosine order and omits ratings and answer; the UI never derives a percentage from cosine similarity, because cosine order and model order can differ.
 - Semantic results keep the model order. The keyword-mode title/date/status sorting is not applied while semantic mode is active. The answer, when present, is displayed before the ordered results, and previous hits stay visible while the next query runs.
@@ -52,10 +54,14 @@ Retrieval is **whole-document, in-memory, and gated**.
 
 ### Cache and refresh
 
-- Each sidecar is stored in the hidden `.embeddings/` subdirectory of the ADR directory and named with the ADR filename, a slug of the full embedding model ID, and a short hash of that model ID: `.embeddings/<adr>.md.embedding.<model-slug>-<model-hash>.json`.
+- Each sidecar remains the disposable on-disk contract and is stored in the hidden `.embeddings/` subdirectory of the ADR directory and named with the ADR filename, a slug of the full embedding model ID, and a short hash of that model ID: `.embeddings/<adr>.md.embedding.<model-slug>-<model-hash>.json`.
 - Sidecar JSON stores a schema version, exact model ID, SHA-256 of raw Markdown, UTC generation date, and the vector. Writes use the shared atomic-write helper. Corrupt or stale cache entries are recomputed; no partial corpus is presented as a successful semantic result.
+- A model-specific in-memory `VectorIndex` caches the active embedding model's vectors as `float32` (`10k×1536×4 B ≈ 61 MB`, `100k×1536×4 B ≈ 614 MB`). It is loaded once per resolved ADR directory and model: a cold load or model switch reads each valid sidecar once and converts `float64` to `float32`; missing or stale sidecars cause only those ADR bodies to be read and embedded in batches through the existing limiter/workers, then written atomically. A warm search embeds only the query, filters and facets from metadata, accumulates cosine similarity in `float64`, and reads only the top-K hit bodies.
+- Index loads are serialized; provider failure preserves existing valid entries and returns the current error/fallback semantics. Watcher notifications and own writes invalidate only affected paths; refresh is lazy on the next search.
 - `<adr_dir>/.gitignore` ignores `.embeddings/`. `dfcli init` creates or safely updates it, including for already-initialized projects; the cache writer also ensures the rule exists for older projects.
 - Renames and deletes remove only matching sidecars (including sidecars stored beside the ADR). A corpus rescan may remove orphaned sidecars left by external file edits.
+
+> **Amendment 2026-12-25 — retained metadata index and float32 vector cache.** The corpus metadata snapshot is now retained across requests inside the long-lived API runtime and invalidated incrementally: own writes patch affected entries, the watcher reports `ChangeSet{Added,Changed,Removed}` and applies only those paths, config changes reset the runtime, and `Reload`/`Invalidate` force a full rebuild. Requests trust the invalidated snapshot; an external edit that preserves both size and modification time is the known caveat until a watcher hint, manual refresh, or background hash verification observes it. The semantic vector cache is keyed by ADR directory and embedding model and stores `float32` vectors; warm searches perform zero sidecar reads, and sidecars remain disposable on-disk artifacts that a cold start or model change may regenerate.
 
 ### Evaluation result
 
@@ -119,7 +125,7 @@ The ~7.3 s average latency is dominated by reranking, which sends the ten candid
 
 ### Neutral
 
-- The index is rebuilt on every start; there is no index file to repair.
+- The metadata and vector indexes live only in memory and are rebuilt on start; there is no index file to repair. The metadata snapshot keeps no bodies, so its footprint stays low-tens-of-MB at 100k ADRs, while the float32 vector cache costs about 61 MB at 10k×1536 and 614 MB at 100k×1536.
 - Privacy: complete ADR Markdown is sent to OpenRouter when semantic search is explicitly enabled and used. The Settings UI states this before use.
 
 ## Relations

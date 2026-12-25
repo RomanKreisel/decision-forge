@@ -52,6 +52,42 @@ func newSemanticSearchError(kind, detail string) error {
 // queries get an answer. ai ask sets it true so every input is answered.
 type semanticSearchOptions struct {
 	ForceAnswer bool
+	// Repo is the long-lived repository whose cached metadata feeds semantic
+	// retrieval; nil creates a single-command repository.
+	Repo *adrstore.FSAdrRepository
+	// VectorIndex is the shared model-specific float32 vector cache owned by
+	// the API runtime; nil lets the service keep its own private index.
+	VectorIndex *rag.VectorIndex
+}
+
+func ragMetadataProvider(repo *adrstore.FSAdrRepository) rag.MetadataProvider {
+	return func() ([]rag.MetadataDocument, int64, error) {
+		entries, generation, err := repo.SemanticMetadata()
+		if err != nil {
+			return nil, 0, err
+		}
+		docs := make([]rag.MetadataDocument, len(entries))
+		for i, entry := range entries {
+			docs[i] = rag.MetadataDocument{
+				ID: entry.UUID, Path: entry.Path, Filename: entry.Filename,
+				Title: entry.Title, Status: entry.Status, Date: entry.Date,
+				Labels: entry.Labels, ContentHash: entry.ContentHash,
+				Size: entry.Size, ModTime: entry.ModTime,
+			}
+		}
+		return docs, generation, nil
+	}
+}
+
+func configuredRagService(adrDir, model string, embedder rag.Embedder, repo *adrstore.FSAdrRepository, index *rag.VectorIndex) *rag.Service {
+	service := rag.NewService(adrDir, model, embedder)
+	if repo != nil {
+		service.SetMetadataProvider(ragMetadataProvider(repo))
+	}
+	if index != nil {
+		service.SetVectorIndex(index)
+	}
+	return service
 }
 
 // semanticSearchResult is the shared result consumed by the HTTP handler and
@@ -96,7 +132,11 @@ func runSemanticSearch(ctx context.Context, projectRoot string, cfg *config.Conf
 	case strings.TrimSpace(embeddingModel) == "":
 		embeddingErr = errors.New("choose an embedding model in Settings")
 	default:
-		service := rag.NewService(cfg.AdrDirAbs(projectRoot), embeddingModel, rt.Embedder)
+		repo := opts.Repo
+		if repo == nil {
+			repo = adrstore.NewFSAdrRepository(cfg.AdrDirAbs(projectRoot))
+		}
+		service := configuredRagService(cfg.AdrDirAbs(projectRoot), embeddingModel, rt.Embedder, repo, opts.VectorIndex)
 		candidates, err := service.Search(ctx, query, normalizedStatuses)
 		if err == nil {
 			return organizeSemanticCandidates(ctx, projectRoot, cfg, rt, query, candidates, searchModel, opts)
@@ -192,12 +232,11 @@ func embeddingConfigMessage(text string) bool {
 func organizeSemanticCandidates(ctx context.Context, projectRoot string, cfg *config.Config, rt *aiRuntime, query string, candidates *rag.SearchResult, searchModel string, opts semanticSearchOptions) (*semanticSearchResult, error) {
 	refs := make(map[string]string, len(candidates.Hits))
 	labels := make(map[string][]string, len(candidates.Hits))
-	repo := adrstore.NewFSAdrRepository(cfg.AdrDirAbs(projectRoot))
 	for _, hit := range candidates.Hits {
-		refs[hit.ID] = adrReferenceFor(repo, hit.ID)
-		if entry, _, err := repo.GetByUUID(hit.ID); err == nil {
-			labels[hit.ID] = entry.Frontmatter.Labels
+		if hit.Reference != "" {
+			refs[hit.ID] = hit.Reference
 		}
+		labels[hit.ID] = append([]string(nil), hit.Labels...)
 	}
 	result := aisearch.New(rt.Provider, searchModel, cfg.AISearchPrompt, cfg.AISearchAnswerPrompt).
 		OrganizeWithOptions(ctx, query, candidates, refs, aisearch.Options{ForceAnswer: opts.ForceAnswer})
@@ -222,8 +261,11 @@ func organizeSemanticCandidates(ctx context.Context, projectRoot string, cfg *co
 // concurrently first; ADRs outside the status filter are never included.
 func runSummaryFallback(ctx context.Context, projectRoot string, cfg *config.Config, rt *aiRuntime, query string, statuses []string, searchModel string, opts semanticSearchOptions, embeddingErr error) (*semanticSearchResult, error) {
 	adrDir := cfg.AdrDirAbs(projectRoot)
-	repo := adrstore.NewFSAdrRepository(adrDir)
-	entries, err := repo.AllWithPaths()
+	repo := opts.Repo
+	if repo == nil {
+		repo = adrstore.NewFSAdrRepository(adrDir)
+	}
+	entries, _, err := repo.LoadFullWithDiagnostics()
 	if err != nil {
 		return nil, newSemanticSearchError(semanticErrorKindFallbackFailed, "semantic search is unavailable: read ADRs for the summary fallback: "+sanitizeTestDetail(err.Error(), rt.Key))
 	}
@@ -288,7 +330,7 @@ func runSummaryFallback(ctx context.Context, projectRoot string, cfg *config.Con
 		labelsByID[id] = entry.Frontmatter.Labels
 		catalog = append(catalog, aisearch.CatalogEntry{
 			ID: id, Reference: adrReferenceForEntry(entry), Title: entry.Title,
-			Status: entry.Frontmatter.Status, Date: entry.Frontmatter.Date,
+			Status: entry.Frontmatter.Status, Date: entry.Frontmatter.Date, Path: entry.Path,
 			Labels: entry.Frontmatter.Labels, Summary: summary, Body: entry.Body,
 		})
 	}

@@ -20,7 +20,7 @@ func (r *FSAdrRepository) FixCorpus(opts adr.FixOptions) (*adr.FixReport, error)
 	lock.Lock()
 	defer lock.Unlock()
 
-	entries, diagnostics, err := r.loadEntries()
+	entries, diagnostics, err := r.loadFullEntriesForOperation()
 	if err != nil {
 		return nil, err
 	}
@@ -47,6 +47,11 @@ func (r *FSAdrRepository) FixCorpus(opts adr.FixOptions) (*adr.FixReport, error)
 			return report, fmt.Errorf("read %s before rename: %w", filepath.Base(entry.Path), readErr)
 		}
 		updated := entry.ADR
+		fresh, parseErr := adr.ParseBytes(data)
+		if parseErr != nil {
+			return report, fmt.Errorf("parse %s before rename: %w", filepath.Base(entry.Path), parseErr)
+		}
+		updated = *fresh
 		newFilename := adr.CanonicalFilename(&updated)
 		from := filepath.Base(entry.Path)
 		rewritten, err := r.renameFile(entry, &updated, adr.ComputeETag(data), newFilename)
@@ -116,7 +121,7 @@ func hasTitleMismatch(entry *FSAdr) bool {
 // supersededBy values to the target's current filename. README.md is never
 // treated as an ADR, matching rewriteReferences.
 func (r *FSAdrRepository) rewriteAllReferences() ([]string, error) {
-	entries, _, err := r.loadEntries()
+	entries, _, err := r.loadFullEntriesForOperation()
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +218,7 @@ func (r *FSAdrRepository) rewriteAllReferences() ([]string, error) {
 // remainingFindings re-lints the corpus after a fix, including the filename
 // checks that the in-memory corpus rules do not know about.
 func (r *FSAdrRepository) remainingFindings() ([]adr.RemainingFinding, error) {
-	entries, _, err := r.loadEntries()
+	entries, _, err := r.loadFullEntriesForOperation()
 	if err != nil {
 		return nil, err
 	}

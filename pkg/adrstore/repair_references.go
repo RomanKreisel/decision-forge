@@ -21,7 +21,7 @@ func (r *FSAdrRepository) RepairBrokenReferences() (int, error) {
 	lock.Lock()
 	defer lock.Unlock()
 
-	entries, _, err := r.loadEntries()
+	entries, _, err := r.loadFullEntriesForOperation()
 	if err != nil {
 		return 0, err
 	}
@@ -77,6 +77,7 @@ func (r *FSAdrRepository) RepairBrokenReferences() (int, error) {
 		if err := r.replaceChecked(entry.Path, adr.ComputeETag(data), content); err != nil {
 			return repaired, fmt.Errorf("write repaired %s: %w", filepath.Base(entry.Path), err)
 		}
+		r.patchSnapshotEntry(entry.Path, content)
 		repaired++
 	}
 	r.notifyAllContentWrites()

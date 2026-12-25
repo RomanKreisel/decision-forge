@@ -55,6 +55,7 @@ type Hit struct {
 	Title     string
 	Status    string
 	Date      string
+	Path      string
 	Score     float64
 	Rating    string
 	// Body is the full ADR body. It is only sent to the answer model, never to
@@ -94,6 +95,7 @@ type CatalogEntry struct {
 	Title     string
 	Status    string
 	Date      string
+	Path      string
 	Labels    []string
 	Summary   string
 	Body      string
@@ -216,7 +218,7 @@ func (s *Service) selectCatalogBatch(ctx context.Context, query string, batch []
 		seen[entry.ID] = true
 		hits = append(hits, Hit{
 			ID: candidate.ID, Reference: candidate.Reference, Title: candidate.Title,
-			Status: candidate.Status, Date: candidate.Date, Rating: rating, Body: candidate.Body,
+			Status: candidate.Status, Date: candidate.Date, Path: candidate.Path, Rating: rating, Body: candidate.Body,
 		})
 	}
 	return hits, nil
@@ -293,7 +295,7 @@ func cosineHits(hits []rag.Hit, refs map[string]string) []Hit {
 		}
 		out = append(out, Hit{
 			ID: hit.ID, Reference: reference, Title: hit.Title,
-			Status: hit.Status, Date: hit.Date, Score: hit.Score, Body: hit.Body,
+			Status: hit.Status, Date: hit.Date, Path: hit.Path, Score: hit.Score, Body: hit.Body,
 		})
 	}
 	return out
