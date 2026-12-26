@@ -246,6 +246,7 @@ test.describe('HTTP API contract', () => {
     const payload = adrPayload({ title: 'API roundtrip adr' });
     const created = await createAdr(payload);
     expect(created.status).toBe(200);
+    expect(created.etag).not.toBe('');
     createdUuids.push(payload.id);
 
     const fetched = await getAdr(payload.id);
@@ -1457,6 +1458,23 @@ test.describe('HTTP API contract', () => {
     try {
       const pending = postChatTurn('slow: take your time so the run stays active');
       await new Promise(resolve => setTimeout(resolve, 500));
+      const activeCleanup = await apiFetch('/api/maintenance/cleanup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scopes: ['chat-state'], dryRun: false, confirm: true }),
+      });
+      expect(activeCleanup.status).toBe(409);
+      const activeConfig = await getConfig();
+      const savedConfig = await updateConfig(
+        {
+          adrDir: activeConfig.body.adrDir,
+          aiProvider: 'fake',
+          templates: activeConfig.body.templates ?? [],
+          aiEnabled: true,
+        },
+        activeConfig.etag,
+      );
+      expect(savedConfig.status).toBe(200);
       const conflict = await postChatTurn('a second message during the active run');
       expect(conflict.status).toBe(409);
       expect((conflict.body as { code?: string }).code).toBe('run_active');

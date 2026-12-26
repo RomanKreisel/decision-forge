@@ -27,8 +27,8 @@ const HTTP_TOO_LARGE = 413;
 const HTTP_NOT_FOUND = 404;
 
 /**
- * Lists, uploads, inserts, replaces, renames, and deletes the attachments of
- * one ADR. Insert emits the Markdown snippet; the host form owns the cursor.
+ * Lists, uploads, inserts, replaces, and deletes the attachments of one ADR.
+ * Insert emits the Markdown snippet; the host form owns the cursor.
  */
 @Component({
   selector: 'df-attachments-panel',
@@ -100,16 +100,6 @@ const HTTP_NOT_FOUND = 404;
                     (click)="startReplace(item)"
                   >
                     <mat-icon>swap_horiz</mat-icon>
-                  </button>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    [matTooltip]="'attachments.rename' | transloco"
-                    [attr.aria-label]="'attachments.rename' | transloco"
-                    [attr.data-testid]="'attachment-rename-' + item.filename"
-                    (click)="rename(item)"
-                  >
-                    <mat-icon>drive_file_rename_outline</mat-icon>
                   </button>
                   <button
                     mat-icon-button
@@ -286,29 +276,6 @@ export class AttachmentsPanelComponent {
       return;
     }
     this.insertMarkdown.emit(`[${item.filename}](${item.path})`);
-  }
-
-  async rename(item: AttachmentInfo): Promise<void> {
-    const name = await this.promptText({
-      titleKey: 'attachments.renameTitle',
-      labelKey: 'attachments.renameLabel',
-      confirmKey: 'attachments.rename',
-      initialValue: item.filename,
-    });
-    if (name === undefined || name === item.filename) {
-      return;
-    }
-    this.busy.set(true);
-    this.error.set(null);
-    try {
-      await this.attachments.rename(this.adrUuid(), item.filename, name);
-      await this.load();
-      this.changed.emit();
-    } catch (err) {
-      this.error.set(this.errorKey(err));
-    } finally {
-      this.busy.set(false);
-    }
   }
 
   async remove(item: AttachmentInfo): Promise<void> {

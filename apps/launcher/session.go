@@ -274,8 +274,8 @@ type protocolHandlers struct {
 	onUnsupportedVersion func(version int)
 }
 
-// protocolScanner is an io.Writer that passes every byte through to the session
-// log file while decoding complete JSONL lines from `dfcli web --stdio=jsonl`.
+// protocolScanner is an io.Writer that logs redacted protocol events while
+// decoding complete JSONL lines from `dfcli web --stdio=jsonl`.
 //
 // Writes arrive from the os/exec stdout copy goroutine; the child-session
 // callbacks may be consumed from the message-loop thread.
@@ -291,19 +291,10 @@ func newProtocolScanner(out io.Writer, handlers protocolHandlers) *protocolScann
 	return &protocolScanner{out: out, handlers: handlers}
 }
 
-// Write tees p to the log writer and decodes any complete lines it contains.
-// Partial lines are buffered until the newline arrives. Unlike bufio.Scanner,
-// there is no fixed maximum line length, so a long log message is never
-// truncated; the child is trusted local code, so the buffer cannot be driven
-// by a remote peer.
+// Write buffers stdout bytes and decodes complete lines. Only redacted events
+// reach the session log: bootstrap tokens and links live in memory and must
+// never be persisted to disk.
 func (s *protocolScanner) Write(p []byte) (int, error) {
-	var writeErr error
-	if s.out != nil {
-		if _, err := s.out.Write(p); err != nil {
-			writeErr = err
-		}
-	}
-
 	var lines [][]byte
 	s.mu.Lock()
 	s.partial = append(s.partial, p...)
@@ -318,18 +309,46 @@ func (s *protocolScanner) Write(p []byte) (int, error) {
 	}
 	s.mu.Unlock()
 
+	var writeErr error
 	for _, line := range lines {
+		if err := s.logLine(line); err != nil && writeErr == nil {
+			writeErr = err
+		}
 		s.dispatch(line)
 	}
-
 	if writeErr != nil {
 		return 0, writeErr
 	}
 	return len(p), nil
 }
 
+// logLine writes a protocol event to the diagnostic log with token-bearing
+// fields removed. Malformed lines are omitted rather than persisted raw so a
+// truncated secret-bearing frame cannot bypass redaction.
+func (s *protocolScanner) logLine(line []byte) error {
+	if s.out == nil {
+		return nil
+	}
+	line = bytes.TrimRight(line, "\r")
+	if len(bytes.TrimSpace(line)) == 0 {
+		return nil
+	}
+	var event map[string]any
+	if err := json.Unmarshal(line, &event); err == nil {
+		delete(event, "token")
+		delete(event, "link")
+		redacted, err := json.Marshal(event)
+		if err == nil {
+			_, err = fmt.Fprintf(s.out, "%s\n", redacted)
+			return err
+		}
+	}
+	_, err := fmt.Fprintf(s.out, "[malformed protocol line omitted: %d bytes]\n", len(line))
+	return err
+}
+
 // dispatch decodes one line by its t field. Unknown event types and malformed
-// lines are ignored: the raw line already reached the session log, and the
+// lines are ignored: the redacted line already reached the session log, and the
 // launcher must not fail a session on a diagnostic it does not understand.
 func (s *protocolScanner) dispatch(line []byte) {
 	line = bytes.TrimRight(line, "\r")

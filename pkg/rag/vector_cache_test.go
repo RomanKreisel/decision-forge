@@ -54,8 +54,8 @@ func TestWarmSearchUsesResidentVectorsAfterSidecarDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Search: %v", err)
 	}
-	if got := batchSizes(embedder.batches()); len(got) != 1 || got[0] != 3 {
-		t.Fatalf("cold batches = %v, want query plus both ADRs", got)
+	if got := batchSizes(embedder.batches()); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("cold batches = %v, want query then both ADRs", got)
 	}
 	if err := os.RemoveAll(filepath.Join(dir, ".embeddings")); err != nil {
 		t.Fatalf("remove sidecars: %v", err)
@@ -64,7 +64,7 @@ func TestWarmSearchUsesResidentVectorsAfterSidecarDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("warm Search after sidecar deletion: %v", err)
 	}
-	if got := batchSizes(embedder.batches()); len(got) != 2 || got[1] != 1 {
+	if got := batchSizes(embedder.batches()); len(got) != 3 || got[2] != 1 {
 		t.Fatalf("warm batches = %v, want query only (zero sidecar reads/re-embeds)", got)
 	}
 	if len(second.Hits) != len(first.Hits) || second.Hits[0].ID != first.Hits[0].ID {
@@ -93,11 +93,11 @@ func TestContentChangeReembedsOnlyChangedADR(t *testing.T) {
 		t.Fatalf("Search after change: %v", err)
 	}
 	batches := embedder.batches()
-	if len(batches) != 2 || len(batches[1]) != 2 {
-		t.Fatalf("batches = %v, want query plus only the changed ADR", batchSizes(batches))
+	if len(batches) != 4 || len(batches[2]) != 1 || len(batches[3]) != 1 {
+		t.Fatalf("batches = %v, want query then only the changed ADR", batchSizes(batches))
 	}
-	if !strings.Contains(batches[1][1], "significantly changed") {
-		t.Fatalf("changed batch did not carry the modified ADR: %q", batches[1][1])
+	if !strings.Contains(batches[3][0], "significantly changed") {
+		t.Fatalf("changed batch did not carry the modified ADR: %q", batches[3][0])
 	}
 	ids := []string{result.Hits[0].ID, result.Hits[1].ID}
 	if ids[0] != firstID || ids[1] != secondID {
@@ -119,14 +119,14 @@ func TestModelChangeReloadsVectors(t *testing.T) {
 		t.Fatalf("model B search: %v", err)
 	}
 	batches := embedder.batches()
-	if len(batches) != 2 || len(batches[1]) != 3 {
-		t.Fatalf("model B batches = %v, want query plus both ADRs for the new model", batchSizes(batches))
+	if len(batches) != 4 || len(batches[2]) != 1 || len(batches[3]) != 2 {
+		t.Fatalf("model B batches = %v, want query then both ADRs for the new model", batchSizes(batches))
 	}
 	if _, err := service.Search(context.Background(), "query", []string{"accepted"}); err != nil {
 		t.Fatalf("warm model B search: %v", err)
 	}
 	batches = embedder.batches()
-	if len(batches) != 3 || len(batches[2]) != 1 {
+	if len(batches) != 5 || len(batches[4]) != 1 {
 		t.Fatalf("warm model B batches = %v, want query only", batchSizes(batches))
 	}
 }
@@ -153,8 +153,11 @@ func TestProviderFailurePreservesUnchangedVectors(t *testing.T) {
 		t.Fatalf("Search after recovery: %v", err)
 	}
 	batches := embedder.batches()
-	if len(batches) != 3 || len(batches[2]) != 2 {
-		t.Fatalf("recovery batches = %v, want query plus only the failed/changed ADR", batchSizes(batches))
+	if len(batches) != 5 || len(batches[3]) != 1 || len(batches[4]) != 1 {
+		t.Fatalf("recovery batches = %v, want query then only the failed/changed ADR", batchSizes(batches))
+	}
+	if !strings.Contains(batches[4][0], "changed while the provider is down") {
+		t.Fatalf("recovery did not re-embed the changed ADR: %q", batches[4][0])
 	}
 }
 

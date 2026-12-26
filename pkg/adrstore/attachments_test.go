@@ -154,14 +154,14 @@ func TestAttachmentStoreReplace(t *testing.T) {
 		t.Fatalf("upload: %v", err)
 	}
 	replacement := append(pngBytes(t), 0x00)
-	replaced, err := store.Replace(testOwner, stored.Filename, replacement)
+	replaced, err := store.ReplaceChecked(testOwner, stored.Filename, replacement, stored.Hash)
 	if err != nil {
 		t.Fatalf("replace: %v", err)
 	}
 	if replaced.Filename != stored.Filename || replaced.Hash == stored.Hash || replaced.Size != int64(len(replacement)) {
 		t.Fatalf("replace returned %+v", replaced)
 	}
-	if _, err := store.Replace(testOwner, "missing.png", replacement); !errors.Is(err, adrdom.ErrAttachmentNotFound) {
+	if _, err := store.ReplaceChecked(testOwner, "missing.png", replacement, "*"); !errors.Is(err, adrdom.ErrAttachmentNotFound) {
 		t.Fatalf("expected not found, got %v", err)
 	}
 }
@@ -175,13 +175,13 @@ func TestAttachmentStoreDeleteAndDeleteAll(t *testing.T) {
 	if _, err := store.Upload(testOwner, "two.png", pngBytes(t)); err != nil {
 		t.Fatalf("upload: %v", err)
 	}
-	if err := store.Delete(testOwner, first.Filename); err != nil {
+	if err := store.DeleteChecked(testOwner, first.Filename, first.Hash); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	if _, _, err := store.Get(testOwner, first.Filename); !errors.Is(err, adrdom.ErrAttachmentNotFound) {
 		t.Fatalf("expected not found after delete, got %v", err)
 	}
-	if err := store.Delete(testOwner, "missing.png"); !errors.Is(err, adrdom.ErrAttachmentNotFound) {
+	if err := store.DeleteChecked(testOwner, "missing.png", "*"); !errors.Is(err, adrdom.ErrAttachmentNotFound) {
 		t.Fatalf("expected not found, got %v", err)
 	}
 	if err := store.DeleteAll(testOwner); err != nil {
@@ -193,33 +193,6 @@ func TestAttachmentStoreDeleteAndDeleteAll(t *testing.T) {
 	}
 	if len(list) != 0 {
 		t.Fatalf("expected empty list, got %d", len(list))
-	}
-}
-
-func TestAttachmentStoreRename(t *testing.T) {
-	store := NewAttachmentStore(t.TempDir(), 10*1024*1024)
-	stored, err := store.Upload(testOwner, "old.png", pngBytes(t))
-	if err != nil {
-		t.Fatalf("upload: %v", err)
-	}
-	if _, err := store.Upload(testOwner, "taken.png", pngBytes(t)); err != nil {
-		t.Fatalf("upload: %v", err)
-	}
-	renamed, err := store.Rename(testOwner, stored.Filename, "New Name.PNG")
-	if err != nil {
-		t.Fatalf("rename: %v", err)
-	}
-	if renamed.Filename != "new-name.png" {
-		t.Fatalf("renamed filename = %q", renamed.Filename)
-	}
-	if _, _, err := store.Get(testOwner, stored.Filename); !errors.Is(err, adrdom.ErrAttachmentNotFound) {
-		t.Fatalf("old name still present: %v", err)
-	}
-	if _, err := store.Rename(testOwner, renamed.Filename, "taken.png"); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
-		t.Fatalf("expected collision, got %v", err)
-	}
-	if _, err := store.Rename(testOwner, "missing.png", "other.png"); !errors.Is(err, adrdom.ErrAttachmentNotFound) {
-		t.Fatalf("expected not found, got %v", err)
 	}
 }
 

@@ -155,28 +155,36 @@ func TestStoreCreateAndDeleteByNameWithObserver(t *testing.T) {
 }
 
 func TestStoreSuppressesObserverDuringScopedWrites(t *testing.T) {
-	store, _ := defaultStore(t)
+	dir := t.TempDir()
+	store := NewStore(dir, []config.TemplateRef{
+		{Name: DefaultTemplateName, Path: DefaultTemplatePath},
+		{Name: "Suppressed", Path: "templates/suppressed.md"},
+	})
 	var events []ContentWrite
 	store.SetContentWriteObserver(func(event ContentWrite) {
 		events = append(events, event)
 	})
 
-	err := store.WithContentWritesSuppressed(func() error {
-		_, _, err := store.Reset()
-		return err
-	})
+	_, etag, err := store.CreateByNameSuppressed("Suppressed", []byte("# Suppressed\n"))
 	if err != nil {
-		t.Fatalf("suppressed reset: %v", err)
+		t.Fatalf("suppressed create: %v", err)
 	}
 	if len(events) != 0 {
 		t.Fatalf("observer received %+v while suppressed", events)
 	}
 
+	if err := store.DeleteByName("Suppressed", etag); err != nil {
+		t.Fatalf("DeleteByName: %v", err)
+	}
+	if len(events) != 1 || !events[0].Deleted {
+		t.Fatalf("observer after unsuppressed delete = %+v, want one delete event", events)
+	}
+
 	if _, _, err := store.Reset(); err != nil {
 		t.Fatalf("Reset: %v", err)
 	}
-	if len(events) != 1 || events[0].Deleted {
-		t.Fatalf("observer after unsuppressed reset = %+v, want one write event", events)
+	if len(events) != 2 {
+		t.Fatalf("observer after unsuppressed reset = %+v, want two events", events)
 	}
 
 	store.SetContentWriteObserver(nil)

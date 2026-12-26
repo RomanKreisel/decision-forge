@@ -57,7 +57,7 @@ var (
 var (
 	jsonMarshal         = json.Marshal
 	jsonMarshalIndent   = json.MarshalIndent
-	readFileWithinRoot  = fsutil.ReadFileWithinRoot
+	readFileWithinRoot  = fsutil.ReadCorpusFileWithinRoot
 	writeFileWithinRoot = fsutil.WriteFileAtomicWithinRoot
 	mkdirAllWithinRoot  = fsutil.MkdirAllWithinRoot
 	checkPathWithinRoot = fsutil.CheckPathWithinRoot

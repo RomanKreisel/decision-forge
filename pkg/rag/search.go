@@ -393,7 +393,7 @@ func (s *Service) RecalculateOne(ctx context.Context, adrPath string) error {
 	if err := EnsureCacheGitignore(s.adrDir); err != nil {
 		return fmt.Errorf("prepare embedding sidecars: %w", err)
 	}
-	markdown, err := fsutil.ReadFileWithinRoot(s.adrDir, adrPath)
+	markdown, err := fsutil.ReadCorpusFileWithinRoot(s.adrDir, adrPath)
 	if err != nil {
 		return fmt.Errorf("read ADR file %s: %w", filepath.Base(adrPath), err)
 	}
@@ -428,7 +428,7 @@ func readDocuments(dir string) ([]*document, error) {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
-		markdown, err := fsutil.ReadFileWithinRoot(dir, path)
+		markdown, err := fsutil.ReadCorpusFileWithinRoot(dir, path)
 		if err != nil {
 			if errors.Is(err, fsutil.ErrUnsafePath) {
 				return nil, fmt.Errorf("ADR file %s is a symlink or junction; refusing to embed content outside the ADR directory: %w", entry.Name(), err)
@@ -477,7 +477,7 @@ func EnsureCacheGitignore(adrDir string) error {
 		return fmt.Errorf("ADR path %q is not a directory", adrDir)
 	}
 	path := filepath.Join(adrDir, ".gitignore")
-	data, err := fsutil.ReadFileWithinRoot(adrDir, path)
+	data, err := fsutil.ReadCorpusFileWithinRoot(adrDir, path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read corpus .gitignore: %w", err)
 	}
@@ -517,7 +517,7 @@ func readCache(adrDir, adrPath, model, contentHash string) ([]float64, error) {
 		return nil, nil
 	}
 	path := cachePath(adrPath, model)
-	data, err := fsutil.ReadFileWithinRoot(adrDir, path)
+	data, err := fsutil.ReadCorpusFileWithinRoot(adrDir, path)
 	if err != nil {
 		return nil, nil
 	}

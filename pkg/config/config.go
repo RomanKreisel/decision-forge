@@ -907,10 +907,24 @@ func Save(cfg *Config, projectRoot string) error {
 	if err := fsutil.MkdirAllWithinRoot(projectRoot, ConfigDir(projectRoot), 0o755); err != nil {
 		return fmt.Errorf("create config directory: %w", err)
 	}
+	originalConfig, readErr := fsutil.ReadFileWithinRoot(projectRoot, ConfigPath(projectRoot))
+	configExisted := readErr == nil
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return fmt.Errorf("read config before save: %w", readErr)
+	}
 	if err := fsutil.WriteFileAtomicWithinRoot(projectRoot, ConfigPath(projectRoot), data, 0o644); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
 	if err := writePersonalFile(cfg.ProjectID, "ai-settings.yml", aiData); err != nil {
+		var rollbackErr error
+		if configExisted {
+			rollbackErr = fsutil.WriteFileAtomicWithinRoot(projectRoot, ConfigPath(projectRoot), originalConfig, 0o644)
+		} else {
+			rollbackErr = fsutil.RemoveWithinRoot(projectRoot, ConfigPath(projectRoot))
+		}
+		if rollbackErr != nil {
+			return fmt.Errorf("write ai-settings: %w (rollback config.yml: %v)", err, rollbackErr)
+		}
 		return fmt.Errorf("write ai-settings: %w", err)
 	}
 	cfg.raw = data

@@ -386,7 +386,7 @@ func (g *generator) writeMarkdown(a *adr.ADR) error {
 	if source == "" {
 		source = filepath.Join(g.input.AdrDir, name)
 	}
-	data, err := fsutil.ReadFileWithinRoot(g.input.AdrDir, source)
+	data, err := fsutil.ReadCorpusFileWithinRoot(g.input.AdrDir, source)
 	if err != nil {
 		g.warnings = append(g.warnings, Warning{Code: "missingSource", ADRID: a.Frontmatter.ID, Message: fmt.Sprintf("read source %s: %s", filepath.Base(source), sourceErrorDetail(err))})
 		return nil
@@ -460,7 +460,7 @@ func (g *generator) writeAttachments(refs map[string]bool) error {
 		if !ok {
 			continue
 		}
-		data, err := fsutil.ReadFileWithinRoot(g.input.AdrDir, resolved)
+		data, err := fsutil.ReadCorpusFileLimitWithinRoot(g.input.AdrDir, resolved, fsutil.MaxAttachmentFileBytes)
 		if err != nil {
 			continue
 		}
@@ -556,6 +556,9 @@ func labels(lang string) map[string]string {
 }
 
 func sourceErrorDetail(err error) string {
+	if errors.Is(err, fsutil.ErrFileTooLarge) {
+		return "file exceeds the maximum corpus size"
+	}
 	var pathErr *os.PathError
 	if errors.As(err, &pathErr) {
 		return pathErr.Err.Error()

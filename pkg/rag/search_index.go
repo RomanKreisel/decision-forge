@@ -15,6 +15,11 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
+type pendingDoc struct {
+	doc      MetadataDocument
+	markdown []byte
+}
+
 // SearchBreakdown reports where one search spent its local time and how much
 // I/O it performed. ProviderEmbed is the embedding provider call duration;
 // subtracting it from the caller's measured total gives local overhead.
@@ -102,105 +107,84 @@ func (s *Service) searchWithBreakdown(ctx context.Context, query string, statuse
 	if err != nil {
 		return nil, err
 	}
-	inputs := make([]string, 1, 1+len(missing))
-	inputs[0] = query
+	missingDocs := make([]pendingDoc, 0, len(missing))
 	for _, doc := range missing {
-		markdown, readErr := fsutil.ReadFileWithinRoot(s.adrDir, doc.Path)
+		markdown, readErr := fsutil.ReadCorpusFileWithinRoot(s.adrDir, doc.Path)
 		if readErr != nil {
 			if errors.Is(readErr, fsutil.ErrUnsafePath) {
 				return nil, fmt.Errorf("ADR file %s is a symlink or junction; refusing to embed content outside the ADR directory: %w", filepath.Base(doc.Path), readErr)
 			}
 			return nil, fmt.Errorf("read ADR file %s: %w", filepath.Base(doc.Path), readErr)
 		}
-		inputs = append(inputs, string(markdown))
+		missingDocs = append(missingDocs, pendingDoc{doc: doc, markdown: markdown})
 	}
+
+	// Embed the query separately from document batches so one large corpus
+	// refresh cannot put the query in an oversized provider request.
 	embedStart := time.Now()
-	vectors, err := s.embedder.Embeddings(ctx, s.embeddingModel, inputs)
-	breakdown.ProviderEmbed = time.Since(embedStart)
-	breakdown.EmbeddedDocs += len(missing)
+	queryVectors, err := s.embedder.Embeddings(ctx, s.embeddingModel, []string{query})
+	breakdown.ProviderEmbed += time.Since(embedStart)
 	if err != nil {
-		// Existing valid entries stay resident for the next search; the query
-		// failure keeps the caller's current error/fallback semantics.
 		index.entries = validEntries
 		index.rebuildByID()
 		index.loaded = true
-		return nil, fmt.Errorf("embed query and changed ADRs: %w", err)
+		return nil, fmt.Errorf("embed query: %w", err)
 	}
-	if len(vectors) != len(inputs) {
+	if len(queryVectors) != 1 {
+		sortVectorEntries(index.entries)
+		index.rebuildByID()
+		index.loaded = true
 		return nil, errors.New("embedding provider returned an incomplete vector batch")
 	}
-	queryVector := vectors[0]
+	queryVector := queryVectors[0]
 	if !validVector(queryVector) {
+		sortVectorEntries(index.entries)
+		index.rebuildByID()
+		index.loaded = true
 		return nil, errors.New("embedding provider returned an invalid query vector")
 	}
+
 	// Validate resident vectors against the query dimension. A sidecar whose
 	// vector length disagrees with the embedding model is stale: drop it and
 	// re-embed only that ADR instead of failing the whole search.
-	{
-		queryDim := len(queryVector)
-		mismatched := make([]MetadataDocument, 0)
+	queryDim := len(queryVector)
+	mismatchedResident := make([]MetadataDocument, 0)
+	if len(index.entries) > 0 {
 		kept := make([]VectorEntry, 0, len(index.entries))
 		for _, entry := range index.entries {
 			if len(entry.Vector) != queryDim {
 				if doc, ok := docByKey[entryKey(entry)]; ok {
-					mismatched = append(mismatched, doc)
+					mismatchedResident = append(mismatchedResident, doc)
 				}
 				continue
 			}
 			kept = append(kept, entry)
 		}
-		if len(mismatched) > 0 {
+		if len(mismatchedResident) > 0 {
 			index.entries = kept
 			index.rebuildByID()
-			mismatchInputs := make([]string, 0, len(mismatched))
-			for _, doc := range mismatched {
-				markdown, readErr := fsutil.ReadFileWithinRoot(s.adrDir, doc.Path)
-				if readErr != nil {
-					return nil, fmt.Errorf("read ADR file %s: %w", filepath.Base(doc.Path), readErr)
-				}
-				mismatchInputs = append(mismatchInputs, string(markdown))
-			}
-			mismatchStart := time.Now()
-			mismatchVectors, mismatchErr := s.embedder.Embeddings(ctx, s.embeddingModel, mismatchInputs)
-			breakdown.ProviderEmbed += time.Since(mismatchStart)
-			if mismatchErr != nil {
-				return nil, fmt.Errorf("embed changed ADRs: %w", mismatchErr)
-			}
-			if len(mismatchVectors) != len(mismatched) {
-				return nil, errors.New("embedding provider returned an incomplete vector batch")
-			}
-			for i, doc := range mismatched {
-				vector := mismatchVectors[i]
-				if len(vector) != queryDim || !validVector(vector) {
-					return nil, fmt.Errorf("embedding provider returned an invalid vector for %s", filepath.Base(doc.Path))
-				}
-				index.entries = append(index.entries, entryFromDocument(doc, vectorToFloat32(vector)))
-				breakdown.EmbeddedDocs++
-				if cacheWritable {
-					if err := writeCache(s.adrDir, doc.Path, s.embeddingModel, doc.ContentHash, vector); err != nil {
-						cacheWritable = false
-					}
-				}
-			}
-			index.rebuildByID()
 		}
 	}
-	for i, doc := range missing {
-		vector := vectors[i+1]
-		if len(vector) != len(queryVector) || !validVector(vector) {
-			return nil, fmt.Errorf("embedding provider returned an invalid vector for %s", filepath.Base(doc.Path))
-		}
-		f32 := vectorToFloat32(vector)
-		index.entries = append(index.entries, entryFromDocument(doc, f32))
-		if cacheWritable {
-			if err := writeCache(s.adrDir, doc.Path, s.embeddingModel, doc.ContentHash, vector); err != nil {
-				// A cache write failure must not fail the search: the vector is
-				// already in memory for this request.
-				cacheWritable = false
+	if len(mismatchedResident) > 0 {
+		pending := make([]pendingDoc, 0, len(mismatchedResident))
+		for _, doc := range mismatchedResident {
+			markdown, readErr := fsutil.ReadCorpusFileWithinRoot(s.adrDir, doc.Path)
+			if readErr != nil {
+				sortVectorEntries(index.entries)
+				index.rebuildByID()
+				index.loaded = true
+				return nil, fmt.Errorf("read ADR file %s: %w", filepath.Base(doc.Path), readErr)
 			}
+			pending = append(pending, pendingDoc{doc: doc, markdown: markdown})
+		}
+		if embedErr := s.embedPendingDocuments(ctx, index, pending, queryDim, &cacheWritable, breakdown); embedErr != nil {
+			return nil, fmt.Errorf("embed changed ADRs: %w", embedErr)
 		}
 	}
-	if len(missing) > 0 {
+	if len(missingDocs) > 0 {
+		if embedErr := s.embedPendingDocuments(ctx, index, missingDocs, queryDim, &cacheWritable, breakdown); embedErr != nil {
+			return nil, fmt.Errorf("embed changed ADRs: %w", embedErr)
+		}
 		sortVectorEntries(index.entries)
 		index.rebuildByID()
 	}
@@ -249,7 +233,7 @@ func (s *Service) searchWithBreakdown(ctx context.Context, query string, statuse
 	for _, item := range selected {
 		// Read only the final selected hit bodies; this is the warm path's
 		// only ADR body I/O.
-		data, readErr := fsutil.ReadFileWithinRoot(s.adrDir, item.entry.Path)
+		data, readErr := fsutil.ReadCorpusFileWithinRoot(s.adrDir, item.entry.Path)
 		if readErr != nil {
 			if errors.Is(readErr, fsutil.ErrUnsafePath) {
 				return nil, fmt.Errorf("ADR file %s is a symlink or junction; refusing to embed content outside the ADR directory: %w", filepath.Base(item.entry.Path), readErr)
@@ -270,6 +254,83 @@ func (s *Service) searchWithBreakdown(ctx context.Context, query string, statuse
 	}
 	breakdown.BodyReads = time.Since(bodyStart)
 	return result, nil
+}
+
+const (
+	embeddingBatchMaxDocs  = embeddingRefreshBatchSize
+	embeddingBatchMaxChars = 24_000
+)
+
+// embedPendingDocuments sends pending document bodies in bounded batches,
+// validating and caching each batch as it arrives so a later failure keeps
+// every earlier valid vector resident.
+func (s *Service) embedPendingDocuments(ctx context.Context, index *VectorIndex, pending []pendingDoc, queryDim int, cacheWritable *bool, breakdown *SearchBreakdown) error {
+	batches := batchPendingDocuments(pending)
+	for _, batch := range batches {
+		inputs := make([]string, len(batch))
+		for i := range batch {
+			inputs[i] = string(batch[i].markdown)
+		}
+		embedStart := time.Now()
+		vectors, err := s.embedder.Embeddings(ctx, s.embeddingModel, inputs)
+		breakdown.ProviderEmbed += time.Since(embedStart)
+		if err != nil {
+			sortVectorEntries(index.entries)
+			index.rebuildByID()
+			index.loaded = true
+			return err
+		}
+		if len(vectors) != len(batch) {
+			sortVectorEntries(index.entries)
+			index.rebuildByID()
+			index.loaded = true
+			return errors.New("embedding provider returned an incomplete vector batch")
+		}
+		for i, item := range batch {
+			vector := vectors[i]
+			if len(vector) != queryDim || !validVector(vector) {
+				sortVectorEntries(index.entries)
+				index.rebuildByID()
+				index.loaded = true
+				return fmt.Errorf("embedding provider returned an invalid vector for %s", filepath.Base(item.doc.Path))
+			}
+			f32 := vectorToFloat32(vector)
+			index.entries = append(index.entries, entryFromDocument(item.doc, f32))
+			breakdown.EmbeddedDocs++
+			if *cacheWritable {
+				if err := writeCache(s.adrDir, item.doc.Path, s.embeddingModel, item.doc.ContentHash, vector); err != nil {
+					// A cache write failure must not fail the search: the vector is
+					// already in memory for this request.
+					*cacheWritable = false
+				}
+			}
+		}
+		index.rebuildByID()
+	}
+	return nil
+}
+
+func batchPendingDocuments(pending []pendingDoc) [][]pendingDoc {
+	var batches [][]pendingDoc
+	current := make([]pendingDoc, 0, embeddingBatchMaxDocs)
+	chars := 0
+	for _, item := range pending {
+		size := len(item.markdown)
+		if size > embeddingBatchMaxChars {
+			size = embeddingBatchMaxChars
+		}
+		if len(current) > 0 && (len(current) >= embeddingBatchMaxDocs || chars+size > embeddingBatchMaxChars) {
+			batches = append(batches, current)
+			current = make([]pendingDoc, 0, embeddingBatchMaxDocs)
+			chars = 0
+		}
+		current = append(current, item)
+		chars += size
+	}
+	if len(current) > 0 {
+		batches = append(batches, current)
+	}
+	return batches
 }
 
 // metadataDocuments returns the current body-free corpus metadata from the
@@ -323,7 +384,7 @@ func (s *Service) localMetadataDocuments() ([]MetadataDocument, int64, error) {
 			next[path] = cached
 			continue
 		}
-		markdown, readErr := fsutil.ReadFileWithinRoot(s.adrDir, path)
+		markdown, readErr := fsutil.ReadCorpusFileWithinRoot(s.adrDir, path)
 		if readErr != nil {
 			if errors.Is(readErr, fsutil.ErrUnsafePath) {
 				return nil, 0, fmt.Errorf("ADR file %s is a symlink or junction; refusing to embed content outside the ADR directory: %w", entry.Name(), readErr)

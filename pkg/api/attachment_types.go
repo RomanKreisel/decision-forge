@@ -60,23 +60,6 @@ type ReplaceAdrAttachmentOutput struct {
 	ETag string `header:"ETag"`
 }
 
-// RenameAttachmentBody is the request body of a rename.
-type RenameAttachmentBody struct {
-	Name string `json:"name" minLength:"1" doc:"New descriptive filename, with or without the extension"`
-}
-
-// RenameAdrAttachmentInput is the request for renaming one attachment.
-type RenameAdrAttachmentInput struct {
-	AdrUUID  string `path:"adrUuid" doc:"ADR UUID"`
-	Filename string `path:"filename" doc:"Stored attachment filename"`
-	Body     RenameAttachmentBody
-}
-
-// RenameAdrAttachmentOutput is the response for a renamed attachment.
-type RenameAdrAttachmentOutput struct {
-	Body AttachmentBody
-}
-
 // DeleteAdrAttachmentInput is the request for deleting one attachment.
 type DeleteAdrAttachmentInput struct {
 	AdrUUID  string `path:"adrUuid" doc:"ADR UUID"`

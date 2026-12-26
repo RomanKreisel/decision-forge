@@ -197,13 +197,15 @@ describe('AdrServiceImpl', () => {
   });
 
   describe('createAdr', () => {
-    it('creates an ADR with the full body', async () => {
+    it('creates an ADR with the full body and returns its ETag', async () => {
       const payload: AdrDetail = { ...mockDetail, id: 'adr-new', title: 'New ADR', status: 'proposed' };
-      vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse(payload));
+      vi.mocked(globalThis.fetch).mockResolvedValue(
+        mockFetchResponse(payload, { headers: { etag: '"created-etag"' } }),
+      );
 
       const created = await service.createAdr(payload);
 
-      expect(created).toEqual(payload);
+      expect(created).toEqual({ detail: payload, etag: '"created-etag"' });
       const request = vi.mocked(globalThis.fetch).mock.calls[0]?.[0] as unknown as Request;
       expect(request.url.endsWith('/api/adrs')).toBe(true);
       expect(request.method).toBe('POST');

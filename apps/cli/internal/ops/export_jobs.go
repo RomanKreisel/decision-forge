@@ -7,7 +7,6 @@ import (
 	"os"
 	"sync"
 	"time"
-	"uuid"
 
 	"github.com/romankreisel/decision-forge/pkg/api"
 )
@@ -187,27 +186,42 @@ type exportJobTombstone struct {
 // them. Succeeded jobs keep a short tombstone so a late download can answer 410
 // instead of 404.
 type exportJobManager struct {
-	mu      sync.Mutex
-	jobs    map[string]*exportJob
+	*jobManager[exportJob]
 	expired map[string]exportJobTombstone
-	max     int
-	ttl     time.Duration
-	now     func() time.Time
-	stop    chan struct{}
-	once    sync.Once
-	wg      sync.WaitGroup
 }
 
 func newExportJobManager(ttl time.Duration, max int) *exportJobManager {
-	m := &exportJobManager{
-		jobs:    make(map[string]*exportJob),
-		expired: make(map[string]exportJobTombstone),
-		max:     max,
-		ttl:     ttl,
-		now:     time.Now,
-		stop:    make(chan struct{}),
-	}
-	go m.sweepLoop()
+	m := &exportJobManager{expired: make(map[string]exportJobTombstone)}
+	m.jobManager = newJobManager(ttl, max, exportJobSweepInterval, jobManagerConfig[exportJob]{
+		jobID:     func(job *exportJob) string { return job.id },
+		sessionID: func(job *exportJob) string { return job.sessionID },
+		expiresAt: func(job *exportJob) time.Time { return job.expiresAt },
+		terminal:  func(job *exportJob) bool { return job.terminal() },
+		cancel: func(job *exportJob) {
+			if job.cancel != nil {
+				job.cancel()
+			}
+		},
+		onExpire: func(id string, job *exportJob, now time.Time) {
+			job.mu.Lock()
+			zipPath, printPath := job.downloadPath, job.printPath
+			job.downloadPath = ""
+			job.printPath = ""
+			state := job.state
+			job.mu.Unlock()
+			removeArtifacts(zipPath, printPath)
+			if state == exportJobSucceeded {
+				m.expired[id] = exportJobTombstone{sessionID: job.sessionID, at: now}
+			}
+		},
+		afterSweep: func(now time.Time) {
+			for id, tombstone := range m.expired {
+				if now.Sub(tombstone.at) > exportJobTombstoneTTL {
+					delete(m.expired, id)
+				}
+			}
+		},
+	})
 	return m
 }
 
@@ -226,26 +240,12 @@ func apiExportJobManager() *exportJobManager {
 	return apiExportJobs
 }
 
-// Stop ends the background sweeper.
-func (m *exportJobManager) Stop() {
-	m.once.Do(func() { close(m.stop) })
-}
-
 // Shutdown cancels every running export job, removes its temporary artifact
 // and stops the sweeper. It is called before the local server drains on
 // shutdown so rendered corpus content does not outlive the process in the OS
 // temp directory.
 func (m *exportJobManager) Shutdown() {
-	m.Stop()
-	m.mu.Lock()
-	jobs := make([]*exportJob, 0, len(m.jobs))
-	for id, job := range m.jobs {
-		jobs = append(jobs, job)
-		delete(m.jobs, id)
-	}
-	m.expired = map[string]exportJobTombstone{}
-	m.mu.Unlock()
-	for _, job := range jobs {
+	m.jobManager.shutdown(func(job *exportJob) {
 		job.mu.Lock()
 		cancel := job.cancel
 		zipPath, printPath := job.downloadPath, job.printPath
@@ -256,94 +256,28 @@ func (m *exportJobManager) Shutdown() {
 			cancel()
 		}
 		removeArtifacts(zipPath, printPath)
-	}
-	m.wg.Wait()
-}
-
-func (m *exportJobManager) sweepLoop() {
-	ticker := time.NewTicker(exportJobSweepInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			m.sweep()
-		case <-m.stop:
-			return
-		}
-	}
-}
-
-func (m *exportJobManager) sweep() {
+	})
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sweepLocked(m.now())
-}
-
-func (m *exportJobManager) sweepLocked(now time.Time) {
-	for id, job := range m.jobs {
-		if now.Before(job.expiresAt) {
-			continue
-		}
-		job.mu.Lock()
-		if job.cancel != nil {
-			job.cancel()
-		}
-		zipPath, printPath := job.downloadPath, job.printPath
-		job.downloadPath = ""
-		job.printPath = ""
-		state := job.state
-		job.mu.Unlock()
-		removeArtifacts(zipPath, printPath)
-		if state == exportJobSucceeded {
-			m.expired[id] = exportJobTombstone{sessionID: job.sessionID, at: now}
-		}
-		delete(m.jobs, id)
-	}
-	for id, tombstone := range m.expired {
-		if now.Sub(tombstone.at) > exportJobTombstoneTTL {
-			delete(m.expired, id)
-		}
-	}
-}
-
-func (m *exportJobManager) runningLocked() int {
-	count := 0
-	for _, job := range m.jobs {
-		if !job.terminal() {
-			count++
-		}
-	}
-	return count
+	m.expired = map[string]exportJobTombstone{}
+	m.mu.Unlock()
 }
 
 // start registers a job and runs it in the background. run reports a stable
 // failure; returning nil means the job produced a downloadable ZIP.
 func (m *exportJobManager) start(sessionID string, run func(ctx context.Context, job *exportJob) *api.ExportJobErrorBody) (*exportJob, error) {
-	now := m.now()
-	m.mu.Lock()
-	m.sweepLocked(now)
-	if m.runningLocked() >= m.max {
-		m.mu.Unlock()
-		return nil, errExportJobsBusy
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	job := &exportJob{
-		id:        uuid.New().String(),
-		sessionID: sessionID,
-		createdAt: now,
-		expiresAt: now.Add(m.ttl),
-		now:       m.now,
-		cancel:    cancel,
-		state:     exportJobQueued,
-		updatedAt: now,
-		progress:  api.ExportJobProgressBody{Stage: "queued", Message: "waiting to start"},
-	}
-	m.jobs[job.id] = job
-	m.mu.Unlock()
-
-	m.wg.Add(1)
-	go func() {
-		defer m.wg.Done()
+	return m.jobManager.start(errExportJobsBusy, func(now time.Time, id string, cancel context.CancelFunc) *exportJob {
+		return &exportJob{
+			id:        id,
+			sessionID: sessionID,
+			createdAt: now,
+			expiresAt: now.Add(m.ttl),
+			now:       m.now,
+			cancel:    cancel,
+			state:     exportJobQueued,
+			updatedAt: now,
+			progress:  api.ExportJobProgressBody{Stage: "queued", Message: "waiting to start"},
+		}
+	}, func(ctx context.Context, job *exportJob) {
 		job.mu.Lock()
 		if job.state != exportJobQueued {
 			job.mu.Unlock()
@@ -363,19 +297,11 @@ func (m *exportJobManager) start(sessionID string, run func(ctx context.Context,
 			return
 		}
 		job.setSucceeded()
-	}()
-	return job, nil
+	})
 }
 
 func (m *exportJobManager) lookup(sessionID, id string) (*exportJob, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sweepLocked(m.now())
-	job, ok := m.jobs[id]
-	if !ok || job.sessionID != sessionID {
-		return nil, errExportJobNotFound
-	}
-	return job, nil
+	return m.jobManager.find(sessionID, id, errExportJobNotFound)
 }
 
 // openDownload returns an opened ZIP for a succeeded ZIP job. An expired-job

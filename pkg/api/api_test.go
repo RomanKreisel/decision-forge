@@ -189,9 +189,6 @@ func (stubHandler) ListAdrAttachments(context.Context, *ListAdrAttachmentsInput)
 func (stubHandler) ReplaceAdrAttachment(context.Context, *ReplaceAdrAttachmentInput) (*ReplaceAdrAttachmentOutput, error) {
 	return nil, nil
 }
-func (stubHandler) RenameAdrAttachment(context.Context, *RenameAdrAttachmentInput) (*RenameAdrAttachmentOutput, error) {
-	return nil, nil
-}
 func (stubHandler) DeleteAdrAttachment(context.Context, *DeleteAdrAttachmentInput) (*DeleteAdrAttachmentOutput, error) {
 	return nil, nil
 }

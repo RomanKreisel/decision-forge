@@ -227,6 +227,9 @@ type RunOptions struct {
 	// ContextWindowTokens is the model's context window. Zero falls back to the
 	// conservative default character budget.
 	ContextWindowTokens int
+	// InitialUsage is provider usage incurred before the loop (compaction),
+	// charged to the same run accounting and cost cap.
+	InitialUsage provider.Usage
 }
 
 // Loop runs the agent iteration against a provider and tool registry.
@@ -491,6 +494,12 @@ func (l *Loop) Run(ctx context.Context, opts RunOptions, obs Observer) error {
 			"cannot enforce the cost cap of %.2f USD: pricing for model %q is unavailable; choose a priced model or disable the cap with ai_cost_cap_usd: 0",
 			limits.CostCapUSD, opts.Model,
 		))
+	}
+	if !opts.InitialUsage.Empty() {
+		accounting.Add(opts.InitialUsage, priceIn, priceOut, priced)
+		if accounting.Exceeded() {
+			return l.fail(obs, ErrCodeBudgetExceeded, fmt.Sprintf("run exceeded the cost cap of %.2f USD", limits.CostCapUSD))
+		}
 	}
 
 	messages := append([]provider.Message(nil), opts.Messages...)

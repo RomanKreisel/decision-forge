@@ -16,6 +16,7 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/adrstore"
 	"github.com/romankreisel/decision-forge/pkg/adrsummary"
 	"github.com/romankreisel/decision-forge/pkg/adrtemplate"
+	"github.com/romankreisel/decision-forge/pkg/ai/chat"
 	aiopenrouter "github.com/romankreisel/decision-forge/pkg/ai/openrouter"
 	"github.com/romankreisel/decision-forge/pkg/ai/prompts"
 	"github.com/romankreisel/decision-forge/pkg/api"
@@ -58,13 +59,14 @@ type APIHandler struct {
 	cliHelp        func(...string) (string, error)
 	sidecarUpdater *sidecarUpdater
 
-	// chat wiring is built lazily on first chat request (project state
-	// directory, change store, and the guarded target stores). chatConfigKey
-	// records the config fingerprint the wiring was built from so a manual
-	// config edit also invalidates it.
+	// chat wiring is built from the current config on demand. The chat.Service
+	// and its single-run guard are long-lived for the project so a config save
+	// rebuilds only the derived wiring and never drops an active run's guard.
 	chatMu        sync.Mutex
 	chat          *chatWiring
 	chatConfigKey string
+	chatRunner    *chat.Service
+	chatRecovered bool
 
 	// changesStore is the one store shared by the chat tools, the API, and the
 	// content-write observers on every per-request repository instance.
@@ -431,7 +433,11 @@ func (h *APIHandler) CreateAdr(ctx context.Context, input *api.CreateAdrInput) (
 	if err != nil {
 		return nil, err
 	}
-	return &api.CreateAdrOutput{Body: body}, nil
+	_, etag, err := repo.GetByUUID(created.Frontmatter.ID)
+	if err != nil {
+		return nil, api.MapRepositoryError(err)
+	}
+	return &api.CreateAdrOutput{Body: body, ETag: api.FormatETag(etag)}, nil
 }
 
 // UpdateAdr updates an existing ADR.
@@ -709,59 +715,6 @@ func (h *APIHandler) ReplaceAdrAttachment(_ context.Context, input *api.ReplaceA
 	return &api.ReplaceAdrAttachmentOutput{Body: attachmentToBody(*stored), ETag: api.FormatETag(adr.ETag(stored.Hash))}, nil
 }
 
-// RenameAdrAttachment renames an attachment and rewrites the owner's body
-// references. A rename that cannot be reflected in the body is rolled back.
-func (h *APIHandler) RenameAdrAttachment(_ context.Context, input *api.RenameAdrAttachmentInput) (*api.RenameAdrAttachmentOutput, error) {
-	repo, err := h.projectRepo()
-	if err != nil {
-		return nil, err
-	}
-	store, err := h.attachmentStore()
-	if err != nil {
-		return nil, err
-	}
-	adrDoc, etag, adrErr := repo.GetByUUID(input.AdrUUID)
-	if adrErr != nil && !errors.Is(adrErr, adr.ErrNotFound) {
-		return nil, api.MapRepositoryError(adrErr)
-	}
-	owner := strings.ToLower(input.AdrUUID)
-	oldRef := adr.AttachmentRef{Owner: owner, Name: input.Filename}
-	stored, err := store.Rename(input.AdrUUID, input.Filename, input.Body.Name)
-	if err != nil {
-		return nil, mapAttachmentError(err)
-	}
-	if adrErr == nil && adrDoc != nil {
-		newRef := adr.AttachmentRef{Owner: owner, Name: stored.Filename}
-		body := renameAttachmentReferences(adrDoc.Body, oldRef, newRef)
-		if body != adrDoc.Body {
-			adrDoc.Body = body
-			if _, _, updateErr := repo.Update(input.AdrUUID, adrDoc, etag); updateErr != nil {
-				_, _ = store.Rename(input.AdrUUID, stored.Filename, input.Filename)
-				return nil, api.MapRepositoryError(updateErr)
-			}
-		}
-	}
-	return &api.RenameAdrAttachmentOutput{Body: attachmentToBody(*stored)}, nil
-}
-
-// renameAttachmentReferences rewrites only Markdown link destinations that
-// reference oldRef, preserving the relative or canonical form and any fragment.
-// Code fences and longer filenames sharing oldRef as a prefix are untouched.
-func renameAttachmentReferences(body string, oldRef, newRef adr.AttachmentRef) string {
-	return bodylinks.Walk(body, func(m bodylinks.LinkMatch) (string, bool) {
-		ref, ok := adr.ParseAttachmentRef(m.Destination)
-		if !ok || !strings.EqualFold(ref.Owner, oldRef.Owner) || ref.Name != oldRef.Name {
-			return m.Destination, false
-		}
-		suffix := bodylinks.FragmentSuffix(m.Destination)
-		trimmed := strings.ToLower(strings.TrimSpace(strings.Trim(m.Destination, "<>")))
-		if strings.HasPrefix(trimmed, "adr://attachment/") {
-			return newRef.Ref() + suffix, true
-		}
-		return newRef.Path() + suffix, true
-	})
-}
-
 // DeleteAdrAttachment removes one attachment. The owner ADR does not have to
 // exist, so an orphan found by lint can be deleted.
 func (h *APIHandler) DeleteAdrAttachment(_ context.Context, input *api.DeleteAdrAttachmentInput) (*api.DeleteAdrAttachmentOutput, error) {
@@ -769,7 +722,7 @@ func (h *APIHandler) DeleteAdrAttachment(_ context.Context, input *api.DeleteAdr
 	if err != nil {
 		return nil, err
 	}
-	if err := store.Delete(input.AdrUUID, input.Filename); err != nil {
+	if err := store.DeleteChecked(input.AdrUUID, input.Filename, ""); err != nil {
 		return nil, mapAttachmentError(err)
 	}
 	return &api.DeleteAdrAttachmentOutput{}, nil

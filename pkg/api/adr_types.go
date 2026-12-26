@@ -90,6 +90,7 @@ type CreateAdrInput struct {
 // CreateAdrOutput is the response for creating an ADR.
 type CreateAdrOutput struct {
 	Body ADRBody
+	ETag string `header:"ETag"`
 }
 
 // UpdateAdrInput is the request for updating an ADR.

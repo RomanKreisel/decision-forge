@@ -228,8 +228,8 @@ func TestRunSemanticSearchFallsBackToSummariesAndRetriesEmbeddings(t *testing.T)
 	if second.FallbackKind != "" || second.Fallback {
 		t.Fatalf("second fallback kind = %q fallback = %v, want normal embedding path", second.FallbackKind, second.Fallback)
 	}
-	if prov.embedCalls != 2 {
-		t.Errorf("embed calls = %d, want a retry on the new search", prov.embedCalls)
+	if prov.embedCalls != 3 {
+		t.Errorf("embed calls = %d, want a retry query and document batch on the new search", prov.embedCalls)
 	}
 	if prov.summaryCalls != 1 {
 		t.Errorf("summary calls = %d, want no fallback summaries after embeddings succeed", prov.summaryCalls)

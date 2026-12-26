@@ -25,7 +25,7 @@ export interface AdrDetailResource {
 export abstract class AdrService {
   abstract readonly adrs: ResourceRef<AdrListItem[]>;
   abstract getAdrResource(adrUuid: Signal<string>): ResourceRef<AdrDetailResource | undefined>;
-  abstract createAdr(payload: AdrCreatePayload): Promise<AdrDetail>;
+  abstract createAdr(payload: AdrCreatePayload): Promise<AdrDetailResource>;
   abstract updateAdr(adrUuid: string, payload: AdrUpdatePayload, etag: string): Promise<AdrDetailResource>;
   abstract fetchAdr(adrUuid: string): Promise<AdrDetailResource>;
   abstract validateAdr(payload: AdrCreatePayload): Promise<Finding[]>;
@@ -144,7 +144,7 @@ export class AdrServiceImpl extends AdrService {
     });
   }
 
-  async createAdr(payload: AdrCreatePayload): Promise<AdrDetail> {
+  async createAdr(payload: AdrCreatePayload): Promise<AdrDetailResource> {
     const result = await createAdr({ body: payload });
     if (result.error || result.data === undefined) {
       if (result.response?.status === HTTP_BAD_REQUEST) {
@@ -158,7 +158,10 @@ export class AdrServiceImpl extends AdrService {
       });
     }
     this.log.info(`Created ADR ${payload.id}`);
-    return result.data;
+    return {
+      detail: result.data,
+      etag: result.response?.headers.get('etag') ?? '',
+    };
   }
 
   /** Reads the current server copy (detail + ETag) without touching the form. */

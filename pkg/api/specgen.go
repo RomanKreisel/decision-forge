@@ -127,9 +127,6 @@ func (noopHandler) GetAdrAttachment(context.Context, *api.GetAdrAttachmentInput)
 func (noopHandler) ReplaceAdrAttachment(context.Context, *api.ReplaceAdrAttachmentInput) (*api.ReplaceAdrAttachmentOutput, error) {
 	return nil, nil
 }
-func (noopHandler) RenameAdrAttachment(context.Context, *api.RenameAdrAttachmentInput) (*api.RenameAdrAttachmentOutput, error) {
-	return nil, nil
-}
 func (noopHandler) DeleteAdrAttachment(context.Context, *api.DeleteAdrAttachmentInput) (*api.DeleteAdrAttachmentOutput, error) {
 	return nil, nil
 }

@@ -50,10 +50,10 @@ type chatWiring struct {
 	service   *chat.Service
 }
 
-// newChatWiring builds the chat machinery for a project root, installs the
-// content-write observers that rebase pending undo chains across app writes,
-// and records the chat-state ignore rule so git does not pick it up.
-func newChatWiring(h *APIHandler, projectRoot string) (*chatWiring, error) {
+// buildChatWiring rebuilds the config-derived chat wiring for a project root.
+// The caller holds chatMu. Repository/template observers use the shared change
+// store; startup recovery runs once per project, not on every config change.
+func (h *APIHandler) buildChatWiring(projectRoot string) (*chatWiring, error) {
 	if err := config.ValidateStateRoot(projectRoot); err != nil {
 		return nil, err
 	}
@@ -71,34 +71,22 @@ func newChatWiring(h *APIHandler, projectRoot string) (*chatWiring, error) {
 	}
 	store := h.changeStore()
 	targets := changes.NewRepositoryTargets(repo, templates)
-	if err := changes.EnsureIgnoreRule(projectRoot); err != nil {
-		return nil, err
+	if !h.chatRecovered {
+		if err := changes.EnsureIgnoreRule(projectRoot); err != nil {
+			return nil, err
+		}
+		if err := store.MigrateLegacy(projectRoot, targets); err != nil {
+			return nil, err
+		}
+		// Startup recovery: settle abandoned write-ahead records left by a
+		// process that stopped mid-write. Read endpoints use ReconcileSettled
+		// so they never race a live write.
+		if err := store.ReconcileAll(targets); err != nil {
+			return nil, fmt.Errorf("reconcile change store: %w", err)
+		}
+		h.chatRecovered = true
 	}
-	if err := store.MigrateLegacy(projectRoot, targets); err != nil {
-		return nil, err
-	}
-	// Startup recovery: settle abandoned write-ahead records left by a process
-	// that stopped mid-write. Read endpoints use ReconcileSettled so they never
-	// race a live write.
-	if err := store.ReconcileAll(targets); err != nil {
-		return nil, fmt.Errorf("reconcile change store: %w", err)
-	}
-	repo.SetContentWriteObserver(func(event adrstore.ContentWrite) {
-		_ = store.RebaseAfterWrite(changes.TargetRef{
-			Target: changes.TargetADR, ADRUUID: event.UUID, Path: event.Path,
-		}, event.NewContent, !event.Deleted)
-	})
-	templates.SetContentWriteObserver(func(event adrtemplate.ContentWrite) {
-		_ = store.RebaseAfterWrite(changes.TargetRef{
-			Target: changes.TargetTemplate, TemplateName: event.Name, Path: event.Path,
-		}, event.NewContent, !event.Deleted)
-	})
-
-	wiring := &chatWiring{repo: repo, templates: templates, changes: store, targets: targets}
-	wiring.service = chat.NewService(projectRoot, h.chatProviderFactory, func(run tools.RunInfo) (agentRegistry, error) {
-		return h.chatRegistryFactory(wiring, run)
-	}, store, targets)
-	return wiring, nil
+	return &chatWiring{repo: repo, templates: templates, changes: store, targets: targets}, nil
 }
 
 // chatProviderFactory resolves the provider for one run through the central AI
@@ -271,11 +259,20 @@ func (h *APIHandler) chatService() (*chatWiring, error) {
 	if h.chat != nil && h.chatConfigKey == key {
 		return h.chat, nil
 	}
-	h.chat = nil
-	wiring, err := newChatWiring(h, h.projectRoot)
+	wiring, err := h.buildChatWiring(h.projectRoot)
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
+	if h.chatRunner == nil {
+		h.chatRunner = chat.NewService(h.projectRoot, h.chatProviderFactory, func(run tools.RunInfo) (agentRegistry, error) {
+			current, err := h.chatService()
+			if err != nil {
+				return nil, err
+			}
+			return h.chatRegistryFactory(current, run)
+		}, wiring.changes, wiring.targets)
+	}
+	wiring.service = h.chatRunner
 	h.chat = wiring
 	h.chatConfigKey = key
 	return h.chat, nil

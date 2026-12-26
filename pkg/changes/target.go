@@ -113,19 +113,16 @@ func (t *RepositoryTargets) ReadADR(uuid string) (string, string, bool, error) {
 func (t *RepositoryTargets) RestoreADR(uuid, path, content, ifMatch string, exists bool) (string, error) {
 	et := adr.ETag("")
 	var restoreErr error
-	writeErr := t.repo.WithContentWritesSuppressed(func() error {
-		if exists {
-			et, restoreErr = t.repo.Restore(uuid, []byte(content), adr.ETag(ifMatch))
-		} else {
-			et, restoreErr = t.repo.Recreate(uuid, path, []byte(content))
-		}
-		return restoreErr
-	})
-	if writeErr != nil {
-		if _, ok := writeErr.(*adr.ConflictError); ok {
+	if exists {
+		et, restoreErr = t.repo.RestoreSuppressed(uuid, []byte(content), adr.ETag(ifMatch))
+	} else {
+		et, restoreErr = t.repo.RecreateSuppressed(uuid, path, []byte(content))
+	}
+	if restoreErr != nil {
+		if _, ok := restoreErr.(*adr.ConflictError); ok {
 			return "", ErrConflict
 		}
-		return "", writeErr
+		return "", restoreErr
 	}
 	return string(et), nil
 }
@@ -337,11 +334,8 @@ func (t *RepositoryTargets) WriteADR(uuid, content, ifMatch string) (string, err
 		return "", fmt.Errorf("parse ADR for undo: %w", err)
 	}
 	newETag := ""
-	writeErr := t.repo.WithContentWritesSuppressed(func() error {
-		_, et, err := t.repo.Update(uuid, parsed, adr.ETag(ifMatch))
-		newETag = string(et)
-		return err
-	})
+	_, et, writeErr := t.repo.UpdateSuppressed(uuid, parsed, adr.ETag(ifMatch))
+	newETag = string(et)
 	if writeErr != nil {
 		if _, ok := writeErr.(*adr.ConflictError); ok {
 			return "", ErrConflict
@@ -353,9 +347,7 @@ func (t *RepositoryTargets) WriteADR(uuid, content, ifMatch string) (string, err
 
 // DeleteADR deletes one ADR with a CAS guard.
 func (t *RepositoryTargets) DeleteADR(uuid, ifMatch string) error {
-	err := t.repo.WithContentWritesSuppressed(func() error {
-		return t.repo.Delete(uuid, adr.ETag(ifMatch))
-	})
+	err := t.repo.DeleteSuppressed(uuid, adr.ETag(ifMatch))
 	if err != nil {
 		if _, ok := err.(*adr.ConflictError); ok {
 			return ErrConflict
@@ -386,24 +378,19 @@ func (t *RepositoryTargets) WriteTemplate(name, content, ifMatch string, create 
 		return "", adrtemplate.ErrTemplateNotFound
 	}
 	var (
-		tpl adrtemplate.Template
 		et  string
 		err error
 	)
-	writeErr := t.templates.WithContentWritesSuppressed(func() error {
-		if create {
-			tpl, et, err = t.templates.CreateByName(name, []byte(content))
-		} else {
-			tpl, et, err = t.templates.WriteByName(name, []byte(content), ifMatch)
-		}
-		return err
-	})
-	_ = tpl
-	if writeErr != nil {
-		if errors.Is(writeErr, adrtemplate.ErrTemplateConflict) {
+	if create {
+		_, et, err = t.templates.CreateByNameSuppressed(name, []byte(content))
+	} else {
+		_, et, err = t.templates.WriteByNameSuppressed(name, []byte(content), ifMatch)
+	}
+	if err != nil {
+		if errors.Is(err, adrtemplate.ErrTemplateConflict) {
 			return "", ErrConflict
 		}
-		return "", writeErr
+		return "", err
 	}
 	return et, nil
 }
@@ -413,9 +400,7 @@ func (t *RepositoryTargets) DeleteTemplate(name, ifMatch string) error {
 	if t.templates == nil {
 		return adrtemplate.ErrTemplateNotFound
 	}
-	deleteErr := t.templates.WithContentWritesSuppressed(func() error {
-		return t.templates.DeleteByName(name, ifMatch)
-	})
+	deleteErr := t.templates.DeleteByNameSuppressed(name, ifMatch)
 	if deleteErr != nil {
 		if errors.Is(deleteErr, adrtemplate.ErrTemplateConflict) {
 			return ErrConflict

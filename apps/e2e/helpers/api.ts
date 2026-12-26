@@ -286,15 +286,18 @@ export async function replaceAttachment(
   });
 }
 
-export async function renameAttachment(
-  adrUuid: string,
-  filename: string,
-  name: string,
-): Promise<ApiResponse<E2eAttachment>> {
-  return apiFetch<E2eAttachment>(
-    `/api/adrs/${adrUuid}/attachments/${encodeURIComponent(filename)}`,
-    withJson({}, 'PATCH', { name }),
-  );
+export async function renameAttachmentRaw(adrUuid: string, filename: string): Promise<Response> {
+  const state = loadState();
+  const headers = new Headers();
+  if (state.sessionCookie) {
+    headers.set('Cookie', state.sessionCookie);
+  }
+  headers.set('Content-Type', 'application/json');
+  return fetch(`${state.baseUrl}/api/adrs/${adrUuid}/attachments/${encodeURIComponent(filename)}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ name: 'renamed.png' }),
+  });
 }
 
 export async function validateAdr(body: AdrBody): Promise<ApiResponse<Finding[]>> {
