@@ -25,7 +25,6 @@ describe('AttachmentsPanelComponent', () => {
   let list: ReturnType<typeof vi.fn>;
   let upload: ReturnType<typeof vi.fn>;
   let replace: ReturnType<typeof vi.fn>;
-  let rename: ReturnType<typeof vi.fn>;
   let remove: ReturnType<typeof vi.fn>;
   let openDialog: ReturnType<typeof vi.fn>;
   let dialogResult: unknown;
@@ -34,7 +33,6 @@ describe('AttachmentsPanelComponent', () => {
     list = vi.fn(async () => [attachment(), attachment({ filename: 'notes.txt', inline: false, path: 'attachments/adr-1/notes.txt' })]);
     upload = vi.fn(async () => attachment());
     replace = vi.fn(async () => attachment());
-    rename = vi.fn(async () => attachment());
     remove = vi.fn(async () => undefined);
     dialogResult = true;
     openDialog = vi.fn(() => ({ afterClosed: () => of(dialogResult) }));
@@ -44,7 +42,7 @@ describe('AttachmentsPanelComponent', () => {
         provideNoopAnimations(),
         {
           provide: AttachmentService,
-          useValue: { list, upload, replace, rename, delete: remove } as unknown as AttachmentService,
+          useValue: { list, upload, replace, delete: remove } as unknown as AttachmentService,
         },
         { provide: MatDialog, useValue: { open: openDialog } as unknown as MatDialog },
       ],
@@ -194,27 +192,11 @@ describe('AttachmentsPanelComponent', () => {
     expect(emitted).toHaveBeenCalledWith('![an architecture diagram](attachments/adr-1/diagram.png)');
   });
 
-  it('renames an attachment through the prompt dialog', async () => {
-    const { fixture, component } = await render();
-    list.mockClear();
-    dialogResult = 'architecture.png';
-
-    await component.rename(attachment());
-    await fixture.whenStable();
-
-    expect(rename).toHaveBeenCalledWith('adr-1', 'diagram.png', 'architecture.png');
-    expect(list).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not rename when the prompt is cancelled or unchanged', async () => {
-    const { component } = await render();
-
-    dialogResult = undefined;
-    await component.rename(attachment());
-    dialogResult = 'diagram.png';
-    await component.rename(attachment());
-
-    expect(rename).not.toHaveBeenCalled();
+  it('offers replace and delete but no rename action', async () => {
+    const { element } = await render();
+    expect(element.querySelector('[data-testid="attachment-replace-diagram.png"]')).toBeTruthy();
+    expect(element.querySelector('[data-testid="attachment-delete-diagram.png"]')).toBeTruthy();
+    expect(element.querySelector('[data-testid^="attachment-rename-"]')).toBeNull();
   });
 
   it('deletes an attachment only after confirmation', async () => {

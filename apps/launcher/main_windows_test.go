@@ -189,6 +189,11 @@ func TestLauncherSessionProtocolAgainstRealChild(t *testing.T) {
 			t.Errorf("session log does not contain %s:\n%s", want, logText)
 		}
 	}
+	for _, secret := range []string{"#bootstrap=", `"token"`, `"link"`} {
+		if strings.Contains(logText, secret) {
+			t.Errorf("session log persisted bootstrap secret %s:\n%s", secret, logText)
+		}
+	}
 }
 
 func waitForLauncherReady(t *testing.T, child *childSession) webprotocol.Ready {

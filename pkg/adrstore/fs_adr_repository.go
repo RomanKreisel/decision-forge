@@ -46,9 +46,8 @@ type FSAdrRepository struct {
 	diagMu      sync.Mutex
 	diagnostics []adr.Diagnostic
 
-	obsMu      sync.Mutex
-	observer   ContentWriteObserver
-	suppressed int
+	obsMu    sync.Mutex
+	observer ContentWriteObserver
 
 	snapshotMu sync.RWMutex
 	snapshot   *corpusSnapshot
@@ -84,26 +83,14 @@ func (r *FSAdrRepository) SetContentWriteObserver(observer ContentWriteObserver)
 	r.observer = observer
 }
 
-// WithContentWritesSuppressed runs fn without notifying the observer. Undo
-// uses it so its own writes are not mistaken for external edits.
-func (r *FSAdrRepository) WithContentWritesSuppressed(fn func() error) error {
-	r.obsMu.Lock()
-	r.suppressed++
-	r.obsMu.Unlock()
-	defer func() {
-		r.obsMu.Lock()
-		r.suppressed--
-		r.obsMu.Unlock()
-	}()
-	return fn()
-}
-
+// notifyContentWrite reports one app-originated write to the installed
+// observer. Suppressed writes use the explicit Suppressed methods and never
+// reach this helper, so a concurrent manual save cannot be masked.
 func (r *FSAdrRepository) notifyContentWrite(event ContentWrite) {
 	r.obsMu.Lock()
 	observer := r.observer
-	suppressed := r.suppressed > 0
 	r.obsMu.Unlock()
-	if observer == nil || suppressed {
+	if observer == nil {
 		return
 	}
 	observer(event)
@@ -358,6 +345,16 @@ func (r *FSAdrRepository) Create(a *adr.ADR) (*adr.ADR, error) {
 // is the same compare-and-swap contract as Update, so an external edit still
 // refuses the restore.
 func (r *FSAdrRepository) Restore(uuid string, content []byte, ifMatch adr.ETag) (adr.ETag, error) {
+	return r.restore(uuid, content, ifMatch, true)
+}
+
+// RestoreSuppressed is Restore for undo writes, which must not rebase their
+// own change set through the content-write observer.
+func (r *FSAdrRepository) RestoreSuppressed(uuid string, content []byte, ifMatch adr.ETag) (adr.ETag, error) {
+	return r.restore(uuid, content, ifMatch, false)
+}
+
+func (r *FSAdrRepository) restore(uuid string, content []byte, ifMatch adr.ETag, notify bool) (adr.ETag, error) {
 	lock := r.projectLock()
 	lock.Lock()
 	defer lock.Unlock()
@@ -390,7 +387,9 @@ func (r *FSAdrRepository) Restore(uuid string, content []byte, ifMatch adr.ETag)
 		return "", err
 	}
 	r.patchSnapshotEntry(path, content)
-	r.notifyContentWrite(ContentWrite{UUID: parsed.Frontmatter.ID, Path: path, NewContent: string(content)})
+	if notify {
+		r.notifyContentWrite(ContentWrite{UUID: parsed.Frontmatter.ID, Path: path, NewContent: string(content)})
+	}
 	return adr.ComputeETag(content), nil
 }
 
@@ -402,6 +401,16 @@ func (r *FSAdrRepository) Restore(uuid string, content []byte, ifMatch adr.ETag)
 // still be pending in the same batch, and the caller validates the resulting
 // corpus as a whole.
 func (r *FSAdrRepository) Recreate(uuid, recordedPath string, content []byte) (adr.ETag, error) {
+	return r.recreate(uuid, recordedPath, content, true)
+}
+
+// RecreateSuppressed is Recreate for undo writes, which must not notify the
+// content-write observer.
+func (r *FSAdrRepository) RecreateSuppressed(uuid, recordedPath string, content []byte) (adr.ETag, error) {
+	return r.recreate(uuid, recordedPath, content, false)
+}
+
+func (r *FSAdrRepository) recreate(uuid, recordedPath string, content []byte, notify bool) (adr.ETag, error) {
 	lock := r.projectLock()
 	lock.Lock()
 	defer lock.Unlock()
@@ -438,7 +447,9 @@ func (r *FSAdrRepository) Recreate(uuid, recordedPath string, content []byte) (a
 		return "", fmt.Errorf("write ADR file: %w", err)
 	}
 	r.patchSnapshotEntry(path, content)
-	r.notifyContentWrite(ContentWrite{UUID: parsed.Frontmatter.ID, Path: path, NewContent: string(content)})
+	if notify {
+		r.notifyContentWrite(ContentWrite{UUID: parsed.Frontmatter.ID, Path: path, NewContent: string(content)})
+	}
 	return adr.ComputeETag(content), nil
 }
 
@@ -590,6 +601,16 @@ func parseFileWithinRoot(root, path string) (*FSAdr, error) {
 // (`dfcli adr lint --fix`), which is the only rename path. Keeping the write
 // content-only removes the destructive window a rename used to have.
 func (r *FSAdrRepository) Update(uuid string, updated *adr.ADR, ifMatch adr.ETag) (*adr.ADR, adr.ETag, error) {
+	return r.update(uuid, updated, ifMatch, true)
+}
+
+// UpdateSuppressed is Update for undo writes, which must not notify the
+// content-write observer.
+func (r *FSAdrRepository) UpdateSuppressed(uuid string, updated *adr.ADR, ifMatch adr.ETag) (*adr.ADR, adr.ETag, error) {
+	return r.update(uuid, updated, ifMatch, false)
+}
+
+func (r *FSAdrRepository) update(uuid string, updated *adr.ADR, ifMatch adr.ETag, notify bool) (*adr.ADR, adr.ETag, error) {
 	lock := r.projectLock()
 	lock.Lock()
 	defer lock.Unlock()
@@ -682,7 +703,9 @@ func (r *FSAdrRepository) Update(uuid string, updated *adr.ADR, ifMatch adr.ETag
 		return nil, "", &adr.ErrDuplicateIdentity{Kind: "title", Value: updated.Title, Paths: titlePaths}
 	}
 
-	r.notifyContentWrite(ContentWrite{UUID: updated.Frontmatter.ID, Path: current.Path, NewContent: string(writeContent)})
+	if notify {
+		r.notifyContentWrite(ContentWrite{UUID: updated.Frontmatter.ID, Path: current.Path, NewContent: string(writeContent)})
+	}
 	return updated, adr.ComputeETag(writeContent), nil
 }
 
@@ -836,6 +859,16 @@ func (r *FSAdrRepository) NormalizeFile(path string) error {
 // ETag for optimistic locking. The hash is re-read immediately before the
 // removal.
 func (r *FSAdrRepository) Delete(uuid string, ifMatch adr.ETag) error {
+	return r.delete(uuid, ifMatch, true)
+}
+
+// DeleteSuppressed is Delete for undo and AI writes, which record their own
+// change set and must not notify the content-write observer.
+func (r *FSAdrRepository) DeleteSuppressed(uuid string, ifMatch adr.ETag) error {
+	return r.delete(uuid, ifMatch, false)
+}
+
+func (r *FSAdrRepository) delete(uuid string, ifMatch adr.ETag, notify bool) error {
 	lock := r.projectLock()
 	lock.Lock()
 	defer lock.Unlock()
@@ -872,7 +905,9 @@ func (r *FSAdrRepository) Delete(uuid string, ifMatch adr.ETag) error {
 	if err := NewAttachmentStore(r.dir, 0).DeleteAll(uuid); err != nil {
 		return fmt.Errorf("ADR deleted but attachment cleanup failed: %w", err)
 	}
-	r.notifyContentWrite(ContentWrite{UUID: uuid, Path: path, Deleted: true})
+	if notify {
+		r.notifyContentWrite(ContentWrite{UUID: uuid, Path: path, Deleted: true})
+	}
 	return nil
 }
 

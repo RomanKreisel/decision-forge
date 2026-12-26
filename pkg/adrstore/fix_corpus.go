@@ -87,9 +87,8 @@ func (r *FSAdrRepository) FixCorpus(opts adr.FixOptions) (*adr.FixReport, error)
 func (r *FSAdrRepository) notifyAllContentWrites() {
 	r.obsMu.Lock()
 	observer := r.observer
-	suppressed := r.suppressed > 0
 	r.obsMu.Unlock()
-	if observer == nil || suppressed {
+	if observer == nil {
 		return
 	}
 	entries, err := r.AllWithPaths()

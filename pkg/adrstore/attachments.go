@@ -203,15 +203,10 @@ func (s *AttachmentStore) Get(adrUUID, filename string) (*adr.Attachment, []byte
 	return newAttachment(adrUUID, filename, data, contentType, inline), data, nil
 }
 
-// Replace overwrites the bytes of an existing attachment at the same name.
-func (s *AttachmentStore) Replace(adrUUID, filename string, data []byte) (*adr.Attachment, error) {
-	return s.ReplaceChecked(adrUUID, filename, data, "")
-}
-
 // ReplaceChecked replaces an attachment under the shared ADR directory lock.
-// When ifMatch is non-empty the current bytes are hashed and compared inside
-// the same critical section as the write, so a stale optimistic-lock value
-// cannot overwrite a concurrent edit.
+// The current bytes are hashed inside the same critical section as the write:
+// callers pass the observed If-Match hash, or "*" when they deliberately skip
+// the precondition, so a concurrent edit can never be overwritten unnoticed.
 func (s *AttachmentStore) ReplaceChecked(adrUUID, filename string, data []byte, ifMatch string) (*adr.Attachment, error) {
 	lock := projectLockForDir(s.adrDir)
 	lock.Lock()
@@ -236,13 +231,13 @@ func (s *AttachmentStore) ReplaceChecked(adrUUID, filename string, data []byte, 
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: not a regular file", adr.ErrAttachmentInvalid)
 	}
-	if ifMatch != "" {
+	if ifMatch != "" && ifMatch != "*" {
 		current, readErr := adrOps.readFileWithinRoot(s.adrDir, path)
 		if readErr != nil {
 			return nil, fmt.Errorf("read attachment: %w", readErr)
 		}
 		expected := strings.Trim(strings.TrimSpace(ifMatch), `"`)
-		if expected != "*" && expected != sha256Hex(current) {
+		if expected != sha256Hex(current) {
 			return nil, fmt.Errorf("%w: if-match hash %q does not match current content", adr.ErrAttachmentConflict, expected)
 		}
 	}
@@ -251,15 +246,6 @@ func (s *AttachmentStore) ReplaceChecked(adrUUID, filename string, data []byte, 
 		return nil, fmt.Errorf("write attachment: %w", err)
 	}
 	return newAttachment(adrUUID, filename, data, contentType, inline), nil
-}
-
-// Restore writes exact bytes at an existing or new attachment name. It is the
-// undo counterpart to Upload/Replace and never allocates a collision suffix.
-func (s *AttachmentStore) Restore(adrUUID, filename string, data []byte) (*adr.Attachment, error) {
-	lock := projectLockForDir(s.adrDir)
-	lock.Lock()
-	defer lock.Unlock()
-	return s.restoreLocked(adrUUID, filename, data)
 }
 
 // RestoreChecked restores exact bytes under the shared attachment lock with an
@@ -284,7 +270,7 @@ func (s *AttachmentStore) RestoreChecked(adrUUID, filename string, data []byte, 
 		if !currentExists {
 			return nil, fmt.Errorf("%w: attachment no longer exists", adr.ErrAttachmentConflict)
 		}
-		if ifMatch != "" && sha256Hex(current) != strings.Trim(strings.TrimSpace(ifMatch), `"`) {
+		if ifMatch != "" && ifMatch != "*" && sha256Hex(current) != strings.Trim(strings.TrimSpace(ifMatch), `"`) {
 			return nil, fmt.Errorf("%w: if-match hash does not match current content", adr.ErrAttachmentConflict)
 		}
 	} else if currentExists {
@@ -315,62 +301,6 @@ func (s *AttachmentStore) restoreLocked(adrUUID, filename string, data []byte) (
 	return newAttachment(adrUUID, filename, data, contentType, inline), nil
 }
 
-// Rename changes an attachment's filename within its owner folder. The caller
-// is responsible for rewriting body references.
-func (s *AttachmentStore) Rename(adrUUID, oldName, newName string) (*adr.Attachment, error) {
-	oldPath, err := s.resolve(adrUUID, oldName)
-	if err != nil {
-		return nil, err
-	}
-	info, err := adrOps.statWithinRoot(s.adrDir, oldPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, adr.ErrAttachmentNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read attachment: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w: not a regular file", adr.ErrAttachmentInvalid)
-	}
-	base, ext, err := sanitizeAttachmentName(newName)
-	if err != nil {
-		return nil, err
-	}
-	dir, err := s.ownerDir(adrUUID)
-	if err != nil {
-		return nil, err
-	}
-	filename := base + ext
-	newPath := filepath.Join(dir, filename)
-	if !isWithinDir(dir, newPath) {
-		return nil, fmt.Errorf("%w: path escapes owner folder", adr.ErrAttachmentInvalid)
-	}
-	if _, err := adrOps.checkPathWithinRoot(s.adrDir, newPath); err != nil {
-		return nil, fmt.Errorf("%w: %v", adr.ErrAttachmentInvalid, err)
-	}
-	if filename != oldName {
-		if _, statErr := adrOps.statWithinRoot(s.adrDir, newPath); statErr == nil {
-			return nil, fmt.Errorf("%w: target name already exists", adr.ErrAttachmentInvalid)
-		} else if !errors.Is(statErr, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w: %v", adr.ErrAttachmentInvalid, statErr)
-		}
-	}
-	if err := adrOps.renameWithinRoot(s.adrDir, oldPath, newPath); err != nil {
-		return nil, fmt.Errorf("rename attachment: %w", err)
-	}
-	data, err := adrOps.readFileWithinRoot(s.adrDir, newPath)
-	if err != nil {
-		return nil, fmt.Errorf("read attachment: %w", err)
-	}
-	contentType, inline := sniffAttachmentType(data)
-	return newAttachment(adrUUID, filename, data, contentType, inline), nil
-}
-
-// Delete removes one attachment from its owner folder.
-func (s *AttachmentStore) Delete(adrUUID, filename string) error {
-	return s.DeleteChecked(adrUUID, filename, "")
-}
-
 // DeleteChecked removes one attachment under the shared attachment lock and
 // refuses on a content-hash mismatch when ifMatch is provided.
 func (s *AttachmentStore) DeleteChecked(adrUUID, filename, ifMatch string) error {
@@ -391,7 +321,7 @@ func (s *AttachmentStore) DeleteChecked(adrUUID, filename, ifMatch string) error
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%w: not a regular file", adr.ErrAttachmentInvalid)
 	}
-	if ifMatch != "" {
+	if ifMatch != "" && ifMatch != "*" {
 		current, readErr := adrOps.readFileWithinRoot(s.adrDir, path)
 		if readErr != nil {
 			return fmt.Errorf("read attachment: %w", readErr)

@@ -265,8 +265,12 @@ func providerKeyFromStore(cfg *config.Config, provider string, store secrets.Sto
 		account, err := aiKeyAccountForConfig(cfg, provider)
 		if err != nil {
 			accountErr = err
-		} else if key, err := store.Get(account); err == nil && strings.TrimSpace(key) != "" {
-			return key, nil
+		} else if key, err := store.Get(account); err == nil {
+			if strings.TrimSpace(key) != "" {
+				return key, nil
+			}
+		} else if !errors.Is(err, secrets.ErrNotFound) {
+			return "", fmt.Errorf("read provider key from keychain: %w", err)
 		}
 	}
 	if key, ok := providerKeyFromEnv(provider); ok {

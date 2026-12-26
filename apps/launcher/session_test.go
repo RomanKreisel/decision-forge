@@ -108,8 +108,11 @@ func TestProtocolScannerParsesReadyAcrossPartialWrites(t *testing.T) {
 	if got.Link != "http://127.0.0.1:54321/#bootstrap=initial" {
 		t.Errorf("ready link = %q", got.Link)
 	}
-	if log.String() != input {
-		t.Errorf("log passthrough mismatch:\n got: %q\nwant: %q", log.String(), input)
+	if strings.Contains(log.String(), "#bootstrap=") || strings.Contains(log.String(), `"token"`) || strings.Contains(log.String(), `"link"`) {
+		t.Errorf("session log persisted a bootstrap secret: %q", log.String())
+	}
+	if !strings.Contains(log.String(), `"t":"ready"`) || !strings.Contains(log.String(), `"port":54321`) {
+		t.Errorf("session log lost the redacted ready event: %q", log.String())
 	}
 	if len(rec.minted) != 0 {
 		t.Errorf("minted callbacks = %v, want none", rec.minted)
@@ -155,6 +158,14 @@ func TestProtocolScannerParsesMintedAndConsumedLinksAmongLifecycleNoise(t *testi
 	if len(rec.logs) != 1 || rec.logs[0].Level != webprotocol.LevelInfo {
 		t.Errorf("log callbacks = %+v", rec.logs)
 	}
+	for _, want := range []string{`"t":"token.minted"`, `"t":"token.consumed"`, `"t":"log"`} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("redacted log missing %s: %q", want, log.String())
+		}
+	}
+	if strings.Contains(log.String(), "#bootstrap=") || strings.Contains(log.String(), `"token"`) || strings.Contains(log.String(), `"link"`) {
+		t.Errorf("session log persisted bootstrap secrets: %q", log.String())
+	}
 }
 
 func TestProtocolScannerBuffersPartialJSONLines(t *testing.T) {
@@ -189,8 +200,11 @@ func TestProtocolScannerIgnoresUnknownAndMalformedLines(t *testing.T) {
 	if len(rec.ready)+len(rec.minted)+len(rec.consumed)+len(rec.shutdown)+len(rec.logs) != 0 {
 		t.Errorf("unknown/malformed lines produced callbacks: %+v", rec)
 	}
-	if log.String() != input {
-		t.Errorf("log passthrough = %q, want the original bytes", log.String())
+	if strings.Contains(log.String(), "not json") || !strings.Contains(log.String(), "malformed protocol line omitted") {
+		t.Errorf("log = %q, want malformed line omitted", log.String())
+	}
+	if !strings.Contains(log.String(), `"t":"mystery"`) {
+		t.Errorf("log = %q, want redacted unknown event", log.String())
 	}
 }
 
@@ -211,6 +225,9 @@ func TestProtocolScannerRejectsUnsupportedVersion(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), "launcher: unsupported protocol version 2 (expected 1)") {
 		t.Errorf("log = %q, want the version mismatch line", log.String())
+	}
+	if strings.Contains(log.String(), "#bootstrap=") || strings.Contains(log.String(), `"token"`) || strings.Contains(log.String(), `"link"`) {
+		t.Errorf("unsupported ready leaked bootstrap secrets to the log: %q", log.String())
 	}
 }
 

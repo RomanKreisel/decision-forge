@@ -1,9 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import {
-  deleteAdrAttachment,
-  listAdrAttachments,
-  renameAdrAttachment,
-} from './api/generated';
+import { deleteAdrAttachment, listAdrAttachments } from './api/generated';
 import type { AttachmentBody } from './api/generated';
 import { ApiTransportService } from './api-transport.service';
 import { apiErrorDetail, readApiError } from './api/transport';
@@ -25,7 +21,7 @@ interface GeneratedResult {
   response?: Response;
 }
 
-/** Uploads, lists, replaces, renames, serves, and deletes ADR attachments. */
+/** Uploads, lists, replaces, serves, and deletes ADR attachments. */
 @Injectable({ providedIn: 'root' })
 export class AttachmentService {
   private readonly transport = inject(ApiTransportService);
@@ -66,17 +62,6 @@ export class AttachmentService {
       body: form,
     });
     return this.readAttachment(response);
-  }
-
-  async rename(adrUuid: string, filename: string, name: string): Promise<AttachmentInfo> {
-    const result = await renameAdrAttachment({
-      path: { adrUuid, filename },
-      body: { name },
-    });
-    if (result.error || result.data === undefined) {
-      throw this.errorFromResult('attachment rename', result);
-    }
-    return result.data;
   }
 
   async delete(adrUuid: string, filename: string): Promise<void> {

@@ -8,10 +8,10 @@ import { TextInputDialogComponent, type TextInputDialogData } from './text-input
 describe('TextInputDialogComponent', () => {
   const close = vi.fn();
   const data: TextInputDialogData = {
-    titleKey: 'attachments.renameTitle',
-    labelKey: 'attachments.renameLabel',
+    titleKey: 'attachments.altTextTitle',
+    labelKey: 'attachments.altTextLabel',
     hintKey: 'attachments.altTextHint',
-    confirmKey: 'attachments.rename',
+    confirmKey: 'attachments.insert',
     initialValue: 'old.png',
   };
 

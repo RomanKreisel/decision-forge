@@ -171,7 +171,7 @@ func applyDeleteAdr(ctx context.Context, deps Deps, reference, summary string) (
 	if err != nil {
 		return agent.ToolResult{}, err
 	}
-	preBytes, err := fsutil.ReadFileWithinRoot(repo.Dir(), path)
+	preBytes, err := fsutil.ReadCorpusFileWithinRoot(repo.Dir(), path)
 	if err != nil {
 		return agent.ToolResult{}, fmt.Errorf("read ADR %s: %w", filename, err)
 	}
@@ -223,9 +223,7 @@ func applyDeleteAdr(ctx context.Context, deps Deps, reference, summary string) (
 		_ = deps.Changes.DeleteRecord(record.ID)
 		return agent.ToolResult{}, err
 	}
-	deleteErr := repo.WithContentWritesSuppressed(func() error {
-		return repo.Delete(uuid, preETag)
-	})
+	deleteErr := repo.DeleteSuppressed(uuid, preETag)
 	if deleteErr != nil {
 		_ = deps.Changes.DeleteRecord(record.ID)
 		_ = deps.Changes.DeleteGroup(group.ID)
@@ -377,9 +375,7 @@ func applyAdrChanges(ctx context.Context, deps Deps, args adrChangeSetArgs) (age
 		return agent.ToolResult{}, err
 	}
 
-	applyErr := repo.WithContentWritesSuppressed(func() error {
-		return repo.ApplyChangeSet(plan)
-	})
+	applyErr := repo.ApplyChangeSetSuppressed(plan)
 	if applyErr != nil {
 		markPartialApplied(deps, plan, records, applyErr)
 		return agent.ToolResult{}, applyErr
@@ -809,14 +805,12 @@ func applyTemplateChange(_ context.Context, deps Deps, name, content, summary st
 		_ = deps.Changes.DeleteRecord(record.ID)
 		return agent.ToolResult{}, err
 	}
-	writeErr := store.WithContentWritesSuppressed(func() error {
-		if exists {
-			_, _, err := store.WriteByName(name, []byte(content), preETag)
-			return err
-		}
-		_, _, err := store.CreateByName(name, []byte(content))
-		return err
-	})
+	var writeErr error
+	if exists {
+		_, _, writeErr = store.WriteByNameSuppressed(name, []byte(content), preETag)
+	} else {
+		_, _, writeErr = store.CreateByNameSuppressed(name, []byte(content))
+	}
 	if writeErr != nil {
 		_ = deps.Changes.DeleteRecord(record.ID)
 		return agent.ToolResult{}, writeErr

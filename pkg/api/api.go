@@ -35,7 +35,6 @@ type AttachmentHandler interface {
 	UploadAdrAttachment(ctx context.Context, input *UploadAdrAttachmentInput) (*UploadAdrAttachmentOutput, error)
 	GetAdrAttachment(ctx context.Context, input *GetAdrAttachmentInput) (*huma.StreamResponse, error)
 	ReplaceAdrAttachment(ctx context.Context, input *ReplaceAdrAttachmentInput) (*ReplaceAdrAttachmentOutput, error)
-	RenameAdrAttachment(ctx context.Context, input *RenameAdrAttachmentInput) (*RenameAdrAttachmentOutput, error)
 	DeleteAdrAttachment(ctx context.Context, input *DeleteAdrAttachmentInput) (*DeleteAdrAttachmentOutput, error)
 }
 

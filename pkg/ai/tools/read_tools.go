@@ -674,7 +674,7 @@ func readProjectFileTool(deps Deps) *Tool {
 			if deniedSecretFile(clean) {
 				return agent.ToolResult{}, fmt.Errorf("refusing to read %q: secret-like file", clean)
 			}
-			data, err := fsutil.ReadFileWithinRoot(filepath.Dir(clean), clean)
+			data, err := fsutil.ReadCorpusFileWithinRoot(filepath.Dir(clean), clean)
 			if err != nil {
 				return agent.ToolResult{}, fmt.Errorf("read file: %w", err)
 			}

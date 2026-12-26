@@ -7,12 +7,12 @@ import {
   getAdr,
   getAttachmentRaw,
   listAttachments,
-  renameAttachment,
+  renameAttachmentRaw,
   replaceAttachment,
   updateAdr,
   uploadAttachment,
 } from '../helpers/api';
-import { gotoApp } from '../helpers/ui';
+import { adrForm, gotoApp } from '../helpers/ui';
 
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -117,23 +117,25 @@ test.describe('ADR attachments', () => {
     }
   });
 
-  test('renames a file and rewrites the body reference', async () => {
+  test('rejects attachment rename and omits the rename control', async ({ page }) => {
     const id = await createTarget('E2E rename attachment');
     try {
       const upload = await uploadAttachment(id, 'old.png', Buffer.from(PNG_BASE64, 'base64'));
       expect(upload.status).toBe(200);
       await setBody(id, `## Context\n\n![Diagram](${upload.body.path})`);
 
-      const renamed = await renameAttachment(id, upload.body.filename, 'New Name.PNG');
-      expect(renamed.status).toBe(200);
-      expect(renamed.body.filename).toBe('new-name.png');
-      expect(renamed.body.path).toBe(`attachments/${id}/new-name.png`);
+      const renamed = await renameAttachmentRaw(id, upload.body.filename);
+      expect(renamed.status).toBe(405);
 
       const after = await getAdr(id);
       expect(after.status).toBe(200);
-      expect(after.body.body).toContain(`adr://attachment/${id}/new-name.png`);
-      expect(after.body.body).not.toContain(upload.body.path);
-      expect((await getAttachmentRaw(id, upload.body.filename)).status).toBe(404);
+      expect(after.body.body).toContain(upload.body.ref);
+      expect((await getAttachmentRaw(id, upload.body.filename)).status).toBe(200);
+
+      await gotoApp(page, `/adrs/${id}/edit`);
+      await adrForm.openDetails(page);
+      await expect(page.locator(`[data-testid="attachment-delete-${upload.body.filename}"]`)).toBeVisible();
+      await expect(page.locator(`[data-testid="attachment-rename-${upload.body.filename}"]`)).toHaveCount(0);
     } finally {
       const current = await getAdr(id);
       if (current.status === 200) {

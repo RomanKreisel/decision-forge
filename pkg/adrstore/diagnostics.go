@@ -12,7 +12,7 @@ import (
 
 // maxADRFileBytes caps one ADR file read before parsing. ADRs are small
 // Markdown documents; a huge or special file must not exhaust memory.
-const maxADRFileBytes = 8 << 20
+const maxADRFileBytes = fsutil.MaxCorpusFileBytes
 
 // readFileStableWithinRoot reads path and retries when the file changes between
 // the stat before and after the read, rejecting links and non-regular files and

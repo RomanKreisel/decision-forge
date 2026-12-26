@@ -335,7 +335,7 @@ func TestCoverage100AttachmentReplaceRestoreErrors(t *testing.T) {
 			t.Fatalf("ReplaceChecked resolve error = %v", err)
 		}
 		small := NewAttachmentStore(dir, 1)
-		if _, err := small.Replace(testOwner, uploaded.Filename, []byte("big")); !errors.Is(err, adrdom.ErrAttachmentTooLarge) {
+		if _, err := small.ReplaceChecked(testOwner, uploaded.Filename, []byte("big"), "*"); !errors.Is(err, adrdom.ErrAttachmentTooLarge) {
 			t.Fatalf("ReplaceChecked too large = %v", err)
 		}
 		if _, err := store.ReplaceChecked(testOwner, uploaded.Filename, nil, ""); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
@@ -348,7 +348,7 @@ func TestCoverage100AttachmentReplaceRestoreErrors(t *testing.T) {
 		withCovHooks(t, func(h *adrHooks) {
 			h.statWithinRoot = func(string, string) (os.FileInfo, error) { return nil, errors.New("stat failed") }
 		})
-		if _, err := store.Replace(testOwner, uploaded.Filename, []byte("x")); err == nil || !strings.Contains(err.Error(), "stat failed") {
+		if _, err := store.ReplaceChecked(testOwner, uploaded.Filename, []byte("x"), "*"); err == nil || !strings.Contains(err.Error(), "stat failed") {
 			t.Fatalf("Replace stat error = %v", err)
 		}
 		adrOps = defaultADRHooks()
@@ -356,7 +356,7 @@ func TestCoverage100AttachmentReplaceRestoreErrors(t *testing.T) {
 		if err := os.Mkdir(folder, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Replace(testOwner, "folder.png", []byte("x")); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
+		if _, err := store.ReplaceChecked(testOwner, "folder.png", []byte("x"), "*"); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
 			t.Fatalf("Replace nonregular = %v", err)
 		}
 	})
@@ -372,14 +372,14 @@ func TestCoverage100AttachmentReplaceRestoreErrors(t *testing.T) {
 		withCovHooks(t, func(h *adrHooks) {
 			h.writeFileAtomicWithinRoot = func(string, string, []byte, os.FileMode) error { return errors.New("write failed") }
 		})
-		if _, err := store.Replace(testOwner, uploaded.Filename, []byte("x")); err == nil || !strings.Contains(err.Error(), "write failed") {
+		if _, err := store.ReplaceChecked(testOwner, uploaded.Filename, []byte("x"), "*"); err == nil || !strings.Contains(err.Error(), "write failed") {
 			t.Fatalf("ReplaceChecked write error = %v", err)
 		}
 	})
 
 	t.Run("restore success", func(t *testing.T) {
 		store := NewAttachmentStore(t.TempDir(), 0)
-		att, err := store.Restore(testOwner, "restored.txt", []byte("data"))
+		att, err := store.RestoreChecked(testOwner, "restored.txt", []byte("data"), "", false)
 		if err != nil || att.Filename != "restored.txt" {
 			t.Fatalf("Restore = %+v, %v", att, err)
 		}
@@ -412,7 +412,7 @@ func TestCoverage100AttachmentReplaceRestoreErrors(t *testing.T) {
 		withCovHooks(t, func(h *adrHooks) {
 			h.mkdirAllWithinRoot = func(string, string, os.FileMode) error { return errors.New("mkdir failed") }
 		})
-		if _, err := store.Restore(testOwner, "x.txt", []byte("d")); err == nil || !strings.Contains(err.Error(), "mkdir failed") {
+		if _, err := store.RestoreChecked(testOwner, "x.txt", []byte("d"), "", false); err == nil || !strings.Contains(err.Error(), "mkdir failed") {
 			t.Fatalf("restoreLocked ensure error = %v", err)
 		}
 	})
@@ -423,7 +423,7 @@ func TestCoverage100AttachmentReplaceRestoreErrors(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(ownerDir, "folder.png"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Restore(testOwner, "folder.png", []byte("d")); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
+		if _, err := store.restoreLocked(testOwner, "folder.png", []byte("d")); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
 			t.Fatalf("restoreLocked nonregular = %v", err)
 		}
 		withCovHooks(t, func(h *adrHooks) {
@@ -435,115 +435,28 @@ func TestCoverage100AttachmentReplaceRestoreErrors(t *testing.T) {
 				return fsutil.ResolveDirWithinRoot(root, target)
 			}
 		})
-		if _, err := store.Restore(testOwner, "new.txt", []byte("d")); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
+		if _, err := store.RestoreChecked(testOwner, "new.txt", []byte("d"), "", false); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
 			t.Fatalf("restoreLocked stat dir error = %v", err)
 		}
 		withCovHooks(t, func(h *adrHooks) {
 			h.writeFileAtomicWithinRoot = func(string, string, []byte, os.FileMode) error { return errors.New("write failed") }
 		})
-		if _, err := store.Restore(testOwner, "write-fail.txt", []byte("d")); err == nil || !strings.Contains(err.Error(), "write failed") {
+		if _, err := store.RestoreChecked(testOwner, "write-fail.txt", []byte("d"), "", false); err == nil || !strings.Contains(err.Error(), "write failed") {
 			t.Fatalf("restoreLocked write error = %v", err)
 		}
 	})
 }
 
-func TestCoverage100AttachmentRenameDeleteInventoryErrors(t *testing.T) {
-	t.Run("rename errors", func(t *testing.T) {
-		store, dir, uploaded := covUploadedStore(t)
-		if _, err := store.Rename("bad", uploaded.Filename, "new.txt"); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
-			t.Fatalf("Rename resolve error = %v", err)
-		}
-		withCovHooks(t, func(h *adrHooks) {
-			h.statWithinRoot = func(string, string) (os.FileInfo, error) { return nil, errors.New("stat failed") }
-		})
-		if _, err := store.Rename(testOwner, uploaded.Filename, "new.txt"); err == nil || !strings.Contains(err.Error(), "stat failed") {
-			t.Fatalf("Rename stat error = %v", err)
-		}
-		adrOps = defaultADRHooks()
-		ownerDir := filepath.Join(dir, adrdom.AttachmentsDirName, testOwner)
-		if err := os.Mkdir(filepath.Join(ownerDir, "old.png"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.Rename(testOwner, "old.png", "new.png"); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
-			t.Fatalf("Rename nonregular old = %v", err)
-		}
-		if _, err := store.Rename(testOwner, uploaded.Filename, "!!!"); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
-			t.Fatalf("Rename sanitize error = %v", err)
-		}
-		withCovHooks(t, func(h *adrHooks) {
-			origValidate := h.validateDirNotLinked
-			calls := 0
-			h.validateDirNotLinked = func(d string) error {
-				calls++
-				if calls == 2 {
-					return errors.New("root failed")
-				}
-				return origValidate(d)
-			}
-		})
-		if _, err := store.Rename(testOwner, uploaded.Filename, "new.txt"); err == nil || !strings.Contains(err.Error(), "root failed") {
-			t.Fatalf("Rename ownerDir error = %v", err)
-		}
-	})
-
-	t.Run("rename path escape check target stat rename read errors", func(t *testing.T) {
-		store, _, uploaded := covUploadedStore(t)
-		withCovHooks(t, func(h *adrHooks) {
-			origAbs := h.absPath
-			calls := 0
-			h.absPath = func(path string) (string, error) {
-				calls++
-				if calls == 7 {
-					return "", errors.New("abs failed")
-				}
-				return origAbs(path)
-			}
-		})
-		if _, err := store.Rename(testOwner, uploaded.Filename, "new.txt"); err == nil || !strings.Contains(err.Error(), "path escapes owner folder") {
-			t.Fatalf("Rename path escape = %v", err)
-		}
-		withCovHooks(t, func(h *adrHooks) {
-			h.checkPathWithinRoot = func(string, string) (string, error) { return "", errors.New("check failed") }
-		})
-		if _, err := store.Rename(testOwner, uploaded.Filename, "new.txt"); err == nil || !strings.Contains(err.Error(), "check failed") {
-			t.Fatalf("Rename check path error = %v", err)
-		}
-		withCovHooks(t, func(h *adrHooks) {
-			origStat := h.statWithinRoot
-			newPath := filepath.Join(store.dir, testOwner, "new.txt")
-			h.statWithinRoot = func(root, path string) (os.FileInfo, error) {
-				if path == newPath {
-					return nil, errors.New("target stat failed")
-				}
-				return origStat(root, path)
-			}
-		})
-		if _, err := store.Rename(testOwner, uploaded.Filename, "new.txt"); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
-			t.Fatalf("Rename target stat error = %v", err)
-		}
-		withCovHooks(t, func(h *adrHooks) {
-			h.renameWithinRoot = func(string, string, string) error { return errors.New("rename failed") }
-		})
-		if _, err := store.Rename(testOwner, uploaded.Filename, "new.txt"); err == nil || !strings.Contains(err.Error(), "rename failed") {
-			t.Fatalf("Rename rename error = %v", err)
-		}
-		withCovHooks(t, func(h *adrHooks) {
-			h.readFileWithinRoot = func(string, string) ([]byte, error) { return nil, errors.New("read failed") }
-		})
-		if _, err := store.Rename(testOwner, uploaded.Filename, "new.txt"); err == nil || !strings.Contains(err.Error(), "read failed") {
-			t.Fatalf("Rename read new error = %v", err)
-		}
-	})
-
+func TestCoverage100AttachmentDeleteInventoryErrors(t *testing.T) {
 	t.Run("delete errors", func(t *testing.T) {
 		store, dir, uploaded := covUploadedStore(t)
-		if err := store.Delete("bad", uploaded.Filename); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
+		if err := store.DeleteChecked("bad", uploaded.Filename, "*"); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
 			t.Fatalf("Delete resolve error = %v", err)
 		}
 		withCovHooks(t, func(h *adrHooks) {
 			h.statWithinRoot = func(string, string) (os.FileInfo, error) { return nil, errors.New("stat failed") }
 		})
-		if err := store.Delete(testOwner, uploaded.Filename); err == nil || !strings.Contains(err.Error(), "stat failed") {
+		if err := store.DeleteChecked(testOwner, uploaded.Filename, "*"); err == nil || !strings.Contains(err.Error(), "stat failed") {
 			t.Fatalf("Delete stat error = %v", err)
 		}
 		adrOps = defaultADRHooks()
@@ -551,7 +464,7 @@ func TestCoverage100AttachmentRenameDeleteInventoryErrors(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(ownerDir, "folder.png"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.Delete(testOwner, "folder.png"); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
+		if err := store.DeleteChecked(testOwner, "folder.png", "*"); !errors.Is(err, adrdom.ErrAttachmentInvalid) {
 			t.Fatalf("Delete nonregular = %v", err)
 		}
 		withCovHooks(t, func(h *adrHooks) {
@@ -563,7 +476,7 @@ func TestCoverage100AttachmentRenameDeleteInventoryErrors(t *testing.T) {
 		withCovHooks(t, func(h *adrHooks) {
 			h.removeWithinRoot = func(string, string) error { return errors.New("remove failed") }
 		})
-		if err := store.Delete(testOwner, uploaded.Filename); err == nil || !strings.Contains(err.Error(), "remove failed") {
+		if err := store.DeleteChecked(testOwner, uploaded.Filename, "*"); err == nil || !strings.Contains(err.Error(), "remove failed") {
 			t.Fatalf("Delete remove error = %v", err)
 		}
 	})

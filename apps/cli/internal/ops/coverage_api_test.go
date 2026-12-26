@@ -283,35 +283,22 @@ func TestAttachmentAPILifecycleAndErrors(t *testing.T) {
 		t.Error("replace response has no ETag")
 	}
 
-	// Rename rewrites the owner reference and moves the file.
-	resp, body = doJSON(t, http.MethodPatch, ps.srv.URL+"/api/adrs/"+testADRID+"/attachments/pixel.png", api.RenameAttachmentBody{Name: "renamed.png"}, nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("rename status = %d, body = %s", resp.StatusCode, body)
-	}
-	var renamed api.AttachmentBody
-	if err := json.Unmarshal(body, &renamed); err != nil {
-		t.Fatalf("decode rename: %v", err)
-	}
-	if renamed.Filename != "renamed.png" {
-		t.Fatalf("renamed = %+v", renamed)
-	}
-	if resp, _ := doJSON(t, http.MethodGet, ps.srv.URL+"/api/adrs/"+testADRID+"/attachments/pixel.png", nil, nil); resp.StatusCode != http.StatusNotFound {
-		t.Errorf("old filename status = %d, want 404", resp.StatusCode)
+	// Attachments are immutable identities: PATCH rename is not part of the API.
+	resp, _ = doJSON(t, http.MethodPatch, ps.srv.URL+"/api/adrs/"+testADRID+"/attachments/pixel.png", map[string]string{"name": "renamed.png"}, nil)
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("rename status = %d, want 405", resp.StatusCode)
 	}
 
 	// Delete and then missing-file/owner error mappings.
-	resp, _ = doJSON(t, http.MethodDelete, ps.srv.URL+"/api/adrs/"+testADRID+"/attachments/renamed.png", nil, nil)
+	resp, _ = doJSON(t, http.MethodDelete, ps.srv.URL+"/api/adrs/"+testADRID+"/attachments/pixel.png", nil, nil)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete status = %d, want 204", resp.StatusCode)
 	}
-	if resp, _ := doJSON(t, http.MethodDelete, ps.srv.URL+"/api/adrs/"+testADRID+"/attachments/renamed.png", nil, nil); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := doJSON(t, http.MethodDelete, ps.srv.URL+"/api/adrs/"+testADRID+"/attachments/pixel.png", nil, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("second delete status = %d, want 404", resp.StatusCode)
 	}
-	if resp, _ := doJSON(t, http.MethodGet, ps.srv.URL+"/api/adrs/"+testADRID+"/attachments/renamed.png", nil, nil); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := doJSON(t, http.MethodGet, ps.srv.URL+"/api/adrs/"+testADRID+"/attachments/pixel.png", nil, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("missing get status = %d, want 404", resp.StatusCode)
-	}
-	if resp, _ := doJSON(t, http.MethodPatch, ps.srv.URL+"/api/adrs/"+testADRID+"/attachments/missing.png", api.RenameAttachmentBody{Name: "x.png"}, nil); resp.StatusCode != http.StatusNotFound {
-		t.Errorf("missing rename status = %d, want 404", resp.StatusCode)
 	}
 	if resp, _ := doJSON(t, http.MethodGet, ps.srv.URL+"/api/adrs/00000000-0000-4000-8000-000000000099/attachments", nil, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("missing owner list status = %d, want 404", resp.StatusCode)

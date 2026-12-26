@@ -204,7 +204,10 @@ describe('AdrFormComponent', () => {
       etag: '"template-etag"',
     });
     serviceMock = {
-      createAdr: vi.fn(async (payload: AdrDetail) => ({ ...adrA, ...payload })),
+      createAdr: vi.fn(async (payload: AdrDetail) => ({
+        detail: { ...adrA, ...payload },
+        etag: '"created-etag"',
+      })),
       updateAdr: vi.fn(async (_id: string, payload: AdrDetail, etag: string) => ({
         detail: { ...adrA, ...payload },
         etag,
@@ -614,6 +617,47 @@ describe('AdrFormComponent', () => {
     expect(component.isDirty()).toBe(true);
     expect(routerMock.navigate).not.toHaveBeenCalled();
     expect(component.form.body().value()).toContain('Alpha Renamed Again');
+  });
+
+  it('keeps edits made while create is in flight and updates the created ADR next', async () => {
+    mount();
+    component.form.body().value.set(joinAdrDocument('New Decision', templateBody));
+    let resolveCreate: (value: AdrDetailResource) => void = () => undefined;
+    serviceMock.createAdr.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveCreate = resolve;
+      }),
+    );
+
+    const saving = component.save();
+    await waitFor(() => expect(serviceMock.createAdr).toHaveBeenCalled());
+    fixture.detectChanges();
+    const payload = serviceMock.createAdr.mock.calls[0]?.[0] as AdrDetail;
+    expect(payload.title).toBe('New Decision');
+
+    component.form.body().value.set(joinAdrDocument('Changed While Creating', templateBody));
+    resolveCreate({
+      detail: { ...adrA, ...payload, title: 'New Decision' },
+      etag: '"created-etag"',
+    });
+    await saving;
+    fixture.detectChanges();
+
+    expect(component.mode()).toBe('edit');
+    expect(component.uuid()).toBe(payload.id);
+    expect(component.isDirty()).toBe(true);
+    expect(component.form.body().value()).toContain('Changed While Creating');
+    expect(routerMock.navigate).not.toHaveBeenCalled();
+
+    await component.save();
+    fixture.detectChanges();
+
+    expect(serviceMock.createAdr).toHaveBeenCalledTimes(1);
+    expect(serviceMock.updateAdr).toHaveBeenCalledWith(
+      payload.id,
+      expect.objectContaining({ id: payload.id, title: 'Changed While Creating' }),
+      '"created-etag"',
+    );
   });
 
   it('keeps edits made while a clean background reload is in flight', async () => {

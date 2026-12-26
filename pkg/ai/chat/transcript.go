@@ -25,6 +25,8 @@ func (s *Service) appendTurn(turn Turn) error {
 	if s.initErr != nil {
 		return s.initErr
 	}
+	s.transMu.Lock()
+	defer s.transMu.Unlock()
 	if err := fsutil.MkdirAllWithinRoot(s.projectRoot, s.stateDir, 0o755); err != nil {
 		return fmt.Errorf("create chat state directory: %w", err)
 	}
@@ -130,32 +132,31 @@ func (s *Service) Settle() (int, error) {
 
 // compactIfNeeded summarizes the oldest transcript segment with one
 // non-streaming provider call when the turn count exceeds the cap, replacing
-// the segment with a single summary turn (atomic rewrite).
-func (s *Service) compactIfNeeded(ctx context.Context, prov compactCompleter, cfg *config.Config) error {
+// the segment with a single summary turn (atomic rewrite). It returns the
+// provider usage so the run can charge compaction to the cost cap.
+func (s *Service) compactIfNeeded(ctx context.Context, prov compactCompleter, cfg *config.Config) (provider.Usage, error) {
 	s.transMu.Lock()
 	defer s.transMu.Unlock()
 	turns, err := s.loadTurns()
 	if err != nil {
-		return err
+		return provider.Usage{}, err
 	}
 	if len(turns) <= CompactionTriggerTurns {
-		return nil
+		return provider.Usage{}, nil
 	}
 	cut := len(turns) - CompactionKeepTurns
-	segment := turns[:cut]
-	segmentText, err := json.Marshal(segment)
+	segmentText, err := json.Marshal(turns[:cut])
 	if err != nil {
-		return fmt.Errorf("marshal compacted segment: %w", err)
+		return provider.Usage{}, fmt.Errorf("marshal compacted segment: %w", err)
 	}
 	summaryText, usage, usageErr := prov.CompleteChat(ctx, cfg.EffectiveAIChatModel(), []provider.Message{
 		{Role: provider.RoleSystem, Content: cfg.AICompactionPrompt},
 		{Role: provider.RoleUser, Content: string(segmentText)},
 	}, true)
-	_ = usage
 	if usageErr != nil {
 		// Compaction must not block chatting: keep the full transcript this
 		// round and try again on a later turn.
-		return nil
+		return provider.Usage{}, nil
 	}
 	summary := summaryText
 	rewritten := make([]Turn, 0, CompactionKeepTurns+1)
@@ -165,7 +166,10 @@ func (s *Service) compactIfNeeded(ctx context.Context, prov compactCompleter, cf
 		Timestamp: s.now().UTC(),
 	})
 	rewritten = append(rewritten, turns[cut:]...)
-	return s.rewriteTurns(rewritten)
+	if err := s.rewriteTurns(rewritten); err != nil {
+		return provider.Usage{}, err
+	}
+	return usage, nil
 }
 
 // rewriteTurns atomically replaces the transcript file.

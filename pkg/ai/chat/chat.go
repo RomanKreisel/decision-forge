@@ -394,6 +394,13 @@ func newID() string {
 // SetClock overrides the clock (test aid).
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
+// Active reports whether a run is currently in progress.
+func (s *Service) Active() bool {
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	return s.active
+}
+
 // Chat runs one agent run for the user's message and returns the event
 // stream. A second concurrent run fails with ErrRunActive (409). The run is
 // governed by the request context: cancelling the request persists the
@@ -465,7 +472,8 @@ func (s *Service) Chat(ctx context.Context, message string, runContext *RunConte
 		s.emit = nil
 		s.runMu.Unlock()
 	}
-	if err := s.compactIfNeeded(provider.WithSessionID(ctx, sessionID), prov, cfg); err != nil {
+	compactUsage, err := s.compactIfNeeded(provider.WithSessionID(ctx, sessionID), prov, cfg)
+	if err != nil {
 		reset()
 		return nil, err
 	}
@@ -476,13 +484,13 @@ func (s *Service) Chat(ctx context.Context, message string, runContext *RunConte
 	}
 
 	events := make(chan Event, 32)
-	go s.run(ctx, prov, pricer, cfg, registry, message, runContext, sessionID, runID, turnID, mode, events)
+	go s.run(ctx, prov, pricer, cfg, registry, message, runContext, sessionID, runID, turnID, mode, compactUsage, events)
 	return events, nil
 }
 
 // run executes the agent loop and closes the events channel after the
 // terminal event; it releases the single-run guard before returning.
-func (s *Service) run(ctx context.Context, prov provider.Provider, pricer provider.Pricer, cfg *config.Config, registry agent.Registry, message string, runContext *RunContext, sessionID, runID, turnID, mode string, events chan<- Event) {
+func (s *Service) run(ctx context.Context, prov provider.Provider, pricer provider.Pricer, cfg *config.Config, registry agent.Registry, message string, runContext *RunContext, sessionID, runID, turnID, mode string, compactUsage provider.Usage, events chan<- Event) {
 	// A zero timeout disables the wall-clock guard; the request context still
 	// bounds the run when the client disconnects. The budget is pausable so
 	// human think time during an interview does not consume it.
@@ -523,7 +531,9 @@ func (s *Service) run(ctx context.Context, prov provider.Provider, pricer provid
 		s.runMu.Unlock()
 	}()
 
+	s.transMu.Lock()
 	history, err := s.loadTurns()
+	s.transMu.Unlock()
 	if err != nil {
 		observer.sendError(agent.ErrCodeProviderError, err.Error())
 		return
@@ -584,6 +594,7 @@ func (s *Service) run(ctx context.Context, prov provider.Provider, pricer provid
 		Model:               cfg.EffectiveAIChatModel(),
 		Messages:            messages,
 		Limits:              agent.Limits{CostCapUSD: cfg.AICostCapUSD},
+		InitialUsage:        compactUsage,
 		SessionID:           sessionID,
 		PinnedContext:       pinnedContext,
 		PinnedIndex:         pinnedIndex,
@@ -832,6 +843,8 @@ type streamObserver struct {
 	// once the run is cancelled (the SSE handler stops draining events), or
 	// the single-run guard would never be released.
 	ctx context.Context
+	// pendingTerminal is sent by finalize after the assistant turn is durable.
+	pendingTerminal *Event
 }
 
 // terminalSendGrace bounds how long a terminal event waits for the SSE handler
@@ -868,7 +881,7 @@ func (o *streamObserver) send(event Event) {
 
 // sendError terminal helper.
 func (o *streamObserver) sendError(code, message string) {
-	o.send(Event{Type: EventRunError, Error: &RunError{Code: code, Message: message}})
+	o.RunError(code, message)
 }
 
 // RunStarted starts the turn metadata.
@@ -955,28 +968,35 @@ func (o *streamObserver) ContextUsage(usedTokens, limitTokens int, estimated boo
 	o.send(Event{Type: EventContextUsage, UsedTokens: usedTokens, LimitTokens: limitTokens, Estimated: estimated})
 }
 
-// RunFinished completes the turn with usage accounting.
+// RunFinished completes the turn with usage accounting. The terminal event is
+// deferred until finalize has persisted the assistant turn.
 func (o *streamObserver) RunFinished(usage provider.Usage, costUSD float64) {
 	o.mu.Lock()
 	o.turn.Usage = usage
 	o.turn.CostUSD = costUSD
+	if o.pendingTerminal == nil {
+		o.pendingTerminal = &Event{Type: EventRunFinished, Usage: usage, CostUSD: costUSD}
+	}
 	o.mu.Unlock()
-	o.send(Event{Type: EventRunFinished, Usage: usage, CostUSD: costUSD})
 }
 
-// RunError records the normalized error.
+// RunError records the normalized error. The terminal event is deferred until
+// finalize has persisted the assistant turn.
 func (o *streamObserver) RunError(code string, message string) {
 	o.mu.Lock()
 	o.turn.Error = &RunError{Code: code, Message: message}
+	if o.pendingTerminal == nil {
+		o.pendingTerminal = &Event{Type: EventRunError, Error: &RunError{Code: code, Message: message}}
+	}
 	o.mu.Unlock()
-	o.send(Event{Type: EventRunError, Error: &RunError{Code: code, Message: message}})
 }
 
-// finalize persists the assistant turn once the run loop has returned. A
-// cancelled request persists the partial turn marked cancelled.
+// finalize persists the assistant turn once the run loop has returned, then
+// delivers the terminal event. A cancelled request persists the partial turn
+// marked cancelled; a persistence failure replaces the terminal event with a
+// run.error so the caller never sees a success that was not recorded.
 func (o *streamObserver) finalize(ctx context.Context, s *Service) {
 	o.mu.Lock()
-	defer o.mu.Unlock()
 	o.turn.Content = o.content.String()
 	o.turn.Parts = append([]TurnPart(nil), o.parts...)
 	for _, record := range o.tools {
@@ -987,11 +1007,30 @@ func (o *streamObserver) finalize(ctx context.Context, s *Service) {
 	if ctx.Err() != nil && o.turn.Error == nil {
 		o.turn.Cancelled = true
 		o.turn.Error = &RunError{Code: agent.ErrCodeCancelled, Message: "run cancelled"}
+		if o.pendingTerminal != nil && o.pendingTerminal.Type == EventRunFinished {
+			o.pendingTerminal = &Event{Type: EventRunError, Error: o.turn.Error}
+		}
 	}
 	o.turn.Notes = buildRunNotes(o.cfg, o.projectRoot, o.turn.Tools)
+	terminal := o.pendingTerminal
+	o.mu.Unlock()
+
 	// A cancelled or errored run with no content and no tools is still
 	// recorded so the transcript reflects what happened.
-	_ = s.appendTurn(o.turn)
+	if err := s.appendTurn(o.turn); err != nil {
+		runErr := &RunError{Code: agent.ErrCodeProviderError, Message: fmt.Sprintf("persist chat turn: %v", err)}
+		o.mu.Lock()
+		o.turn.Error = runErr
+		o.pendingTerminal = &Event{Type: EventRunError, Error: runErr}
+		o.mu.Unlock()
+		terminal = &Event{Type: EventRunError, Error: runErr}
+	}
+	if terminal == nil {
+		terminal = &Event{Type: EventRunError, Error: &RunError{
+			Code: agent.ErrCodeProviderError, Message: "chat run ended without a terminal event",
+		}}
+	}
+	o.send(*terminal)
 }
 
 // buildRunNotes derives the next run's working memory from structured tool

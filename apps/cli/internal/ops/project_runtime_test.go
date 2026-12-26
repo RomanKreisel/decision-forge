@@ -74,3 +74,40 @@ func TestApplyRuntimeConfigChangeInvalidatesChatAndUpdatesWatcher(t *testing.T) 
 		t.Fatalf("watcher dirs = %v, want first dir %q", watcher.last, cfg.AdrDirAbs(root))
 	}
 }
+
+func TestChatServiceAndRunGuardSurviveConfigSave(t *testing.T) {
+	root, _ := setupProject(t)
+	handler := NewAPIHandler(adrstore.NewFSAdrRepository(filepath.Join(root, "docs", "adr")), WithProjectConfig(root))
+	first, err := handler.chatService()
+	if err != nil {
+		t.Fatalf("first chatService: %v", err)
+	}
+
+	other := filepath.Join(root, "other-adr")
+	if err := os.MkdirAll(other, 0o775); err != nil {
+		t.Fatalf("mkdir other adr dir: %v", err)
+	}
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	cfg.AdrDir = "other-adr"
+	if err := config.Save(cfg, root); err != nil {
+		t.Fatalf("config.Save: %v", err)
+	}
+	handler.applyRuntimeConfigChange(cfg)
+
+	second, err := handler.chatService()
+	if err != nil {
+		t.Fatalf("second chatService: %v", err)
+	}
+	if second.service != first.service {
+		t.Fatal("config change replaced the chat service and its single-run guard")
+	}
+	if second.repo == first.repo {
+		t.Fatal("expected the derived repository wiring to be rebuilt after adr_dir changed")
+	}
+	if !handler.chatRecovered {
+		t.Fatal("startup recovery flag was not retained across the config change")
+	}
+}

@@ -1096,10 +1096,7 @@ func TestContentWriteObserverIsSuppressedForUndo(t *testing.T) {
 	}
 	suppressed := *target
 	suppressed.Body = "## Context\n\nSuppressed write.\n"
-	if err := repo.WithContentWritesSuppressed(func() error {
-		_, _, updateErr := repo.Update(target.Frontmatter.ID, &suppressed, etag)
-		return updateErr
-	}); err != nil {
+	if _, _, err := repo.UpdateSuppressed(target.Frontmatter.ID, &suppressed, etag); err != nil {
 		t.Fatalf("suppressed Update: %v", err)
 	}
 	if len(events) != 0 {

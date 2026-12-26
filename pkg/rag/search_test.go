@@ -179,8 +179,8 @@ func TestSearchTreatsUnreadableCacheAsMissing(t *testing.T) {
 	if _, err := service.Search(context.Background(), "query", nil); err != nil {
 		t.Fatalf("Search with unreadable cache: %v", err)
 	}
-	if len(embedder.inputs) != 1 || len(embedder.inputs[0]) != 2 {
-		t.Fatalf("embedding batches = %v, want query and re-embedded document", batchSizes(embedder.inputs))
+	if got := batchSizes(embedder.inputs); len(got) != 2 || got[0] != 1 || got[1] != 1 {
+		t.Fatalf("embedding batches = %v, want query then re-embedded document", got)
 	}
 }
 
@@ -216,8 +216,8 @@ func TestSearchCachesWholeDocumentsFiltersByStatusAndReembedsChanges(t *testing.
 	if result.Hits[0].Score <= result.Hits[1].Score {
 		t.Errorf("scores = %v then %v, want descending cosine similarity", result.Hits[0].Score, result.Hits[1].Score)
 	}
-	if len(embedder.inputs) != 1 || len(embedder.inputs[0]) != 13 {
-		t.Fatalf("first embedding batch sizes = %v, want query plus all 12 complete ADRs", batchSizes(embedder.inputs))
+	if got := batchSizes(embedder.inputs); len(got) != 2 || got[0] != 1 || got[1] != 12 {
+		t.Fatalf("first embedding batch sizes = %v, want query then all 12 complete ADRs", got)
 	}
 
 	if err := EnsureCacheGitignore(dir); err != nil {
@@ -250,8 +250,8 @@ func TestSearchCachesWholeDocumentsFiltersByStatusAndReembedsChanges(t *testing.
 	if _, err := service.Search(context.Background(), "query", []string{"accepted"}); err != nil {
 		t.Fatalf("second Search: %v", err)
 	}
-	if len(embedder.inputs) != 2 || len(embedder.inputs[1]) != 1 {
-		t.Errorf("second embedding batch sizes = %v, want query only", batchSizes(embedder.inputs))
+	if got := batchSizes(embedder.inputs); len(got) != 3 || got[2] != 1 {
+		t.Errorf("second embedding batch sizes = %v, want query only", got)
 	}
 	updated := strings.Replace(string(mustRead(t, paths[1])), "Original body.", "Changed body.", 1)
 	if err := os.WriteFile(paths[1], []byte(updated), 0o644); err != nil {
@@ -260,8 +260,8 @@ func TestSearchCachesWholeDocumentsFiltersByStatusAndReembedsChanges(t *testing.
 	if _, err := service.Search(context.Background(), "query", []string{"accepted"}); err != nil {
 		t.Fatalf("search after document change: %v", err)
 	}
-	if len(embedder.inputs) != 3 || len(embedder.inputs[2]) != 2 {
-		t.Errorf("third embedding batch sizes = %v, want query plus changed ADR", batchSizes(embedder.inputs))
+	if got := batchSizes(embedder.inputs); len(got) != 5 || got[3] != 1 || got[4] != 1 {
+		t.Errorf("third embedding batch sizes = %v, want query then changed ADR", got)
 	}
 }
 
@@ -308,8 +308,8 @@ func TestSearchUsesDistinctSidecarsForDifferentModelsAndRepairsMalformedCache(t 
 	if _, err := os.Stat(secondCache); err != nil {
 		t.Fatalf("second model cache is missing: %v", err)
 	}
-	if got := batchSizes(secondEmbedder.inputs); len(got) != 1 || got[0] != 2 {
-		t.Fatalf("new model embedding batches = %v, want query and document", got)
+	if got := batchSizes(secondEmbedder.inputs); len(got) != 2 || got[0] != 1 || got[1] != 1 {
+		t.Fatalf("new model embedding batches = %v, want query then document", got)
 	}
 	if err := os.WriteFile(secondCache, []byte("not json"), 0o644); err != nil {
 		t.Fatalf("corrupt model cache: %v", err)
@@ -321,7 +321,7 @@ func TestSearchUsesDistinctSidecarsForDifferentModelsAndRepairsMalformedCache(t 
 	if _, err := secondService.Search(context.Background(), "query", []string{"accepted"}); err != nil {
 		t.Fatalf("warm search with corrupt sidecar on disk: %v", err)
 	}
-	if got := batchSizes(secondEmbedder.inputs); len(got) != 2 || got[1] != 1 {
+	if got := batchSizes(secondEmbedder.inputs); len(got) != 3 || got[2] != 1 {
 		t.Fatalf("warm corrupt-cache batches = %v, want query only", got)
 	}
 	// A cold service re-reads the corrupt sidecar and repairs it by embedding
@@ -331,8 +331,8 @@ func TestSearchUsesDistinctSidecarsForDifferentModelsAndRepairsMalformedCache(t 
 	if _, err := repairService.Search(context.Background(), "query", []string{"accepted"}); err != nil {
 		t.Fatalf("cold search with corrupt cache: %v", err)
 	}
-	if got := batchSizes(repairEmbedder.inputs); len(got) != 1 || got[0] != 2 {
-		t.Errorf("corrupt-cache repair batches = %v, want query and re-embedded document", got)
+	if got := batchSizes(repairEmbedder.inputs); len(got) != 2 || got[0] != 1 || got[1] != 1 {
+		t.Errorf("corrupt-cache repair batches = %v, want query then re-embedded document", got)
 	}
 }
 
@@ -405,8 +405,8 @@ func TestRecalculateRegeneratesEveryEmbeddingSidecar(t *testing.T) {
 	if _, err := service.Search(context.Background(), "query", nil); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
-	if len(embedder.inputs) != 1 || len(embedder.inputs[0]) != 3 {
-		t.Fatalf("search batch sizes = %v, want the query plus both ADRs", batchSizes(embedder.inputs))
+	if got := batchSizes(embedder.inputs); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("search batch sizes = %v, want query then both ADRs", got)
 	}
 
 	written, err := service.Recalculate(context.Background())
@@ -416,8 +416,8 @@ func TestRecalculateRegeneratesEveryEmbeddingSidecar(t *testing.T) {
 	if written != 2 {
 		t.Errorf("recalculated %d sidecars, want 2", written)
 	}
-	if len(embedder.inputs) != 2 || len(embedder.inputs[1]) != 2 {
-		t.Fatalf("recalculate batch sizes = %v, want both ADRs without a query", batchSizes(embedder.inputs))
+	if got := batchSizes(embedder.inputs); len(got) != 3 || got[2] != 2 {
+		t.Fatalf("recalculate batch sizes = %v, want both ADRs without a query", got)
 	}
 	if _, err := os.Stat(cachePath(firstPath, "openai/text-embedding-3-small")); err != nil {
 		t.Errorf("recalculated sidecar missing: %v", err)

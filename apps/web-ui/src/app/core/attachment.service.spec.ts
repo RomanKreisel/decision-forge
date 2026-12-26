@@ -152,28 +152,6 @@ describe('AttachmentService', () => {
     expect(init.headers).toEqual({});
   });
 
-  it('renames an attachment and encodes the path segments', async () => {
-    await expect(service.rename('adr-1', 'old name.png', 'new name.png')).resolves.toEqual(
-      attachment,
-    );
-
-    const request = lastRequest();
-    expect(request.method).toBe('PATCH');
-    expect(new URL(request.url).pathname).toBe('/api/adrs/adr-1/attachments/old%20name.png');
-    expect(JSON.parse(await request.text())).toEqual({ name: 'new name.png' });
-  });
-
-  it('reports a failed rename as AttachmentError', async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(
-      mockFetchResponse({ detail: 'name already exists' }, { ok: false, status: 409 }),
-    );
-
-    await expect(service.rename('adr-1', 'a.png', 'b.png')).rejects.toMatchObject({
-      message: 'name already exists',
-      status: 409,
-    });
-  });
-
   it('deletes an attachment', async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse(attachment));
 

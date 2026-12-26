@@ -161,7 +161,7 @@ func uploadAdrAttachmentTool(deps Deps) *Tool {
 			}
 			result, err := recordAttachmentChange(ctx, deps, repo, a, attachment.Path(), changes.OpCreate, "", base64.StdEncoding.EncodeToString(data), summary)
 			if err != nil {
-				_ = store.Delete(a.Frontmatter.ID, attachment.Filename)
+				_ = store.DeleteChecked(a.Frontmatter.ID, attachment.Filename, attachment.Hash)
 				return agent.ToolResult{}, err
 			}
 			result.Content += fmt.Sprintf("\nInsert this relative path into the ADR body: %s", attachment.Path())
@@ -194,7 +194,7 @@ func replaceAdrAttachmentTool(deps Deps) *Tool {
 			if err != nil {
 				return agent.ToolResult{}, err
 			}
-			_, previous, err := store.Get(a.Frontmatter.ID, args.Filename)
+			previousAttachment, previous, err := store.Get(a.Frontmatter.ID, args.Filename)
 			if err != nil {
 				return agent.ToolResult{}, err
 			}
@@ -202,7 +202,7 @@ func replaceAdrAttachmentTool(deps Deps) *Tool {
 			if err != nil {
 				return agent.ToolResult{}, err
 			}
-			attachment, err := store.Replace(a.Frontmatter.ID, args.Filename, data)
+			attachment, err := store.ReplaceChecked(a.Frontmatter.ID, args.Filename, data, previousAttachment.Hash)
 			if err != nil {
 				return agent.ToolResult{}, err
 			}
@@ -213,7 +213,7 @@ func replaceAdrAttachmentTool(deps Deps) *Tool {
 			result, err := recordAttachmentChange(ctx, deps, repo, a, attachment.Path(), changes.OpUpdate,
 				base64.StdEncoding.EncodeToString(previous), base64.StdEncoding.EncodeToString(data), summary)
 			if err != nil {
-				_, _ = store.Replace(a.Frontmatter.ID, args.Filename, previous)
+				_, _ = store.ReplaceChecked(a.Frontmatter.ID, args.Filename, previous, attachment.Hash)
 				return agent.ToolResult{}, err
 			}
 			return result, nil
@@ -247,7 +247,7 @@ func deleteAdrAttachmentTool(deps Deps) *Tool {
 			if err != nil {
 				return agent.ToolResult{}, err
 			}
-			if err := store.Delete(a.Frontmatter.ID, args.Filename); err != nil {
+			if err := store.DeleteChecked(a.Frontmatter.ID, args.Filename, attachment.Hash); err != nil {
 				return agent.ToolResult{}, err
 			}
 			summary := strings.TrimSpace(args.Summary)
@@ -257,7 +257,7 @@ func deleteAdrAttachmentTool(deps Deps) *Tool {
 			result, err := recordAttachmentChange(ctx, deps, repo, a, attachment.Path(), changes.OpDelete,
 				base64.StdEncoding.EncodeToString(previous), "", summary)
 			if err != nil {
-				_, _ = store.Restore(a.Frontmatter.ID, args.Filename, previous)
+				_, _ = store.RestoreChecked(a.Frontmatter.ID, args.Filename, previous, "", false)
 				return agent.ToolResult{}, err
 			}
 			return result, nil

@@ -18,6 +18,16 @@ import (
 // applies cannot both succeed. A failure after some writes are durable returns
 // *PartialApplyError naming the applied and pending files.
 func (r *FSAdrRepository) ApplyChangeSet(plan *adr.ChangeSetPlan) error {
+	return r.applyChangeSet(plan, true)
+}
+
+// ApplyChangeSetSuppressed is ApplyChangeSet for AI writes, which record their
+// own change set and must not notify the content-write observer.
+func (r *FSAdrRepository) ApplyChangeSetSuppressed(plan *adr.ChangeSetPlan) error {
+	return r.applyChangeSet(plan, false)
+}
+
+func (r *FSAdrRepository) applyChangeSet(plan *adr.ChangeSetPlan, notify bool) error {
 	lock := r.projectLock()
 	lock.Lock()
 	defer lock.Unlock()
@@ -122,7 +132,9 @@ func (r *FSAdrRepository) ApplyChangeSet(plan *adr.ChangeSetPlan) error {
 		}
 		applied = append(applied, file.Path)
 		r.patchSnapshotEntry(path, []byte(file.NewContent))
-		r.notifyContentWrite(ContentWrite{UUID: file.UUID, Path: path, NewContent: file.NewContent})
+		if notify {
+			r.notifyContentWrite(ContentWrite{UUID: file.UUID, Path: path, NewContent: file.NewContent})
+		}
 	}
 
 	for _, target := range updates {
@@ -131,7 +143,9 @@ func (r *FSAdrRepository) ApplyChangeSet(plan *adr.ChangeSetPlan) error {
 		}
 		applied = append(applied, target.file.Path)
 		r.patchSnapshotEntry(target.path, []byte(target.file.NewContent))
-		r.notifyContentWrite(ContentWrite{UUID: target.file.UUID, Path: target.path, NewContent: target.file.NewContent})
+		if notify {
+			r.notifyContentWrite(ContentWrite{UUID: target.file.UUID, Path: target.path, NewContent: target.file.NewContent})
+		}
 	}
 
 	return nil

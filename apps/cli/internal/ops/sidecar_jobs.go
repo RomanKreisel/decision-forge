@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sync"
 	"time"
-	"uuid"
 
 	"github.com/romankreisel/decision-forge/pkg/api"
 	"github.com/romankreisel/decision-forge/pkg/workspace"
@@ -144,25 +143,22 @@ func (j *sidecarJob) terminal() bool {
 // sidecarJobManager owns the process-wide sidecar rebuild. Jobs are keyed by an
 // unguessable UUID and visible only to the session that created them.
 type sidecarJobManager struct {
-	mu   sync.Mutex
-	jobs map[string]*sidecarJob
-	max  int
-	ttl  time.Duration
-	now  func() time.Time
-	stop chan struct{}
-	once sync.Once
-	wg   sync.WaitGroup
+	*jobManager[sidecarJob]
 }
 
 func newSidecarJobManager(ttl time.Duration, max int) *sidecarJobManager {
-	m := &sidecarJobManager{
-		jobs: make(map[string]*sidecarJob),
-		max:  max,
-		ttl:  ttl,
-		now:  time.Now,
-		stop: make(chan struct{}),
-	}
-	go m.sweepLoop()
+	m := &sidecarJobManager{}
+	m.jobManager = newJobManager(ttl, max, sidecarJobSweepInterval, jobManagerConfig[sidecarJob]{
+		jobID:     func(job *sidecarJob) string { return job.id },
+		sessionID: func(job *sidecarJob) string { return job.sessionID },
+		expiresAt: func(job *sidecarJob) time.Time { return job.expiresAt },
+		terminal:  func(job *sidecarJob) bool { return job.terminal() },
+		cancel: func(job *sidecarJob) {
+			if job.cancel != nil {
+				job.cancel()
+			}
+		},
+	})
 	return m
 }
 
@@ -178,101 +174,35 @@ func apiSidecarJobManager() *sidecarJobManager {
 	return apiSidecarJobs
 }
 
-func (m *sidecarJobManager) Stop() {
-	m.once.Do(func() { close(m.stop) })
-}
-
 // Shutdown cancels every running sidecar job and stops the sweeper. Active
 // passes stop writing sidecars before the server drains on shutdown.
 func (m *sidecarJobManager) Shutdown() {
-	m.Stop()
-	m.mu.Lock()
-	jobs := make([]*sidecarJob, 0, len(m.jobs))
-	for id, job := range m.jobs {
-		jobs = append(jobs, job)
-		delete(m.jobs, id)
-	}
-	m.mu.Unlock()
-	for _, job := range jobs {
+	m.jobManager.shutdown(func(job *sidecarJob) {
 		job.mu.Lock()
 		cancel := job.cancel
 		job.mu.Unlock()
 		if cancel != nil {
 			cancel()
 		}
-	}
-	m.wg.Wait()
-}
-
-func (m *sidecarJobManager) sweepLoop() {
-	ticker := time.NewTicker(sidecarJobSweepInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			m.sweep()
-		case <-m.stop:
-			return
-		}
-	}
-}
-
-func (m *sidecarJobManager) sweep() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sweepLocked(m.now())
-}
-
-func (m *sidecarJobManager) sweepLocked(now time.Time) {
-	for id, job := range m.jobs {
-		if now.Before(job.expiresAt) {
-			continue
-		}
-		if job.cancel != nil {
-			job.cancel()
-		}
-		delete(m.jobs, id)
-	}
-}
-
-func (m *sidecarJobManager) runningLocked() int {
-	count := 0
-	for _, job := range m.jobs {
-		if !job.terminal() {
-			count++
-		}
-	}
-	return count
+	})
 }
 
 // start registers a job and runs it in the background. run reports a stable
 // failure; returning a nil failure means the job succeeded.
 func (m *sidecarJobManager) start(sessionID string, run func(ctx context.Context, job *sidecarJob) (*api.SidecarRecalculationResultBody, *api.SidecarRecalculationErrorBody)) (*sidecarJob, error) {
-	now := m.now()
-	m.mu.Lock()
-	m.sweepLocked(now)
-	if m.runningLocked() >= m.max {
-		m.mu.Unlock()
-		return nil, errSidecarJobBusy
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	job := &sidecarJob{
-		id:        uuid.New().String(),
-		sessionID: sessionID,
-		createdAt: now,
-		expiresAt: now.Add(m.ttl),
-		now:       m.now,
-		cancel:    cancel,
-		state:     sidecarJobQueued,
-		updatedAt: now,
-		progress:  api.SidecarRecalculationProgressBody{Percent: 0, Message: "waiting to start"},
-	}
-	m.jobs[job.id] = job
-	m.mu.Unlock()
-
-	m.wg.Add(1)
-	go func() {
-		defer m.wg.Done()
+	return m.jobManager.start(errSidecarJobBusy, func(now time.Time, id string, cancel context.CancelFunc) *sidecarJob {
+		return &sidecarJob{
+			id:        id,
+			sessionID: sessionID,
+			createdAt: now,
+			expiresAt: now.Add(m.ttl),
+			now:       m.now,
+			cancel:    cancel,
+			state:     sidecarJobQueued,
+			updatedAt: now,
+			progress:  api.SidecarRecalculationProgressBody{Percent: 0, Message: "waiting to start"},
+		}
+	}, func(ctx context.Context, job *sidecarJob) {
 		job.mu.Lock()
 		if job.state != sidecarJobQueued {
 			job.mu.Unlock()
@@ -290,19 +220,11 @@ func (m *sidecarJobManager) start(sessionID string, run func(ctx context.Context
 			return
 		}
 		job.setSucceeded(result)
-	}()
-	return job, nil
+	})
 }
 
 func (m *sidecarJobManager) lookup(sessionID, id string) (*sidecarJob, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sweepLocked(m.now())
-	job, ok := m.jobs[id]
-	if !ok || job.sessionID != sessionID {
-		return nil, errSidecarJobNotFound
-	}
-	return job, nil
+	return m.jobManager.find(sessionID, id, errSidecarJobNotFound)
 }
 
 func sidecarJobStatusURL(id string) string {

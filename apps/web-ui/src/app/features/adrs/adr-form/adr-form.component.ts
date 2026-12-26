@@ -408,10 +408,16 @@ interface AdrFormModel {
 })
 export class AdrFormComponent implements OnInit, CanDeactivateComponent {
   readonly idSlug = input<string>();
+  private readonly createdAdrId = signal<string | null>(null);
+  private readonly createdResource = signal<AdrDetailResource | null>(null);
 
-  readonly mode = computed<'create' | 'edit'>(() => (this.idSlug() ? 'edit' : 'create'));
+  readonly mode = computed<'create' | 'edit'>(() => (this.idSlug() || this.createdAdrId() ? 'edit' : 'create'));
 
   readonly uuid = computed<string>(() => {
+    const created = this.createdAdrId();
+    if (created) {
+      return created;
+    }
     if (this.mode() === 'create') {
       return '';
     }
@@ -449,10 +455,20 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
 
   private readonly adrRes = this.adrService.getAdrResource(this.uuid);
 
-  readonly detail = computed<AdrDetail | undefined>(() =>
-    this.adrRes.hasValue() ? this.adrRes.value()?.detail : undefined);
-  readonly etag = computed<string>(() =>
-    this.adrRes.hasValue() ? (this.adrRes.value()?.etag ?? '') : '');
+  readonly detail = computed<AdrDetail | undefined>(() => {
+    const loaded = this.adrRes.hasValue() ? this.adrRes.value() : undefined;
+    if (loaded?.detail.id === this.uuid()) {
+      return loaded.detail;
+    }
+    return this.createdResource()?.detail ?? loaded?.detail;
+  });
+  readonly etag = computed<string>(() => {
+    const loaded = this.adrRes.hasValue() ? this.adrRes.value() : undefined;
+    if (loaded?.detail.id === this.uuid()) {
+      return loaded.etag;
+    }
+    return this.createdResource()?.etag ?? loaded?.etag ?? '';
+  });
   readonly errorCode = computed<string | null>(() => {
     const err = this.adrRes.error();
     if (err === null || err === undefined) {
@@ -584,7 +600,9 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
   readonly isSuperseded = computed(() => this.form.status().value() === 'superseded');
 
   /** True while an existing ADR is (re)loading; the form is read-only then. */
-  readonly isRefreshing = computed(() => this.mode() === 'edit' && this.adrRes.isLoading());
+  readonly isRefreshing = computed(
+    () => this.mode() === 'edit' && this.createdResource() === null && this.adrRes.isLoading(),
+  );
 
   /** True while validation/save is in flight; editing is inert until it settles. */
   readonly isSaving = signal(false);
@@ -742,6 +760,19 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
       this.forcePrefill = false;
       this.reloadBaseline = null;
       this.snapshotReady.set(false);
+    });
+
+    // Once the resource catches up with the locally created ADR, its loaded
+    // value becomes authoritative and the temporary fallback can go.
+    effect(() => {
+      const created = this.createdResource();
+      if (!created) {
+        return;
+      }
+      const loaded = this.adrRes.hasValue() ? this.adrRes.value() : undefined;
+      if (loaded?.detail.id === created.detail.id) {
+        untracked(() => this.createdResource.set(null));
+      }
     });
 
     // The configured template list arrives asynchronously. Once it is
@@ -1233,12 +1264,13 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
 
       try {
         const created = await this.adrService.createAdr(payload);
-        const stillSubmitted = this.applySavedSnapshot(submittedSnapshot);
         this.adrService.adrs.reload();
-        if (navigate && stillSubmitted) {
-          void this.router.navigate([adrReadPath(created.id, created.title)]);
+        if (navigate && this.serializeForm() === submittedSnapshot) {
+          this.applySavedSnapshot(submittedSnapshot);
+          void this.router.navigate([adrReadPath(created.detail.id, created.detail.title)]);
+          return true;
         }
-        return stillSubmitted;
+        return this.applyCreatedSnapshot(created, submittedSnapshot);
       } catch (error) {
         if (error instanceof AdrValidationRejectedError) {
           void this.runValidate();
@@ -1273,6 +1305,19 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
     this.snapshotReady.set(true);
     this.snapshotRevision.update((value) => value + 1);
     return stillSubmitted;
+  }
+
+  /**
+   * A create that returns while the user kept typing becomes an edit of the
+   * newly created ADR: the newer draft stays dirty and the next save updates
+   * that ID instead of creating a duplicate or losing the in-flight edits.
+   */
+  private applyCreatedSnapshot(created: AdrDetailResource, submittedSnapshot: string): boolean {
+    this.targetUuid = created.detail.id;
+    this.prefilledForId = created.detail.id;
+    this.createdResource.set(created);
+    this.createdAdrId.set(created.detail.id);
+    return this.applySavedSnapshot(submittedSnapshot, created);
   }
 
   cancel(): void {

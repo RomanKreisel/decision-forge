@@ -121,13 +121,6 @@ func registerRoutes(api huma.API, mux *http.ServeMux, handler Handler) {
 	}, handler.ReplaceAdrAttachment)
 
 	huma.Register(api, huma.Operation{
-		OperationID: "rename-adr-attachment",
-		Method:      http.MethodPatch,
-		Path:        "/api/adrs/{adrUuid}/attachments/{filename}",
-		Summary:     "Rename an ADR attachment",
-	}, handler.RenameAdrAttachment)
-
-	huma.Register(api, huma.Operation{
 		OperationID:   "delete-adr-attachment",
 		Method:        http.MethodDelete,
 		Path:          "/api/adrs/{adrUuid}/attachments/{filename}",

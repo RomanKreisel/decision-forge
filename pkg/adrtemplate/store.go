@@ -49,9 +49,8 @@ type Store struct {
 	adrDir    string
 	templates []config.TemplateRef
 
-	obsMu      sync.Mutex
-	observer   ContentWriteObserver
-	suppressed int
+	obsMu    sync.Mutex
+	observer ContentWriteObserver
 }
 
 // ContentWrite describes a completed template write.
@@ -72,28 +71,20 @@ func (s *Store) SetContentWriteObserver(observer ContentWriteObserver) {
 	s.observer = observer
 }
 
-// WithContentWritesSuppressed runs fn without notifying the observer.
-func (s *Store) WithContentWritesSuppressed(fn func() error) error {
-	s.obsMu.Lock()
-	s.suppressed++
-	s.obsMu.Unlock()
-	defer func() {
-		s.obsMu.Lock()
-		s.suppressed--
-		s.obsMu.Unlock()
-	}()
-	return fn()
-}
-
 func (s *Store) notifyContentWrite(event ContentWrite) {
 	s.obsMu.Lock()
 	observer := s.observer
-	suppressed := s.suppressed > 0
 	s.obsMu.Unlock()
-	if observer == nil || suppressed {
+	if observer == nil {
 		return
 	}
 	observer(event)
+}
+
+// WriteByNameSuppressed is WriteByName for undo writes, which must not notify
+// the content-write observer.
+func (s *Store) WriteByNameSuppressed(name string, content []byte, ifMatch string) (Template, string, error) {
+	return s.writeByName(name, content, ifMatch, false)
 }
 
 // templateStoreLocks serializes template check-and-write operations per ADR
@@ -228,6 +219,10 @@ func (s *Store) Write(content []byte, ifMatch string) (Template, string, error) 
 // WriteByName replaces the named template with content after checking that the
 // current content still matches ifMatch.
 func (s *Store) WriteByName(name string, content []byte, ifMatch string) (Template, string, error) {
+	return s.writeByName(name, content, ifMatch, true)
+}
+
+func (s *Store) writeByName(name string, content []byte, ifMatch string, notify bool) (Template, string, error) {
 	lock := templateStoreLock(s.adrDir)
 	lock.Lock()
 	defer lock.Unlock()
@@ -247,7 +242,9 @@ func (s *Store) WriteByName(name string, content []byte, ifMatch string) (Templa
 	if err != nil {
 		return Template{}, "", err
 	}
-	s.notifyContentWrite(ContentWrite{Name: ref.Name, Path: ref.Path, NewContent: string(content)})
+	if notify {
+		s.notifyContentWrite(ContentWrite{Name: ref.Name, Path: ref.Path, NewContent: string(content)})
+	}
 	return Template{Name: ref.Name, Path: ref.Path, Content: content}, ETag(content), nil
 }
 
@@ -312,6 +309,16 @@ func (s *Store) PathByName(name string) (string, error) {
 // file must not exist yet; updating an existing template goes through
 // WriteByName. It is the write path for template-create proposals.
 func (s *Store) CreateByName(name string, content []byte) (Template, string, error) {
+	return s.createByName(name, content, true)
+}
+
+// CreateByNameSuppressed is CreateByName for undo writes, which must not notify
+// the content-write observer.
+func (s *Store) CreateByNameSuppressed(name string, content []byte) (Template, string, error) {
+	return s.createByName(name, content, false)
+}
+
+func (s *Store) createByName(name string, content []byte, notify bool) (Template, string, error) {
 	lock := templateStoreLock(s.adrDir)
 	lock.Lock()
 	defer lock.Unlock()
@@ -331,7 +338,9 @@ func (s *Store) CreateByName(name string, content []byte) (Template, string, err
 	if err != nil {
 		return Template{}, "", err
 	}
-	s.notifyContentWrite(ContentWrite{Name: ref.Name, Path: ref.Path, NewContent: string(content)})
+	if notify {
+		s.notifyContentWrite(ContentWrite{Name: ref.Name, Path: ref.Path, NewContent: string(content)})
+	}
 	return Template{Name: ref.Name, Path: ref.Path, Content: content}, ETag(content), nil
 }
 
@@ -339,6 +348,16 @@ func (s *Store) CreateByName(name string, content []byte) (Template, string, err
 // current content still matches ifMatch. It is the inverse of CreateByName and
 // is used by the change store for template-create undo.
 func (s *Store) DeleteByName(name, ifMatch string) error {
+	return s.deleteByName(name, ifMatch, true)
+}
+
+// DeleteByNameSuppressed is DeleteByName for undo writes, which must not notify
+// the content-write observer.
+func (s *Store) DeleteByNameSuppressed(name, ifMatch string) error {
+	return s.deleteByName(name, ifMatch, false)
+}
+
+func (s *Store) deleteByName(name, ifMatch string, notify bool) error {
 	lock := templateStoreLock(s.adrDir)
 	lock.Lock()
 	defer lock.Unlock()
@@ -364,7 +383,9 @@ func (s *Store) DeleteByName(name, ifMatch string) error {
 		}
 		return fmt.Errorf("delete template: %w", err)
 	}
-	s.notifyContentWrite(ContentWrite{Name: ref.Name, Path: ref.Path, Deleted: true})
+	if notify {
+		s.notifyContentWrite(ContentWrite{Name: ref.Name, Path: ref.Path, Deleted: true})
+	}
 	return nil
 }
 

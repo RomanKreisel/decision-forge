@@ -49,6 +49,9 @@ func (h *APIHandler) Cleanup(ctx context.Context, input *api.CleanupInput) (*api
 	if err != nil {
 		return nil, err
 	}
+	if !input.Body.DryRun && cleanupTouchesChatState(input.Body.Scopes) && h.chatRunActive() {
+		return nil, huma.Error409Conflict("a chat run is active; wait for it to finish before clearing chat state")
+	}
 	// Clearing the cache must stay available while automatic sidecar updates
 	// are on. Stop an active automatic pass first so it cannot write sidecars
 	// into the directory while cleanup removes them.
@@ -84,6 +87,24 @@ func cleanupTouchesCache(scopes []string) bool {
 		}
 	}
 	return false
+}
+
+func cleanupTouchesChatState(scopes []string) bool {
+	for _, scope := range scopes {
+		if strings.EqualFold(strings.TrimSpace(scope), workspace.ScopeChatState) {
+			return true
+		}
+	}
+	return false
+}
+
+// chatRunActive checks the stable chat service without building wiring for a
+// project whose chat has never been used.
+func (h *APIHandler) chatRunActive() bool {
+	h.chatMu.Lock()
+	runner := h.chatRunner
+	h.chatMu.Unlock()
+	return runner != nil && runner.Active()
 }
 
 func (h *APIHandler) sidecarAutoUpdateOn() bool {

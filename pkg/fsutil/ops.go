@@ -375,9 +375,37 @@ func RenameWithinRoot(root, oldPath, newPath string) error {
 }
 
 const (
+	// MaxCorpusFileBytes caps one corpus Markdown read across the loader, RAG,
+	// summaries, export, and project-file tools.
+	MaxCorpusFileBytes int64 = 8 << 20
+	// MaxAttachmentFileBytes caps attachment payload reads; it matches the API
+	// attachment request body limit.
+	MaxAttachmentFileBytes int64 = 64 << 20
+
 	stableReadAttempts = 3
 	stableReadDelay    = 20 * time.Millisecond
 )
+
+// ReadCorpusFileStableWithinRoot reads one corpus file under the shared size
+// cap with the stable-read retry contract, rejecting links and non-regular
+// files.
+func ReadCorpusFileStableWithinRoot(root, path string) ([]byte, os.FileInfo, error) {
+	return ReadFileStableWithinRoot(root, path, MaxCorpusFileBytes)
+}
+
+// ReadCorpusFileWithinRoot reads one corpus or project file under the shared
+// size cap and returns the bytes.
+func ReadCorpusFileWithinRoot(root, path string) ([]byte, error) {
+	data, _, err := ReadFileStableWithinRoot(root, path, MaxCorpusFileBytes)
+	return data, err
+}
+
+// ReadCorpusFileLimitWithinRoot reads one file under an explicit cap with the
+// same stable-read retry and link rejection contract.
+func ReadCorpusFileLimitWithinRoot(root, path string, maxBytes int64) ([]byte, error) {
+	data, _, err := ReadFileStableWithinRoot(root, path, maxBytes)
+	return data, err
+}
 
 // ReadFileStableWithinRoot reads a regular file inside root and retries when
 // the file changes between the stat before and after the read. Symlinks,

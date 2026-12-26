@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -141,8 +142,16 @@ func (g *generator) collectPrintAttachments(included map[string]*adr.ADR) (map[s
 			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
 			continue
 		}
-		data, err := fsutil.ReadFileWithinRoot(g.input.AdrDir, resolved)
+		data, err := fsutil.ReadCorpusFileLimitWithinRoot(g.input.AdrDir, resolved, fsutil.MaxAttachmentFileBytes)
 		if err != nil {
+			if errors.Is(err, fsutil.ErrFileTooLarge) {
+				warnings = append(warnings, Warning{
+					Code:    "attachmentTooLarge",
+					ADRID:   adrID,
+					Message: fmt.Sprintf("attachment %q exceeds the %d MiB per-image print limit; showing its alt text", name, MaxPrintImageBytes>>20),
+				})
+				continue
+			}
 			warnings = append(warnings, Warning{Code: "missingAttachment", ADRID: adrID, Message: fmt.Sprintf("attachment %q is missing", name)})
 			continue
 		}
