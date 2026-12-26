@@ -2,7 +2,6 @@ package ops
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -39,12 +38,9 @@ type aiRefreshJSON struct {
 
 // RunAIRefresh rebuilds disposable summary and embedding sidecars.
 func RunAIRefresh(env Env, opts AIRefreshOptions) error {
-	format := strings.ToLower(strings.TrimSpace(opts.Format))
-	if format == "" {
-		format = "text"
-	}
-	if format != "text" && format != "json" {
-		return fmt.Errorf("unsupported format %q (valid: text, json)", opts.Format)
+	format, err := parseOutputFormat(opts.Format)
+	if err != nil {
+		return err
 	}
 	only := strings.ToLower(strings.TrimSpace(opts.Only))
 	if only == "" {
@@ -349,12 +345,7 @@ func (p *parallelProgress) finish() {
 
 func printAIRefresh(env Env, format string, body aiRefreshJSON) error {
 	if format == "json" {
-		data, err := json.MarshalIndent(body, "", "  ")
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(env.Stdout, string(data))
-		return err
+		return writeJSON(env, body)
 	}
 	if body.DryRun {
 		fmt.Fprintf(env.Stdout, "Would refresh %s for %d ADRs.\n", strings.Join(body.Scopes, " and "), body.ADRCount)

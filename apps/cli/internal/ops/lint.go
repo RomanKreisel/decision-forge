@@ -1,7 +1,6 @@
 package ops
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -152,11 +151,9 @@ func printLintJSON(env Env, entries []*adrstore.FSAdr, adrFindings []adr.ADRFind
 	for _, af := range adrFindings {
 		report.Files = append(report.Files, lintFile{Path: lintFindingFile(af, entries), Findings: af.Findings})
 	}
-	data, err := json.MarshalIndent(report, "", "  ")
-	if err != nil {
+	if err := writeJSON(env, report); err != nil {
 		return err
 	}
-	fmt.Fprintln(env.Stdout, string(data))
 	issues := errorCount + len(diagnostics)
 	if strict {
 		issues += warningCount

@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
@@ -80,7 +81,7 @@ func (h *APIHandler) lintReport(repo *adrstore.FSAdrRepository) (api.LintReportB
 	for _, af := range findings {
 		path := af.Path
 		if path == "" && af.Index >= 0 && af.Index < len(entries) {
-			path = filepathBase(entries[af.Index].Path)
+			path = filepath.Base(entries[af.Index].Path)
 		}
 		out := make([]api.LintFindingBody, 0, len(af.Findings))
 		for i, f := range af.Findings {
@@ -128,15 +129,4 @@ func (h *APIHandler) lintReport(repo *adrstore.FSAdrRepository) (api.LintReportB
 		FixableCount:   fixable,
 		CorpusRevision: repo.Generation(),
 	}, nil
-}
-
-func filepathBase(path string) string {
-	base := path
-	for i := len(path) - 1; i >= 0; i-- {
-		if path[i] == '/' || path[i] == '\\' {
-			base = path[i+1:]
-			break
-		}
-	}
-	return base
 }

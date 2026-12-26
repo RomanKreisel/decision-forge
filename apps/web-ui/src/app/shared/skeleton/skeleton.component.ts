@@ -19,10 +19,8 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
     } @else {
       <span
         class="df-skeleton"
-        [class.df-skeleton--circle]="shape() === 'circle'"
-        [class.df-skeleton--text]="shape() === 'text'"
-        [style.width]="resolvedWidth()"
-        [style.height]="resolvedHeight()"
+        [style.width]="width()"
+        [style.height]="height()"
         aria-hidden="true"
       ></span>
     }
@@ -52,9 +50,6 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
         /* A calm linear sweep; motion tokens are for transitions, not loops. */
         animation: df-skeleton-shimmer var(--df-skeleton-shimmer-duration, 2400ms) linear infinite;
       }
-      .df-skeleton--circle {
-        border-radius: 999px;
-      }
       .df-skeleton--text {
         height: 0.9em;
         border-radius: 6px;
@@ -79,11 +74,8 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 export class SkeletonComponent {
   readonly width = input<string>('100%');
   readonly height = input<string>('1em');
-  readonly shape = input<'rect' | 'circle' | 'text'>('rect');
   readonly lines = input<number>(1);
 
   readonly lineCount = computed(() => Math.max(1, Math.trunc(this.lines())));
   readonly lineIndexes = computed(() => Array.from({ length: this.lineCount() }, (_, i) => i));
-  readonly resolvedWidth = computed(() => (this.shape() === 'circle' ? this.height() : this.width()));
-  readonly resolvedHeight = computed(() => this.height());
 }

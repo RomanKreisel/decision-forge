@@ -10,7 +10,7 @@ import { AdrPreviewService } from '../../../core/adr-preview.service';
 import { apiErrorDetail } from '../../../core/api/transport';
 import { ChatStateService } from '../../chat/chat-state.service';
 import { ExportService } from '../../../core/export.service';
-import { printWhenReady } from '../../../core/print-view';
+import { openPrintTab } from '../../../core/print-view';
 import { UiPreferencesService } from '../../../core/ui-preferences.service';
 import { PageHeadlineService } from '../../../core/page-headline.service';
 import { adrEditPath, adrReadPath, parseAdrId } from '../../../core/adr-route';
@@ -215,46 +215,11 @@ export class AdrDetailComponent {
       return;
     }
     this.exportService.clearPrintError();
-    const tab = typeof window === 'undefined' ? null : window.open('', '_blank');
-    if (tab) {
-      tab.opener = null;
-      this.showPreparingTab(tab);
-    }
     const language = this.transloco.getActiveLang() === 'de' ? 'de' : 'en';
-    const url = await this.exportService.printOne(adr.id, language);
-    if (url === undefined) {
-      tab?.close();
-      return;
-    }
-    if (tab === null) {
-      if (typeof window !== 'undefined') {
-        const opened = window.open(url, '_blank');
-        if (opened) {
-          opened.opener = null;
-          this.cancelPrint = printWhenReady(opened);
-        }
-      }
-      return;
-    }
-    this.cancelPrint = printWhenReady(tab);
-    tab.location.href = url;
-  }
-
-  /** Replace the blank popup with a short status message while the job runs. */
-  private showPreparingTab(tab: Window): void {
-    try {
-      const doc = tab.document;
-      if (!doc?.body) {
-        return;
-      }
-      doc.title = 'DecisionForge';
-      const message = doc.createElement('p');
-      message.textContent = this.transloco.translate('adr.detail.exportPdfStarting');
-      message.style.cssText = 'font: 16px/1.5 system-ui, sans-serif; padding: 2rem; color: #333;';
-      doc.body.replaceChildren(message);
-    } catch {
-      // Blocked or cross-origin: the tab still navigates when the job finishes.
-    }
+    this.cancelPrint = await openPrintTab(
+      this.transloco.translate('adr.detail.exportPdfStarting'),
+      () => this.exportService.printOne(adr.id, language),
+    );
   }
 }
 

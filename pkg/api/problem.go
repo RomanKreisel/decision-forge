@@ -53,18 +53,6 @@ func ProblemError(status int, code, detail string) error {
 	return model
 }
 
-// ErrorWithProblemType attaches a problem type URI to an existing Huma error
-// while preserving its status, detail and validation entries.
-func ErrorWithProblemType(err error, code string) error {
-	if err == nil {
-		return nil
-	}
-	if model, ok := err.(*huma.ErrorModel); ok {
-		model.Type = ProblemTypeURI(code)
-	}
-	return err
-}
-
 // WriteProblem writes one RFC 9457 problem document for raw/middleware
 // responses that bypass Huma routing.
 func WriteProblem(w http.ResponseWriter, status int, code, detail string) {

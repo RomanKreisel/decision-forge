@@ -68,7 +68,6 @@ type Event struct {
 	// when ToolOK is false, so clients never have to guess why a tool failed.
 	ToolName    string             `json:"toolName,omitempty"`
 	ToolOK      bool               `json:"toolOk,omitempty"`
-	ToolHasOK   bool               `json:"-"` // distinguishes ok=false from absent
 	ToolSummary string             `json:"toolSummary,omitempty"`
 	ToolError   string             `json:"toolError,omitempty"`
 	ToolDetail  string             `json:"toolDetail,omitempty"`
@@ -461,31 +460,32 @@ func (s *Service) Chat(ctx context.Context, message string, runContext *RunConte
 	s.emit = nil
 	s.runMu.Unlock()
 
-	reset := func() {
-		s.runMu.Lock()
-		s.active = false
-		s.runID = ""
-		s.decisionCh = nil
-		s.questionCh = nil
-		s.question = nil
-		s.answeredQuestion = nil
-		s.emit = nil
-		s.runMu.Unlock()
-	}
 	compactUsage, err := s.compactIfNeeded(provider.WithSessionID(ctx, sessionID), prov, cfg)
 	if err != nil {
-		reset()
+		s.clearRun()
 		return nil, err
 	}
 
 	if err := s.appendTurn(Turn{Role: "user", Content: message, Timestamp: s.now().UTC()}); err != nil {
-		reset()
+		s.clearRun()
 		return nil, err
 	}
 
 	events := make(chan Event, 32)
 	go s.run(ctx, prov, pricer, cfg, registry, message, runContext, sessionID, runID, turnID, mode, compactUsage, events)
 	return events, nil
+}
+
+func (s *Service) clearRun() {
+	s.runMu.Lock()
+	s.active = false
+	s.runID = ""
+	s.decisionCh = nil
+	s.questionCh = nil
+	s.question = nil
+	s.answeredQuestion = nil
+	s.emit = nil
+	s.runMu.Unlock()
 }
 
 // run executes the agent loop and closes the events channel after the
@@ -520,15 +520,7 @@ func (s *Service) run(ctx context.Context, prov provider.Provider, pricer provid
 		// event and the JSON fallback has the full sequence by then.
 		observer.finalize(ctx, s)
 		close(events)
-		s.runMu.Lock()
-		s.active = false
-		s.runID = ""
-		s.decisionCh = nil
-		s.questionCh = nil
-		s.question = nil
-		s.answeredQuestion = nil
-		s.emit = nil
-		s.runMu.Unlock()
+		s.clearRun()
 	}()
 
 	s.transMu.Lock()
@@ -957,7 +949,7 @@ func (o *streamObserver) ToolFinished(name string, ok bool, summary, detail stri
 	}
 	o.mu.Unlock()
 	o.send(Event{
-		Type: EventToolFinished, ToolName: name, ToolOK: ok, ToolHasOK: true,
+		Type: EventToolFinished, ToolName: name, ToolOK: ok,
 		ToolSummary: eventSummary, ToolError: eventError, ToolDetail: detail,
 		DurationMs: durationMs, Results: results,
 	})

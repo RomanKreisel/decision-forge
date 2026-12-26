@@ -7,6 +7,7 @@ package watch
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -144,7 +145,7 @@ func (w *Watcher) Dirs() []string {
 func (w *Watcher) SetDirs(dirs []string) {
 	next := append([]string(nil), dirs...)
 	w.mu.Lock()
-	if sameDirs(w.opts.Dirs, next) {
+	if slices.Equal(w.opts.Dirs, next) {
 		w.mu.Unlock()
 		return
 	}
@@ -165,18 +166,6 @@ func (w *Watcher) SetDirs(dirs []string) {
 	w.mu.Lock()
 	w.seen = seen
 	w.mu.Unlock()
-}
-
-func sameDirs(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // Stop ends polling and waits for the loop to exit.

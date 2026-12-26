@@ -244,21 +244,9 @@ func (h *APIHandler) adrToBody(repo *adrstore.FSAdrRepository, a *adr.ADR) (api.
 		Consulted:      toRoleMembers(a.Frontmatter.Consulted),
 		Informed:       toRoleMembers(a.Frontmatter.Informed),
 		Notes:          a.Frontmatter.Notes,
-		Labels:         fromLabels(a.Frontmatter.Labels),
+		Labels:         adr.NormalizeLabels(a.Frontmatter.Labels),
 		Body:           h.bodyLinks.Canonicalize(a.Body, lookup),
 	}, nil
-}
-
-// fromLabels trims surrounding whitespace and preserves the caller's order.
-func fromLabels(labels []string) []string {
-	if len(labels) == 0 {
-		return nil
-	}
-	out := make([]string, len(labels))
-	for i, label := range labels {
-		out[i] = strings.TrimSpace(label)
-	}
-	return out
 }
 
 func toRoleMembers(members []adr.RoleMember) []api.RoleMemberBody {
@@ -294,7 +282,7 @@ func (h *APIHandler) bodyToADR(body api.ADRBody) *adr.ADR {
 			Consulted:      fromRoleMembers(body.Consulted),
 			Informed:       fromRoleMembers(body.Informed),
 			Notes:          body.Notes,
-			Labels:         fromLabels(body.Labels),
+			Labels:         adr.NormalizeLabels(body.Labels),
 		},
 		Title: body.Title,
 		Body:  body.Body,
@@ -343,7 +331,7 @@ func (h *APIHandler) ListAdrs(ctx context.Context, input *api.ListAdrsInput) (*a
 			Title:     a.Title,
 			Status:    a.Frontmatter.Status,
 			Date:      a.Frontmatter.Date,
-			Labels:    fromLabels(a.Frontmatter.Labels),
+			Labels:    adr.NormalizeLabels(a.Frontmatter.Labels),
 			Ambiguous: counts[strings.ToLower(a.Frontmatter.ID)] > 1,
 		})
 	}
@@ -624,19 +612,27 @@ func (h *APIHandler) UploadAdrAttachment(_ context.Context, input *api.UploadAdr
 		return nil, err
 	}
 	file := input.RawBody.Data().File
-	defer func() { _ = file.Close() }()
-	if store.MaxFileBytes() > 0 && file.Size > store.MaxFileBytes() {
-		return nil, huma.Error413RequestEntityTooLarge(fmt.Sprintf("attachment exceeds the %d byte limit", store.MaxFileBytes()))
-	}
-	data, err := io.ReadAll(file)
+	data, err := readAttachmentData(file, store.MaxFileBytes())
 	if err != nil {
-		return nil, huma.Error400BadRequest("read attachment: " + err.Error())
+		return nil, err
 	}
 	stored, err := store.Upload(input.AdrUUID, file.Filename, data)
 	if err != nil {
 		return nil, mapAttachmentError(err)
 	}
 	return &api.UploadAdrAttachmentOutput{Body: attachmentToBody(*stored)}, nil
+}
+
+func readAttachmentData(file huma.FormFile, maxBytes int64) ([]byte, error) {
+	defer func() { _ = file.Close() }()
+	if maxBytes > 0 && file.Size > maxBytes {
+		return nil, huma.Error413RequestEntityTooLarge(fmt.Sprintf("attachment exceeds the %d byte limit", maxBytes))
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return nil, huma.Error400BadRequest("read attachment: " + err.Error())
+	}
+	return data, nil
 }
 
 // GetAdrAttachment streams one attachment's bytes with safe headers.
@@ -696,13 +692,9 @@ func (h *APIHandler) ReplaceAdrAttachment(_ context.Context, input *api.ReplaceA
 		return nil, err
 	}
 	file := input.RawBody.Data().File
-	defer func() { _ = file.Close() }()
-	if store.MaxFileBytes() > 0 && file.Size > store.MaxFileBytes() {
-		return nil, huma.Error413RequestEntityTooLarge(fmt.Sprintf("attachment exceeds the %d byte limit", store.MaxFileBytes()))
-	}
-	data, err := io.ReadAll(file)
+	data, err := readAttachmentData(file, store.MaxFileBytes())
 	if err != nil {
-		return nil, huma.Error400BadRequest("read attachment: " + err.Error())
+		return nil, err
 	}
 	// Check and write the attachment under the store's lock; the optional
 	// If-Match header is compared against the current bytes inside that lock,
@@ -794,11 +786,6 @@ func (h *APIHandler) ResetAdrTemplate(ctx context.Context, input *api.ResetAdrTe
 		return nil, mapTemplateError(err)
 	}
 	return &api.ResetAdrTemplateOutput{Body: templateToBody(t), ETag: api.FormatETag(adr.ETag(etag))}, nil
-}
-
-// configWired reports whether the config endpoints have their project context.
-func (h *APIHandler) configWired() bool {
-	return h.projectRoot != ""
 }
 
 // configToBody projects a loaded config onto the API representation.
@@ -923,7 +910,7 @@ func templateRefListed(refs []config.TemplateRef, ref config.TemplateRef) bool {
 
 // GetConfig returns the project configuration from disk.
 func (h *APIHandler) GetConfig(ctx context.Context, input *api.GetConfigInput) (*api.GetConfigOutput, error) {
-	if !h.configWired() {
+	if h.projectRoot == "" {
 		return nil, huma.Error500InternalServerError("project config not wired")
 	}
 
@@ -970,7 +957,7 @@ func configETag(projectRoot string) (adr.ETag, error) {
 
 // UpdateConfig validates and persists the editable project configuration.
 func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigInput) (*api.UpdateConfigOutput, error) {
-	if !h.configWired() {
+	if h.projectRoot == "" {
 		return nil, huma.Error500InternalServerError("project config not wired")
 	}
 

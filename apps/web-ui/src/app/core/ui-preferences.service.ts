@@ -43,9 +43,6 @@ export class UiPreferencesService {
   /** Collapse state of the single-ADR table of contents. */
   readonly adrTocCollapsed = signal(true);
 
-  /** Non-blocking warning shown when the store could not be loaded. */
-  readonly loadWarning = signal<string | null>(null);
-
   private initialized = false;
 
   constructor() {
@@ -71,7 +68,6 @@ export class UiPreferencesService {
     this.initialized = true;
     const stored = await this.uiState.load();
     if (stored === null) {
-      this.loadWarning.set('errors.uiState.loadFailed');
       this.toast('errors.uiState.loadFailed');
       return;
     }

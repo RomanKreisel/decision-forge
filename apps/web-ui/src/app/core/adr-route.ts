@@ -38,8 +38,4 @@ export function adrEditPath(id: string, title: string): string {
   return `${adrReadPath(id, title)}/edit`;
 }
 
-export function adrEditPathFromSlug(id: string, slug: string): string {
-  return `${adrReadPathFromSlug(id, slug)}/edit`;
-}
-
 export const CREATE_ADR_PATH = '/adrs/new';

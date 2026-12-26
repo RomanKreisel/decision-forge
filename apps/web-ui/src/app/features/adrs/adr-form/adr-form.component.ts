@@ -143,16 +143,12 @@ export class TemplateChangeDialogComponent {}
 /** Fallback year for the ADR date when the stored value cannot be parsed. */
 const FALLBACK_ADR_YEAR = 2000;
 
-/** Formats a month/day number as two digits with a leading zero, e.g. 07. */
-function padTwo(value: number): string {
-  const PAD_WIDTH = 2;
-  return String(value).padStart(PAD_WIDTH, '0');
-}
+const DATE_PART_WIDTH = 2;
 
 function dateToString(date: Date): string {
   const year = date.getFullYear();
-  const month = padTwo(date.getMonth() + 1);
-  const day = padTwo(date.getDate());
+  const month = String(date.getMonth() + 1).padStart(DATE_PART_WIDTH, '0');
+  const day = String(date.getDate()).padStart(DATE_PART_WIDTH, '0');
   return `${year}-${month}-${day}`;
 }
 

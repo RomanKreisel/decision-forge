@@ -22,7 +22,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatRadioModule } from '@angular/material/radio';
 import { ExportService } from '../../core/export.service';
 import { computeExportSelection } from '../../core/export-selection';
-import { printWhenReady } from '../../core/print-view';
+import { openPrintTab } from '../../core/print-view';
 import { PageHeadlineService } from '../../core/page-headline.service';
 import {
   EXPORT_STATUS_ORDER,
@@ -406,45 +406,10 @@ export class ExportPageComponent {
 
   /** Open the print view from the user gesture and best-effort print it. */
   async openPrintView(): Promise<void> {
-    const view = typeof window === 'undefined' ? null : window.open('', '_blank');
-    if (view) {
-      view.opener = null;
-      this.showPreparingTab(view);
-    }
-    const url = await this.exportService.openPrint();
-    if (url === undefined) {
-      view?.close();
-      return;
-    }
-    if (view === null) {
-      if (typeof window !== 'undefined') {
-        const opened = window.open(url, '_blank');
-        if (opened) {
-          opened.opener = null;
-          this.cancelPrint = printWhenReady(opened);
-        }
-      }
-      return;
-    }
-    this.cancelPrint = printWhenReady(view);
-    view.location.href = url;
-  }
-
-  /** Replace the blank popup with a short status message while it loads. */
-  private showPreparingTab(tab: Window): void {
-    try {
-      const doc = tab.document;
-      if (!doc?.body) {
-        return;
-      }
-      doc.title = 'DecisionForge';
-      const message = doc.createElement('p');
-      message.textContent = this.transloco.translate('export.print.preparing');
-      message.style.cssText = 'font: 16px/1.5 system-ui, sans-serif; padding: 2rem; color: #333;';
-      doc.body.replaceChildren(message);
-    } catch {
-      // Blocked or cross-origin: the tab still navigates when the request ends.
-    }
+    this.cancelPrint = await openPrintTab(
+      this.transloco.translate('export.print.preparing'),
+      () => this.exportService.openPrint(),
+    );
   }
 
   resetJob(): void {

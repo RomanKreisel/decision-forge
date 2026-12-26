@@ -705,55 +705,6 @@ func (s *Store) pruneLocked(now time.Time) error {
 	return nil
 }
 
-func chainGroupIDs(chain *Chain) map[string]bool {
-	out := map[string]bool{}
-	for i := range chain.Records {
-		if chain.Records[i].GroupID != "" {
-			out[chain.Records[i].GroupID] = true
-		}
-	}
-	return out
-}
-
-func sharesGroup(other, chain *Chain, groupIDs map[string]bool) bool {
-	if len(groupIDs) == 0 {
-		return other.ID == chain.ID
-	}
-	for i := range other.Records {
-		if groupIDs[other.Records[i].GroupID] {
-			return true
-		}
-	}
-	return false
-}
-
-// groupHasPending reports whether any record in the same group as chain is
-// still undecided, in any chain.
-func groupHasPending(chains []Chain, chain *Chain) bool {
-	groupIDs := chainGroupIDs(chain)
-	if len(groupIDs) == 0 {
-		return false
-	}
-	for i := range chains {
-		for j := range chains[i].Records {
-			record := &chains[i].Records[j]
-			if record.GroupID != "" && groupIDs[record.GroupID] && record.Pending() {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func chainHasPending(chain *Chain) bool {
-	for i := range chain.Records {
-		if chain.Records[i].Pending() {
-			return true
-		}
-	}
-	return false
-}
-
 // EnsureIgnoreRule appends the chat-state ignore rule to the project's
 // .gitignore, idempotently. Personal preferences and AI settings live outside
 // the repository and need no project ignore entry.

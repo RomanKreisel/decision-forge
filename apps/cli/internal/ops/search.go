@@ -2,10 +2,8 @@ package ops
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/romankreisel/decision-forge/apps/cli/internal/terminalmd"
@@ -61,12 +59,9 @@ func RunSearch(env Env, opts SearchOptions) error {
 	if opts.Semantic && opts.Keyword {
 		return errors.New("--semantic and --keyword are mutually exclusive")
 	}
-	format := strings.ToLower(strings.TrimSpace(opts.Format))
-	if format == "" {
-		format = "text"
-	}
-	if format != "text" && format != "json" {
-		return fmt.Errorf("unsupported format %q (valid: text, json)", opts.Format)
+	format, err := parseOutputFormat(opts.Format)
+	if err != nil {
+		return err
 	}
 	if opts.Limit <= 0 {
 		return errors.New("--limit must be greater than zero")
@@ -102,7 +97,7 @@ func runSemanticSearchCommand(env Env, proj *Project, opts SearchOptions, format
 	if len(hits) > opts.Limit {
 		hits = hits[:opts.Limit]
 	}
-	useColor := !opts.NoColor && env.StdoutIsTTY() && os.Getenv("NO_COLOR") == ""
+	useColor := env.colorEnabled(opts.NoColor)
 	if format == "json" {
 		body := searchJSON{
 			Mode: "semantic", Query: opts.Query, Statuses: normalizeSearchStatuses(opts.Statuses), Limit: opts.Limit,
@@ -113,7 +108,7 @@ func runSemanticSearchCommand(env Env, proj *Project, opts SearchOptions, format
 		for _, hit := range hits {
 			body.Hits = append(body.Hits, semanticHitJSON(hit))
 		}
-		return printSearchJSON(env, body)
+		return writeJSON(env, body)
 	}
 	printSemanticFallbackNotice(env, result)
 	if strings.TrimSpace(result.Answer) != "" {
@@ -169,7 +164,7 @@ func runKeywordSearch(env Env, proj *Project, opts SearchOptions, format string)
 				Date: m.Entry.Frontmatter.Date, Path: path,
 			})
 		}
-		return printSearchJSON(env, body)
+		return writeJSON(env, body)
 	}
 	if len(matches) == 0 {
 		fmt.Fprintln(env.Stdout, "No ADRs found")
@@ -183,7 +178,7 @@ func runKeywordSearch(env Env, proj *Project, opts SearchOptions, format string)
 			Title: m.Entry.Title, Status: m.Entry.Frontmatter.Status, Date: m.Entry.Frontmatter.Date,
 		})
 	}
-	useColor := !opts.NoColor && env.StdoutIsTTY() && os.Getenv("NO_COLOR") == ""
+	useColor := env.colorEnabled(opts.NoColor)
 	printSearchTable(env, hits, useColor, false)
 	return nil
 }
@@ -193,15 +188,6 @@ func semanticHitJSON(hit aisearch.Hit) searchHitJSON {
 		ID: hit.ID, ShortID: shortID(hit.ID), Reference: hit.Reference, Title: hit.Title,
 		Status: hit.Status, Date: hit.Date, Score: hit.Score, Rating: hit.Rating, Path: hit.Path,
 	}
-}
-
-func printSearchJSON(env Env, value searchJSON) error {
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintln(env.Stdout, string(data))
-	return err
 }
 
 func printSearchTable(env Env, hits []aisearch.Hit, color, semantic bool) {

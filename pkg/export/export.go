@@ -70,7 +70,6 @@ type Options struct {
 
 // Input is the resolved corpus data for one export.
 type Input struct {
-	ProjectRoot  string
 	AdrDir       string
 	ADRs         []*adr.ADR
 	Paths        map[string]string // UUID -> on-disk Markdown path

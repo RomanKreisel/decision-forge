@@ -23,15 +23,6 @@ type SearchProvider interface {
 	Search(ctx context.Context, query string) ([]Result, error)
 }
 
-// ProviderName discriminates the configured web-search provider in config.
-type ProviderName string
-
-// Provider names supported in v1.
-const (
-	ProviderWikipedia ProviderName = "wikipedia"
-	ProviderTavily    ProviderName = "tavily"
-)
-
 // Service wires the provider seam with the page fetcher and is what the tool
 // registry consumes.
 type Service struct {

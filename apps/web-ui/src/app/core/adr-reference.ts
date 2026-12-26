@@ -16,10 +16,28 @@ const UUID_LENGTH = 36;
 const ADR_PATH_RE = /^\/adrs\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:_([^/?#]+?))?(?:\/edit)?\/?$/;
 // Attachment destinations embed an ADR UUID as their owner; they are files,
 // never ADR navigation targets, even when the filename ends in `.md`.
-const ATTACHMENT_PATH_RE = /^(?:adr:\/\/attachment\/|attachments\/)[0-9a-fA-F-]{36}\/[^/\\]+$/;
+const ATTACHMENT_PATH_RE = /^(?:adr:\/\/attachment\/|attachments\/)([0-9a-fA-F-]{36})\/([^/\\]+)$/;
 
 function isAttachmentPath(value: string): boolean {
   return ATTACHMENT_PATH_RE.test(value);
+}
+
+export interface AttachmentPathParts {
+  owner: string;
+  name: string;
+  relative: string;
+}
+
+/** Parses a canonical or relative attachment destination to its parts. */
+export function parseAttachmentPath(destination: string): AttachmentPathParts | null {
+  const value = destination.trim().replace(/[?#].*$/, '');
+  const match = ATTACHMENT_PATH_RE.exec(value);
+  if (!match) {
+    return null;
+  }
+  const owner = match[1] ?? '';
+  const name = match[2] ?? '';
+  return { owner, name, relative: `attachments/${owner}/${name}` };
 }
 
 function stripQueryAndFragment(href: string): string {

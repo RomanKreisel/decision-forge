@@ -35,7 +35,6 @@ func (r FixReport) Empty() bool {
 // Fix kinds reported by ClassifyFix.
 const (
 	FixRenameTitle  = "rename-title"
-	FixReference    = "reference"
 	FixSupersededBy = "superseded-by"
 	FixBodyLink     = "body-link"
 )

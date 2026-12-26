@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"path"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -103,7 +102,7 @@ func RenderMarkdown(body string, ctx RenderContext) (MarkdownResult, error) {
 				setAttr(n, "rel", "noopener noreferrer")
 				return
 			}
-			if ref, ok := attachmentName(href); ok {
+			if ref, ok := bodylinks.ParseAttachmentRef(href); ok {
 				key := ref.Path()
 				if ctx.Print {
 					if url := ctx.AttachmentURLs[key]; url != "" {
@@ -165,7 +164,7 @@ func RenderMarkdown(body string, ctx RenderContext) (MarkdownResult, error) {
 			}
 		case "img":
 			src := attr(n, "src")
-			if ref, ok := attachmentName(src); ok {
+			if ref, ok := bodylinks.ParseAttachmentRef(src); ok {
 				key := ref.Path()
 				if ctx.Print {
 					if url := ctx.AttachmentURLs[key]; url != "" {
@@ -811,10 +810,6 @@ func resolveLink(destination string) (string, string, bool) {
 	return "", "", false
 }
 
-func attachmentName(destination string) (bodylinks.AttachmentRef, bool) {
-	return bodylinks.ParseAttachmentRef(destination)
-}
-
 func slugify(value string) string {
 	var b strings.Builder
 	lastDash := false
@@ -850,12 +845,4 @@ func addWarning(ctx RenderContext, warning Warning) {
 	if ctx.Warnings != nil {
 		*ctx.Warnings = append(*ctx.Warnings, warning)
 	}
-}
-
-// SortHeadings returns headings in document order (kept for callers that build
-// a table of contents separately).
-func SortHeadings(headings []Heading) []Heading {
-	out := append([]Heading(nil), headings...)
-	sort.SliceStable(out, func(i, j int) bool { return false })
-	return out
 }

@@ -627,7 +627,6 @@ export class ChatStateService {
       this.contextUsage.set(null);
       this.historyLoading.set(false);
       this.loaded.set(true);
-      this.dataRefresh.notifyChangesChange();
       await this.changesStore.load();
     } finally {
       this.clearing = false;
@@ -912,7 +911,6 @@ export class ChatStateService {
       .map((file) => file.adrUuid)
       .filter((uuid): uuid is string => typeof uuid === 'string' && uuid !== '');
     this.dataRefresh.notifyAdrWrite(uuids);
-    this.dataRefresh.notifyChangesChange();
     void this.changesStore.load();
   }
 

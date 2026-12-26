@@ -6,12 +6,6 @@ export interface AdrLinkClickHandlerDeps {
   notify: () => void;
 }
 
-/**
- * Rewrites ADR-shaped anchor hrefs to their SPA destination
- * (`/adrs/<uuid>_<slug>`) so the browser status tooltip, copy-link and
- * open-in-new-tab show the real target instead of a raw `adr://` or
- * relative-filename reference. Clicks are still intercepted by the handler.
- */
 /** Returns the SPA destination for an ADR-shaped href, or the href unchanged. */
 export function adrDisplayHref(href: string): string {
   const target = parseAdrLinkTarget(href);
@@ -19,22 +13,6 @@ export function adrDisplayHref(href: string): string {
     return href;
   }
   return adrReadPathFromSlug(target.uuid, target.slug);
-}
-
-export function rewriteAdrAnchorHrefs(root: ParentNode): void {
-  for (const anchor of root.querySelectorAll<HTMLAnchorElement>('a[href]')) {
-    const href = anchor.getAttribute('href');
-    if (!href) {
-      continue;
-    }
-    const path = adrDisplayHref(href);
-    if (path !== href) {
-      anchor.setAttribute('href', path);
-    }
-    if (path.startsWith('/adrs/') && !anchor.hasAttribute('title')) {
-      anchor.setAttribute('title', path);
-    }
-  }
 }
 
 export function createAdrLinkClickHandler(deps: AdrLinkClickHandlerDeps) {

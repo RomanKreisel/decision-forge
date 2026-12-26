@@ -14,15 +14,6 @@ export function detectLocale(): AvailableLocale {
   return primary === 'de' ? 'de' : 'en';
 }
 
-/**
- * The initial locale is always the browser preference. The app initializer in
- * `UiPreferencesService` applies the stored project language before the first
- * render; `localStorage` is never a preference source (D21).
- */
-export function resolveInitialLocale(): AvailableLocale {
-  return detectLocale();
-}
-
 export class InlineTranslocoLoader implements TranslocoLoader {
   getTranslation(lang: string): Observable<Translation> {
     if (lang === 'de') {
@@ -39,7 +30,7 @@ export const translocoProviders: EnvironmentProviders[] = [
   ...provideTransloco({
     config: {
       availableLangs: ['en', 'de'],
-      defaultLang: resolveInitialLocale(),
+      defaultLang: detectLocale(),
       reRenderOnLangChange: true,
       missingHandler: {
         logMissingKey: true,
@@ -51,7 +42,7 @@ export const translocoProviders: EnvironmentProviders[] = [
   }),
   provideAppInitializer(() => {
     const transloco = inject(TranslocoService);
-    const lang = resolveInitialLocale();
+    const lang = detectLocale();
     transloco.setActiveLang(lang);
     if (typeof document !== 'undefined') document.documentElement.lang = lang;
     return firstValueFrom(transloco.load(lang));

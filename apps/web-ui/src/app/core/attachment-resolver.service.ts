@@ -1,13 +1,6 @@
 import { Injectable, inject } from '@angular/core';
+import { parseAttachmentPath } from './adr-reference';
 import { AttachmentService } from './attachment.service';
-
-const ATTACHMENT_RE = /^(?:adr:\/\/attachment\/|attachments\/)([0-9a-fA-F-]{36})\/([^/\\]+)$/;
-
-interface AttachmentParts {
-  owner: string;
-  name: string;
-  relative: string;
-}
 
 interface ScopeState {
   keys: Set<string>;
@@ -22,21 +15,6 @@ export interface AttachmentResolverScope {
   hydrate(root: ParentNode): Promise<void>;
   /** Releases this view's references; URLs still used by other views survive. */
   release(): void;
-}
-
-function parseAttachment(path: string): AttachmentParts | null {
-  let value = path.trim();
-  const suffix = value.search(/[?#]/);
-  if (suffix >= 0) {
-    value = value.slice(0, suffix);
-  }
-  const match = ATTACHMENT_RE.exec(value);
-  if (match === null) {
-    return null;
-  }
-  const owner = match[1] ?? '';
-  const name = match[2] ?? '';
-  return { owner, name, relative: `attachments/${owner}/${name}` };
 }
 
 /**
@@ -65,7 +43,7 @@ export class AttachmentResolverService {
 
   /** Returns the cached object URL, or the input until hydration. */
   resolve(path: string): string {
-    const parts = parseAttachment(path);
+    const parts = parseAttachmentPath(path);
     if (parts === null) {
       return path;
     }
@@ -74,7 +52,7 @@ export class AttachmentResolverService {
 
   /** Returns an object URL for an attachment path, uploading nothing. */
   async ensure(path: string): Promise<string> {
-    const parts = parseAttachment(path);
+    const parts = parseAttachmentPath(path);
     if (parts === null) {
       return path;
     }
@@ -83,7 +61,7 @@ export class AttachmentResolverService {
 
   /** Fetches an attachment and triggers a browser download. */
   async download(path: string): Promise<void> {
-    const parts = parseAttachment(path);
+    const parts = parseAttachmentPath(path);
     if (parts === null) {
       return;
     }
@@ -116,7 +94,7 @@ export class AttachmentResolverService {
   }
 
   private ensureInScope(state: ScopeState, path: string): Promise<string> {
-    const parts = parseAttachment(path);
+    const parts = parseAttachmentPath(path);
     if (parts === null || state.released) {
       return Promise.resolve(path);
     }

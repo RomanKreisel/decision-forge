@@ -169,7 +169,7 @@ func (r *FSAdrRepository) PlanChangeSet(changes []adr.Change) (*adr.ChangeSetPla
 		} else {
 			a.ClearShape()
 		}
-		if err := r.normalizePlannedReferences(a, lookup); err != nil {
+		if err := adr.NormalizeReferences(a, lookup, r.bodyLinkAdapter); err != nil {
 			return nil, err
 		}
 		newBytes, err := marshalADR(a)
@@ -199,12 +199,6 @@ func (r *FSAdrRepository) PlanChangeSet(changes []adr.Change) (*adr.ChangeSetPla
 		return nil, adr.ErrNoChanges
 	}
 	return plan, nil
-}
-
-// normalizePlannedReferences is normalizeReferences against an explicit
-// lookup instead of the current on-disk corpus, so an in-set create resolves.
-func (r *FSAdrRepository) normalizePlannedReferences(a *adr.ADR, lookup adr.SlugLookup) error {
-	return adr.NormalizeReferences(a, lookup, r.bodyLinkAdapter)
 }
 
 // slugOfFilename returns the title slug portion of "<slug>_<uuid>.md".

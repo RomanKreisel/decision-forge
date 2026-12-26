@@ -123,9 +123,6 @@ func (s *DirSink) Abort() {
 	_ = fsutil.RemoveAllWithinRoot(filepath.Dir(s.staging), s.staging)
 }
 
-// Staging returns the staging directory (for tests).
-func (s *DirSink) Staging() string { return s.staging }
-
 func validateManagedTarget(root string) error {
 	if err := fsutil.ValidateDirNotLinked(root); err != nil {
 		return fmt.Errorf("inspect output directory: %w", err)

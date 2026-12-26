@@ -42,6 +42,10 @@ type Env struct {
 	Project      func() (*Project, error)
 }
 
+func (e Env) colorEnabled(noColor bool) bool {
+	return !noColor && e.StdoutIsTTY() && os.Getenv("NO_COLOR") == ""
+}
+
 func (e Env) openEditor(path string) error {
 	editor := os.Getenv("VISUAL")
 	if editor == "" {

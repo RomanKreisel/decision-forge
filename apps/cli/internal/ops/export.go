@@ -155,6 +155,17 @@ func writeJSON(env Env, value any) error {
 	return err
 }
 
+func parseOutputFormat(raw string) (string, error) {
+	format := strings.ToLower(strings.TrimSpace(raw))
+	if format == "" {
+		return "text", nil
+	}
+	if format != "text" && format != "json" {
+		return "", fmt.Errorf("unsupported format %q (valid: text, json)", raw)
+	}
+	return format, nil
+}
+
 func resolveExportRefs(project *Project, values []string) ([]string, error) {
 	if len(values) == 0 {
 		return nil, nil

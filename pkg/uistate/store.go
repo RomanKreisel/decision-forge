@@ -209,7 +209,7 @@ func (s *Store) Patch(patch Patch) (State, error) {
 		if entry.value == nil {
 			continue
 		}
-		if err := setMappingBool(mapping, entry.key, *entry.value); err != nil {
+		if err := setMappingValue(mapping, entry.key, *entry.value); err != nil {
 			return State{}, err
 		}
 	}
@@ -340,31 +340,7 @@ func mappingBool(mapping *yaml.Node, key string) (bool, bool) {
 	}
 }
 
-func setMappingBool(mapping *yaml.Node, key string, value bool) error {
-	node := &yaml.Node{}
-	if err := node.Encode(value); err != nil {
-		return fmt.Errorf("encode ui-state value %q: %w", key, err)
-	}
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value != key {
-			continue
-		}
-		old := mapping.Content[i+1]
-		node.HeadComment = old.HeadComment
-		node.LineComment = old.LineComment
-		node.FootComment = old.FootComment
-		mapping.Content[i+1] = node
-		return nil
-	}
-	mapping.Content = append(mapping.Content, &yaml.Node{
-		Kind:  yaml.ScalarNode,
-		Tag:   "!!str",
-		Value: key,
-	}, node)
-	return nil
-}
-
-func setMappingValue(mapping *yaml.Node, key, value string) error {
+func setMappingValue(mapping *yaml.Node, key string, value any) error {
 	node := &yaml.Node{}
 	if err := node.Encode(value); err != nil {
 		return fmt.Errorf("encode ui-state value %q: %w", key, err)

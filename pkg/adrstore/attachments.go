@@ -3,8 +3,6 @@
 package adrstore
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
+	"github.com/romankreisel/decision-forge/pkg/etag"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 )
 
@@ -237,7 +236,7 @@ func (s *AttachmentStore) ReplaceChecked(adrUUID, filename string, data []byte, 
 			return nil, fmt.Errorf("read attachment: %w", readErr)
 		}
 		expected := strings.Trim(strings.TrimSpace(ifMatch), `"`)
-		if expected != sha256Hex(current) {
+		if expected != etag.Compute(current) {
 			return nil, fmt.Errorf("%w: if-match hash %q does not match current content", adr.ErrAttachmentConflict, expected)
 		}
 	}
@@ -270,7 +269,7 @@ func (s *AttachmentStore) RestoreChecked(adrUUID, filename string, data []byte, 
 		if !currentExists {
 			return nil, fmt.Errorf("%w: attachment no longer exists", adr.ErrAttachmentConflict)
 		}
-		if ifMatch != "" && ifMatch != "*" && sha256Hex(current) != strings.Trim(strings.TrimSpace(ifMatch), `"`) {
+		if ifMatch != "" && ifMatch != "*" && etag.Compute(current) != strings.Trim(strings.TrimSpace(ifMatch), `"`) {
 			return nil, fmt.Errorf("%w: if-match hash does not match current content", adr.ErrAttachmentConflict)
 		}
 	} else if currentExists {
@@ -326,7 +325,7 @@ func (s *AttachmentStore) DeleteChecked(adrUUID, filename, ifMatch string) error
 		if readErr != nil {
 			return fmt.Errorf("read attachment: %w", readErr)
 		}
-		if sha256Hex(current) != strings.Trim(strings.TrimSpace(ifMatch), `"`) {
+		if etag.Compute(current) != strings.Trim(strings.TrimSpace(ifMatch), `"`) {
 			return fmt.Errorf("%w: if-match hash does not match current content", adr.ErrAttachmentConflict)
 		}
 	}
@@ -425,18 +424,13 @@ func (s *AttachmentStore) resolve(adrUUID, filename string) (string, error) {
 	return path, nil
 }
 
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
 func newAttachment(owner, filename string, data []byte, contentType string, inline bool) *adr.Attachment {
 	return &adr.Attachment{
 		Owner:       strings.ToLower(owner),
 		Filename:    filename,
 		Size:        int64(len(data)),
 		ContentType: contentType,
-		Hash:        sha256Hex(data),
+		Hash:        etag.Compute(data),
 		Inline:      inline,
 	}
 }

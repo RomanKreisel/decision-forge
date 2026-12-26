@@ -852,24 +852,21 @@ func EnsureGitignore(adrDir string) error {
 }
 
 func sidecarPath(adrPath, model string) string {
-	digest := sha256.Sum256([]byte(model))
-	modelHash := hex.EncodeToString(digest[:4])
-	slug := strings.Trim(modelSlugInvalid.ReplaceAllString(strings.ToLower(model), "-"), "-")
-	if slug == "" {
-		slug = "model"
-	}
-	name := filepath.Base(adrPath) + ".summary." + slug + "-" + modelHash + ".json"
-	return filepath.Join(filepath.Dir(adrPath), DirName, name)
+	return sidecarPathFor(adrPath, model, "summary")
 }
 
 func previewSidecarPath(adrPath, model string) string {
+	return sidecarPathFor(adrPath, model, "preview")
+}
+
+func sidecarPathFor(adrPath, model, kind string) string {
 	digest := sha256.Sum256([]byte(model))
 	modelHash := hex.EncodeToString(digest[:4])
 	slug := strings.Trim(modelSlugInvalid.ReplaceAllString(strings.ToLower(model), "-"), "-")
 	if slug == "" {
 		slug = "model"
 	}
-	name := filepath.Base(adrPath) + ".preview." + slug + "-" + modelHash + ".json"
+	name := filepath.Base(adrPath) + "." + kind + "." + slug + "-" + modelHash + ".json"
 	return filepath.Join(filepath.Dir(adrPath), DirName, name)
 }
 
@@ -941,16 +938,7 @@ func writePreviewSidecar(adrDir, adrPath, model, contentHash, preview string) er
 		return fmt.Errorf("encode ADR preview sidecar: %w", err)
 	}
 	data = append(data, '\n')
-	if _, err := ensureSidecarDir(adrDir, adrPath); err != nil {
-		return err
-	}
-	path := previewSidecarPath(adrPath, model)
-	target, err := checkPathWithinRoot(adrDir, path)
-	if err != nil {
-		return fmt.Errorf("summary sidecar path: %w", err)
-	}
-	fsutil.HidePath(filepath.Dir(target))
-	return writeFileWithinRoot(adrDir, path, data, 0o644)
+	return writeSidecarData(adrDir, adrPath, previewSidecarPath(adrPath, model), data)
 }
 
 func readSidecar(adrDir, adrPath, model, contentHash string) (Summary, bool) {
@@ -993,10 +981,13 @@ func writeSidecar(adrDir, adrPath, model, contentHash string, summary Summary) e
 		return fmt.Errorf("encode ADR summary sidecar: %w", err)
 	}
 	data = append(data, '\n')
+	return writeSidecarData(adrDir, adrPath, sidecarPath(adrPath, model), data)
+}
+
+func writeSidecarData(adrDir, adrPath, path string, data []byte) error {
 	if _, err := ensureSidecarDir(adrDir, adrPath); err != nil {
 		return err
 	}
-	path := sidecarPath(adrPath, model)
 	target, err := checkPathWithinRoot(adrDir, path)
 	if err != nil {
 		return fmt.Errorf("summary sidecar path: %w", err)

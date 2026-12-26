@@ -49,17 +49,3 @@ export function statusStyle(status: AdrStatus): string {
   const p = ADR_STATUS_PALETTE[status] ?? PROPOSED_STATUS;
   return cssLightDark(p.fg, p.bg, p.fgDark, p.bgDark);
 }
-
-export function statusDotStyle(status: AdrStatus): string {
-  const p = ADR_STATUS_PALETTE[status] ?? PROPOSED_STATUS;
-  return `--df-dot: light-dark(${p.fg}, ${p.fgDark});`;
-}
-
-export function statusClass(status: AdrStatus): string {
-  return `df-status df-status--${status}`;
-}
-
-/** @deprecated Use statusStyle/statusClass; kept only for migration safety. */
-export function getStatusColor(status: AdrStatus): string {
-  return ADR_STATUS_PALETTE[status]?.fg ?? '#475467';
-}

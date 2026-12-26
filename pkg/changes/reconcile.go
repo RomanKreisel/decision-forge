@@ -94,29 +94,6 @@ func (s *Store) reconcileLocked(chainID string, current string, exists bool) (*C
 	return chain, nil
 }
 
-func tailUnappliedCreates(chain *Chain) bool {
-	for i := len(chain.Records) - 1; i >= 0; i-- {
-		record := &chain.Records[i]
-		if record.Applied {
-			return false
-		}
-		if record.Operation != OpCreate {
-			return false
-		}
-	}
-	return len(chain.Records) > 0
-}
-
-func replayApplied(chain *Chain) (string, error) {
-	skip := map[string][]string{}
-	for i := range chain.Records {
-		if !chain.Records[i].Applied {
-			skip[chain.Records[i].ID] = nil
-		}
-	}
-	return Replay(chain, skip)
-}
-
 // markStale assumes s.mu is held.
 func (s *Store) markStale(chain *Chain, reason string) (*Chain, error) {
 	chain.Stale = true
