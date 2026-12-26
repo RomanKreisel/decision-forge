@@ -54,6 +54,8 @@ jobs:
       - name: Build static ADR site
         env:
           DECISION_FORGE_USER_CONFIG_DIR: ${{ runner.temp }}/decision-forge-user-config
+          # Headless runners have no OS keychain; the memory store falls back to OPENROUTER_API_KEY.
+          DF_SECRET_STORE: memory
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           project_id="$(awk -F': *' '/^project_id:/{print $2}' .decision-forge/config.yml)"
