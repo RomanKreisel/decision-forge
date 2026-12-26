@@ -159,6 +159,9 @@ jobs:
       - name: Lint the ADR corpus
         run: npm run lint:adr
 
+      - name: Check the project llms.txt index
+        run: go run ./apps/cli llms check --project-root .
+
       - name: Test the Go packages
         run: npm run test:cli
 

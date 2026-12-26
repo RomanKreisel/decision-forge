@@ -77,6 +77,7 @@ type Input struct {
 	Summaries    map[string]Summary
 	SummaryModel string
 	SummaryNote  string
+	LabelOrder   []string
 }
 
 // Warning is a non-fatal export problem.

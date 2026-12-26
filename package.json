@@ -12,7 +12,8 @@
     "swagger-ui-dist": "5.36.0"
   },
   "scripts": {
-    "init": "npm ci && go run ./tools/acquire-swagger-ui && npm --prefix apps/web-ui ci && npm --prefix apps/e2e ci && npm run build",
+    "init": "node tools/setup-git-hooks.mjs && npm ci && go run ./tools/acquire-swagger-ui && npm --prefix apps/web-ui ci && npm --prefix apps/e2e ci && npm run build",
+    "hooks": "node tools/setup-git-hooks.mjs",
     "dev": "node tools/ensure-web-ui-dist.mjs && concurrently --kill-others --names api,web --prefix-colors blue,green \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "go run github.com/air-verse/air",
     "dev:web": "npm --prefix apps/web-ui start -- --port 4200",

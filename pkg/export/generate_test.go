@@ -154,6 +154,32 @@ func TestGenerateDeterministicAndManifest(t *testing.T) {
 	}
 }
 
+func TestGenerateLLMSLabelsFollowTaxonomy(t *testing.T) {
+	input, opts := fixtureInput(t)
+	for _, a := range input.ADRs {
+		if a.Frontmatter.ID == "11111111-1111-4111-8111-111111111111" {
+			a.Frontmatter.Labels = []string{"Security", "Data"}
+		}
+	}
+	input.LabelOrder = []string{"Data", "Security"}
+	out := t.TempDir()
+	sink, err := NewDirSink(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Generate(t.Context(), input, opts, sink); err != nil {
+		sink.Abort()
+		t.Fatal(err)
+	}
+	if err := sink.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	llmsTxt := readFile(t, filepath.Join(out, "llms.txt"))
+	if !strings.Contains(llmsTxt, "- [Alpha Decision](adr/11111111-1111-4111-8111-111111111111.md) — 2026-01-02 · Data, Security") {
+		t.Fatalf("llms.txt labels are not in taxonomy order:\n%s", llmsTxt)
+	}
+}
+
 func TestGenerateGermanTranslatesDecisionMakerStance(t *testing.T) {
 	input, opts := fixtureInput(t)
 	opts.Language = "de"

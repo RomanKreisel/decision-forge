@@ -12,9 +12,14 @@ the easiest to review.
 ## Setup
 
 ```bash
-npm run init        # install dependencies and build everything
+npm run init        # install dependencies, configure git hooks, and build everything
 npm run dev         # backend watcher + Angular dev server with HMR
 ```
+
+`npm run init` configures the tracked `.githooks/pre-commit` hook. When ADR
+Markdown or project config is staged, it runs `dfcli llms generate` and stages
+`docs/adr/llms.txt` so the generated index stays current. Run `npm run hooks`
+to enable it again in an existing clone.
 
 ## Before opening a pull request
 
