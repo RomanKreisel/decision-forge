@@ -561,15 +561,22 @@ test.describe.serial('web chat', () => {
     await openDrawer(page);
     await expect(page.locator('[data-testid="chat-drawer"]')).toBeVisible();
 
-    const rects = await page.evaluate(() => {
-      const save = document.querySelector('.floating-save')?.getBoundingClientRect();
-      const drawer = document.querySelector('[data-testid="chat-drawer"]')?.getBoundingClientRect();
-      return {
-        saveRight: save?.right ?? 0,
-        drawerLeft: drawer?.left ?? 0,
-      };
-    });
-    expect(rects.saveRight).toBeLessThanOrEqual(rects.drawerLeft + 1);
+    // The shell's chat-open class and the drawer render in the same update,
+    // but style/layout can settle a tick later on slower runners. Poll the
+    // geometry instead of sampling once right after the drawer becomes visible.
+    await expect
+      .poll(async () => {
+        const rects = await page.evaluate(() => {
+          const save = document.querySelector('.floating-save')?.getBoundingClientRect();
+          const drawer = document.querySelector('[data-testid="chat-drawer"]')?.getBoundingClientRect();
+          return {
+            saveRight: save?.right ?? Number.POSITIVE_INFINITY,
+            drawerLeft: drawer?.left ?? 0,
+          };
+        });
+        return rects.saveRight <= rects.drawerLeft + 1;
+      })
+      .toBe(true);
   });
 
   test('opens the drawer and streams a tool-answer turn', async ({ page }) => {
