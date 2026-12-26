@@ -20,12 +20,6 @@ export class NetworkStatusServiceImpl extends NetworkStatusService {
   }
 }
 
-export function provideNetworkStatus() {
-  return [
-    { provide: NetworkStatusService, useExisting: NetworkStatusServiceImpl },
-  ];
-}
-
 const NETWORK_ERROR_MESSAGES = new Set([
   'Failed to fetch',
   'NetworkError when attempting to fetch resource.',

@@ -972,7 +972,7 @@ export class AdrListComponent {
   private updateQueryParams(): void {
     const queryParams: Record<string, string | null> = {
       q: this.searchTerm() === '' ? null : this.searchTerm(),
-      status: this.isDefaultStatuses(this.statuses()) ? null : this.statuses().join(','),
+      status: isDefaultStatusSelection(this.statuses()) ? null : this.statuses().join(','),
       labels: this.selectedLabels().length === 0 ? null : this.selectedLabels().join(','),
       sort: this.sortCol() === 'date' && this.sortDir() === 'desc' ? null : this.sortCol() + ',' + this.sortDir(),
       mode: this.searchMode() === 'semantic' ? 'semantic' : null,
@@ -986,10 +986,6 @@ export class AdrListComponent {
         this.searchInput()?.nativeElement.focus({ preventScroll: true });
       }
     });
-  }
-
-  isDefaultStatuses(statuses: AdrStatus[]): boolean {
-    return isDefaultStatusSelection(statuses);
   }
 
   isAllStatuses(statuses: AdrStatus[]): boolean {

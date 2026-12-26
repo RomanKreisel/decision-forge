@@ -214,11 +214,11 @@ func (g *generator) buildPages(ctx context.Context, printMode bool) (*siteBuild,
 			MarkdownName:   strings.TrimSuffix(b.pageNames[item.ID], ".html") + ".md",
 			// The meta description must not carry unlabelled AI-generated
 			// text; use the authored plain text instead.
-			Meta:      metaDescription("", rendered.PlainText),
+			Meta:      metaDescription(rendered.PlainText),
 			PlainText: rendered.PlainText,
 		}
 		if a.Frontmatter.SupersededBy != "" {
-			if _, target, _, ok := resolveSuperseded(a.Frontmatter.SupersededBy, included); ok {
+			if target, ok := resolveSuperseded(a.Frontmatter.SupersededBy, included); ok {
 				href := b.pageLinks[target.Frontmatter.ID]
 				if printMode {
 					href = "#" + printSectionAnchor(target.Frontmatter.ID)
@@ -320,18 +320,9 @@ func (g *generator) writePage(page *adrPage) error {
 }
 
 func (g *generator) writeIndex(pages []*adrPage) error {
-	groups := make([]statusGroup, 0)
-	for _, status := range StatusOrder {
-		var items []*adrPage
-		for _, p := range pages {
-			if p.Status == status {
-				items = append(items, p)
-			}
-		}
-		if len(items) == 0 {
-			continue
-		}
-		groups = append(groups, statusGroup{Status: status, Label: labels(g.opts.Language)["status."+status], Items: items})
+	groups := groupPages(pages)
+	for i := range groups {
+		groups[i].Label = labels(g.opts.Language)["status."+groups[i].Status]
 	}
 	data := siteData{
 		Title:        g.opts.Title,
@@ -368,16 +359,6 @@ func (g *generator) writeAssets() error {
 		}
 	}
 	return nil
-}
-
-func (g *generator) baseName(id string, a *adr.ADR) string {
-	if path := g.input.Paths[id]; path != "" {
-		return filepath.Base(path)
-	}
-	if name := adr.CanonicalFilename(a); name != "" {
-		return name
-	}
-	return id + ".md"
 }
 
 func (g *generator) writeMarkdown(a *adr.ADR) error {
@@ -430,7 +411,7 @@ func (g *generator) collectAttachments(included map[string]*adr.ADR) (map[string
 		if a == nil {
 			continue
 		}
-		scanAttachments(a.Body, func(ref adr.AttachmentRef) {
+		adr.WalkBodyAttachmentRefs(a.Body, func(ref adr.AttachmentRef) {
 			key := ref.Path()
 			ok := false
 			if _, resolved := resolvedAttachmentPath(g.input.AdrDir, ref.Owner, ref.Name); resolved {
@@ -566,12 +547,8 @@ func sourceErrorDetail(err error) string {
 	return err.Error()
 }
 
-func metaDescription(summary, plain string) string {
-	text := summary
-	if text == "" {
-		text = plain
-	}
-	text = strings.Join(strings.Fields(text), " ")
+func metaDescription(plain string) string {
+	text := strings.Join(strings.Fields(plain), " ")
 	runes := []rune(text)
 	const limit = 160
 	if len(runes) <= limit {
@@ -613,22 +590,13 @@ func renderTemplate(name string, data siteData) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func resolveSuperseded(value string, included map[string]*adr.ADR) (string, *adr.ADR, string, bool) {
+func resolveSuperseded(value string, included map[string]*adr.ADR) (*adr.ADR, bool) {
 	ref, ok := adr.ParseAdrRefValue(value)
 	if !ok {
-		return "", nil, "", false
+		return nil, false
 	}
-	if target := included[ref.UUID]; target != nil {
-		return ref.UUID, target, "", true
-	}
-	return "", nil, "", false
-}
-
-func anchorSuffix(anchor string) string {
-	if anchor == "" {
-		return ""
-	}
-	return "#" + anchor
+	target := included[ref.UUID]
+	return target, target != nil
 }
 
 func writeManifestData(g *generator, extra map[string]any) ([]byte, error) {
@@ -652,8 +620,4 @@ func (g *generator) writeManifest() error {
 		return err
 	}
 	return g.write("export-manifest.json", append(data, '\n'))
-}
-
-func scanAttachments(body string, fn func(adr.AttachmentRef)) {
-	adr.WalkBodyAttachmentRefs(body, fn)
 }

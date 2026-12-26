@@ -69,7 +69,6 @@ describe('LintService', () => {
     await settle();
 
     expect(service.loaded()).toBe(true);
-    expect(service.stale()).toBe(false);
     expect(service.errorCount()).toBe(2);
     expect(service.warningCount()).toBe(1);
     expect(service.fixableCount()).toBe(3);
@@ -99,7 +98,7 @@ describe('LintService', () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('marks the report stale when the request fails', async () => {
+  it('keeps the report unloaded when the request fails', async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(
       mockFetchResponse({ detail: 'failed' }, { ok: false, status: 500 }),
     );
@@ -107,7 +106,7 @@ describe('LintService', () => {
     service.refreshNow();
     await settle();
 
-    expect(service.stale()).toBe(true);
+    expect(service.report()).toBeUndefined();
     expect(service.loaded()).toBe(false);
   });
 

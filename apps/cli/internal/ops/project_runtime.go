@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/romankreisel/decision-forge/pkg/adrstore"
@@ -196,23 +197,11 @@ func setWatcherDirsIfChanged(updater interface{ SetDirs([]string) }, dirs []stri
 		return
 	}
 	if current, ok := updater.(interface{ Dirs() []string }); ok {
-		if slicesEqual(current.Dirs(), dirs) {
+		if slices.Equal(current.Dirs(), dirs) {
 			return
 		}
 	}
 	updater.SetDirs(dirs)
-}
-
-func slicesEqual(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // applyRuntimeConfigChange rebuilds config-derived wiring after a successful

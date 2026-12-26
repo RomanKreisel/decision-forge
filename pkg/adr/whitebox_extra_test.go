@@ -141,10 +141,6 @@ func TestCoverage100ListKeywordValidateAndTemplate(t *testing.T) {
 	if got := KeywordSearch([]*ADR{longADR}, "needle"); len(got) != 1 || !strings.HasSuffix(got[0].Snippet, "…") {
 		t.Fatalf("KeywordSearch long snippet = %+v", got)
 	}
-	if itoa(0) != "0" {
-		t.Fatalf("itoa(0) = %q", itoa(0))
-	}
-
 	// Validation branches: invalid/future date, missing/placeholder email,
 	// placeholder/invalid stance.
 	badDate := coverageADR(id1, "Bad Date", "body")

@@ -46,7 +46,7 @@ func suggestAdrLabels(ctx context.Context, prov provider.Provider, cfg *config.C
 		return unavailable, nil
 	}
 
-	current := normalizeCurrentLabels(input.CurrentLabels, taxonomy)
+	current := trimLabelsToTaxonomy(input.CurrentLabels, taxonomy)
 	body := truncateLabelSuggestionText(input.Body, 6000)
 	// Providers that route or cache by conversation (OpenCode) require a
 	// session header. A draft is not an ADR yet, so scope the session to the
@@ -85,27 +85,6 @@ func suggestAdrLabels(ctx context.Context, prov provider.Provider, cfg *config.C
 		Removed:   removed,
 		Model:     model,
 	}, nil
-}
-
-func normalizeCurrentLabels(labels, taxonomy []string) []string {
-	if len(labels) == 0 {
-		return nil
-	}
-	allowed := make(map[string]bool, len(taxonomy))
-	for _, label := range taxonomy {
-		allowed[strings.TrimSpace(label)] = true
-	}
-	out := make([]string, 0, len(labels))
-	seen := make(map[string]bool, len(labels))
-	for _, raw := range labels {
-		label := strings.TrimSpace(raw)
-		if label == "" || !allowed[label] || seen[label] {
-			continue
-		}
-		seen[label] = true
-		out = append(out, label)
-	}
-	return out
 }
 
 func parseSuggestedLabels(text string, taxonomy []string) []string {

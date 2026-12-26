@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/romankreisel/decision-forge/apps/cli/internal/terminalmd"
@@ -29,12 +28,9 @@ func RunAIAsk(env Env, opts AIAskOptions) error {
 	if strings.TrimSpace(opts.Query) == "" {
 		return errors.New("question is required")
 	}
-	format := strings.ToLower(strings.TrimSpace(opts.Format))
-	if format == "" {
-		format = "text"
-	}
-	if format != "text" && format != "json" {
-		return fmt.Errorf("unsupported format %q (valid: text, json)", opts.Format)
+	format, err := parseOutputFormat(opts.Format)
+	if err != nil {
+		return err
 	}
 	if opts.Limit <= 0 {
 		return errors.New("--limit must be greater than zero")
@@ -63,7 +59,7 @@ func RunAIAsk(env Env, opts AIAskOptions) error {
 	if len(hits) > opts.Limit {
 		hits = hits[:opts.Limit]
 	}
-	useColor := !opts.NoColor && env.StdoutIsTTY() && os.Getenv("NO_COLOR") == ""
+	useColor := env.colorEnabled(opts.NoColor)
 	if format == "json" {
 		body := searchJSON{
 			Mode: "semantic", Query: opts.Query, Statuses: normalizeSearchStatuses(opts.Statuses), Limit: opts.Limit,
@@ -74,7 +70,7 @@ func RunAIAsk(env Env, opts AIAskOptions) error {
 		for _, hit := range hits {
 			body.Hits = append(body.Hits, semanticHitJSON(hit))
 		}
-		return printSearchJSON(env, body)
+		return writeJSON(env, body)
 	}
 	printSemanticFallbackNotice(env, result)
 	if strings.TrimSpace(result.Answer) != "" {

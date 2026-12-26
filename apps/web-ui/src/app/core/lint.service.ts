@@ -20,7 +20,6 @@ export class LintService {
   private readonly reportSignal = signal<LintReportBody | undefined>(undefined);
   private readonly fixReportSignal = signal<FixLintBody | undefined>(undefined);
   private readonly fixingSignal = signal(false);
-  private readonly staleSignal = signal(false);
   private readonly loadedSignal = signal(false);
 
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -31,7 +30,6 @@ export class LintService {
   readonly report = this.reportSignal.asReadonly();
   readonly lastFixReport = this.fixReportSignal.asReadonly();
   readonly fixing = this.fixingSignal.asReadonly();
-  readonly stale = this.staleSignal.asReadonly();
   readonly loaded = this.loadedSignal.asReadonly();
 
   readonly files = computed(() => this.report()?.files ?? []);
@@ -80,18 +78,14 @@ export class LintService {
     try {
       const result = await lintAdrs();
       if (seq !== this.sequence) {
-        this.staleSignal.set(true);
         return;
       }
       if (result.error || !result.data) {
-        this.staleSignal.set(true);
         return;
       }
       this.reportSignal.set(result.data);
       this.loadedSignal.set(true);
-      this.staleSignal.set(false);
     } catch (err) {
-      this.staleSignal.set(true);
       this.log.warn('lint report failed', err);
     } finally {
       this.inFlight = false;

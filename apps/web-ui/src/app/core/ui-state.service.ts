@@ -67,10 +67,8 @@ export class UiStateService {
 
   /** Loads the complete state, or null when the backend is unreachable. */
   async load(): Promise<UiState | null> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), UI_STATE_TIMEOUT_MS);
     try {
-      const result = await getUiState({ signal: controller.signal });
+      const result = await getUiState({ signal: AbortSignal.timeout(UI_STATE_TIMEOUT_MS) });
       if (result.error || result.data === undefined) {
         this.log.warn('loading UI state failed', result.error);
         return null;
@@ -79,17 +77,13 @@ export class UiStateService {
     } catch (err) {
       this.log.warn('loading UI state failed', err);
       return null;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   /** Partial merge: only the keys sent are changed by the server. */
   async patch(patch: Partial<UiState>): Promise<boolean> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), UI_STATE_TIMEOUT_MS);
     try {
-      const result = await patchUiState({ body: patch, signal: controller.signal });
+      const result = await patchUiState({ body: patch, signal: AbortSignal.timeout(UI_STATE_TIMEOUT_MS) });
       if (result.error || result.data === undefined) {
         this.log.warn('saving UI state failed', result.error);
         return false;
@@ -98,8 +92,6 @@ export class UiStateService {
     } catch (err) {
       this.log.warn('saving UI state failed', err);
       return false;
-    } finally {
-      clearTimeout(timer);
     }
   }
 }

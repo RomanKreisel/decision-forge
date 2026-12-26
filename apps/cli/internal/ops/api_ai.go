@@ -15,11 +15,6 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/config"
 )
 
-// resolveProviderKey reads the provider key for the configured scope.
-func (h *APIHandler) resolveProviderKey(cfg *config.Config, provider string) (string, error) {
-	return providerKeyFromStore(cfg, provider, h.secrets)
-}
-
 // resolveAI loads the current project config and resolves the selected provider.
 // Chat requires AI enabled and a key; summaries and embeddings require a key;
 // catalog reads require neither.
@@ -60,7 +55,7 @@ func (h *APIHandler) resolveAICatalogFor(ctx context.Context, name, plan string)
 	if strings.TrimSpace(plan) == "" {
 		plan = config.ProviderDefaultPlan(name)
 	}
-	return h.buildAIRuntime(ctx, aiRuntimeFactoryConfig{Provider: name, Plan: plan})
+	return buildAIRuntimeWithFactory(ctx, h.aiFactory, h.aiClient, aiRuntimeFactoryConfig{Provider: name, Plan: plan})
 }
 
 // resolveAICatalogInput chooses the catalog provider: an explicit query value
@@ -157,12 +152,6 @@ func (h *APIHandler) validateAIModelSelection(ctx context.Context, next, previou
 		return nil
 	}
 	return fmt.Errorf("%s for provider %q: %s", errAIModelsUnavailable, next.AIProvider, strings.Join(problems, "; "))
-}
-
-// buildAIRuntime uses the injected factory when present; otherwise it uses the
-// shared descriptor-backed provider builder registry.
-func (h *APIHandler) buildAIRuntime(ctx context.Context, cfg aiRuntimeFactoryConfig) (*aiRuntime, error) {
-	return buildAIRuntimeWithFactory(ctx, h.aiFactory, h.aiClient, cfg)
 }
 
 // ListAIModels returns role-compatible models from the selected provider.

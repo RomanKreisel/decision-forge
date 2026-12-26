@@ -84,10 +84,10 @@ func RunCreate(env Env, opts CreateOptions) error {
 	id := uuid.New().String()
 	date := time.Now().UTC().Format("2006-01-02")
 	rendered := adrtemplate.Render(templateBytes, []adrtemplate.Replacement{
-		{Token: "<uuid-v4>", Value: id},
-		{Token: "<concise statement of what was decided>", Value: title},
-		{Token: "<status>", Value: "proposed"},
-		{Token: "<YYYY-MM-DD>", Value: date},
+		{Token: adr.TemplateIDPlaceholder, Value: id},
+		{Token: adr.TemplateTitlePlaceholder, Value: title},
+		{Token: adr.TemplateStatusPlaceholder, Value: "proposed"},
+		{Token: adr.TemplateDatePlaceholder, Value: date},
 	})
 
 	repo := proj.Repo

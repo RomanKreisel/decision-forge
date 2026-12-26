@@ -2,6 +2,7 @@ package adr
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -61,7 +62,7 @@ func keywordMatchEntry(a *ADR, needle string) (KeywordMatch, bool) {
 	} {
 		for i, person := range role.members {
 			text := person.Name + " <" + person.Email + "> " + person.Stance
-			if location, snippet, ok := matchFieldLine(role.label+" "+itoa(i+1), text, needle); ok {
+			if location, snippet, ok := matchFieldLine(role.label+" "+strconv.Itoa(i+1), text, needle); ok {
 				return KeywordMatch{Entry: a, Location: location, Snippet: snippet}, true
 			}
 		}
@@ -70,7 +71,7 @@ func keywordMatchEntry(a *ADR, needle string) (KeywordMatch, bool) {
 		if strings.Contains(strings.ToLower(line), needle) {
 			return KeywordMatch{
 				Entry:    a,
-				Location: "body:" + itoa(i+1),
+				Location: "body:" + strconv.Itoa(i+1),
 				Snippet:  keywordSnippet(line),
 			}, true
 		}
@@ -82,7 +83,7 @@ func matchFieldLine(location, text, needle string) (string, string, bool) {
 	for i, line := range strings.Split(text, "\n") {
 		if strings.Contains(strings.ToLower(line), needle) {
 			if i > 0 {
-				location += ":" + itoa(i+1)
+				location += ":" + strconv.Itoa(i+1)
 			}
 			return location, keywordSnippet(line), true
 		}
@@ -96,18 +97,4 @@ func keywordSnippet(line string) string {
 		return line[:200] + "…"
 	}
 	return line
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(buf[i:])
 }

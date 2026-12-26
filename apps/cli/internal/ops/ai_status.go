@@ -2,7 +2,6 @@ package ops
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -79,12 +78,9 @@ func RunAIStatus(env Env, opts AIStatusOptions) error {
 	if err != nil {
 		return err
 	}
-	format := strings.ToLower(strings.TrimSpace(opts.Format))
-	if format == "" {
-		format = "text"
-	}
-	if format != "text" && format != "json" {
-		return fmt.Errorf("unsupported format %q (valid: text, json)", opts.Format)
+	format, err := parseOutputFormat(opts.Format)
+	if err != nil {
+		return err
 	}
 	cfg := project.Config
 	providerName := strings.TrimSpace(cfg.AIProvider)
@@ -140,11 +136,7 @@ func RunAIStatus(env Env, opts AIStatusOptions) error {
 		report.ChatModel != "" && report.EmbeddingModel != ""
 
 	if format == "json" {
-		data, err := json.MarshalIndent(report, "", "  ")
-		if err != nil {
-			return err
-		}
-		if _, err = fmt.Fprintln(env.Stdout, string(data)); err != nil {
+		if err := writeJSON(env, report); err != nil {
 			return err
 		}
 		if connectionTestsFailed(report.ConnectionTests) {

@@ -131,7 +131,7 @@ func buildADR(deps Deps, args adrArgs) (*adr.ADR, error) {
 			SupersededBy: strings.TrimSpace(args.SupersededBy),
 			Date:         strings.TrimSpace(args.Date),
 			Notes:        args.Notes,
-			Labels:       trimLabelArgs(args.Labels),
+			Labels:       adr.NormalizeLabels(args.Labels),
 		},
 		Title: strings.TrimSpace(args.Title),
 		Body:  args.Body,
@@ -302,17 +302,6 @@ func mergeArgs(args adrArgs, current adr.ADR) adrArgs {
 		args.Informed = roleMemberArgs(current.Frontmatter.Informed)
 	}
 	return args
-}
-
-func trimLabelArgs(labels []string) []string {
-	if len(labels) == 0 {
-		return nil
-	}
-	out := make([]string, len(labels))
-	for i, label := range labels {
-		out[i] = strings.TrimSpace(label)
-	}
-	return out
 }
 
 func roleMemberArgs(members []adr.RoleMember) []roleMemberArg {

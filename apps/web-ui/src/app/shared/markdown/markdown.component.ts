@@ -689,7 +689,7 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
             onUpload: file => this.uploadAndResolve(file),
             inlineOnUpload: file => this.uploadAndResolve(file),
             blockOnUpload: file => this.uploadAndResolve(file),
-            proxyDomURL: url => this.resolveAttachment(url),
+            proxyDomURL: url => this.attachmentScope.ensure(url),
           },
         },
       });
@@ -1031,13 +1031,6 @@ export class MarkdownComponent implements ControlValueAccessor, AfterViewInit, O
     }
     const uploaded = await this.attachments.upload(adrId, file);
     return uploaded.path;
-  }
-
-  private async resolveAttachment(url: string): Promise<string> {
-    if (!url.startsWith('attachments/') && !url.startsWith('adr://attachment/')) {
-      return url;
-    }
-    return this.attachmentScope.ensure(url);
   }
 
   /** Downloads a non-image attachment link instead of navigating to it. */

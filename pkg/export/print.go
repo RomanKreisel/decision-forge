@@ -114,7 +114,7 @@ func (g *generator) collectPrintAttachments(included map[string]*adr.ADR) (map[s
 		if a == nil {
 			continue
 		}
-		scanAttachments(a.Body, func(ref adr.AttachmentRef) {
+		adr.WalkBodyAttachmentRefs(a.Body, func(ref adr.AttachmentRef) {
 			key := ref.Path()
 			if _, ok := referencedBy[key]; !ok {
 				referencedBy[key] = a.Frontmatter.ID

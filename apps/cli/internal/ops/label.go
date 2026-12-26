@@ -3,7 +3,6 @@ package ops
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
@@ -215,7 +214,7 @@ func labelSuggestionFor(proj *Project, target *adr.ADR) (*api.LabelSuggestionRes
 
 func writeADRabels(proj *Project, target *adr.ADR, labels []string) error {
 	taxonomy := proj.EffectiveLabels()
-	labels = trimLabels(labels)
+	labels = adr.NormalizeLabels(labels)
 	if err := config.ValidateLabels(labels); err != nil {
 		return err
 	}
@@ -240,24 +239,13 @@ func writeADRabels(proj *Project, target *adr.ADR, labels []string) error {
 	return nil
 }
 
-func trimLabels(labels []string) []string {
-	if len(labels) == 0 {
-		return nil
-	}
-	out := make([]string, len(labels))
-	for i, label := range labels {
-		out[i] = strings.TrimSpace(label)
-	}
-	return out
-}
-
 func trimLabelsToTaxonomy(labels, taxonomy []string) []string {
 	if len(labels) == 0 {
 		return nil
 	}
 	allowed := make(map[string]bool, len(taxonomy))
 	for _, label := range taxonomy {
-		allowed[label] = true
+		allowed[strings.TrimSpace(label)] = true
 	}
 	out := make([]string, 0, len(labels))
 	seen := make(map[string]bool, len(labels))
@@ -378,9 +366,4 @@ func maybeSuggestLabels(env Env, proj *Project, uuid string) {
 	if err := writeADRabels(proj, current, result.Suggested); err != nil {
 		fmt.Fprintf(env.Stderr, "apply labels: %v\n", err)
 	}
-}
-
-// labelApplyJSON is a small helper for tests and callers that need the wire shape.
-func labelApplyJSON(results []labelApplyResult) ([]byte, error) {
-	return json.Marshal(results)
 }

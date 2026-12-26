@@ -123,11 +123,4 @@ export class MaintenanceService {
     }
   }
 
-  scopeCount(scope: MaintenanceScope): number {
-    return this.statusSignal()?.scopes?.find(entry => entry.scope === scope)?.count ?? 0;
-  }
-
-  scopeBytes(scope: MaintenanceScope): number {
-    return this.statusSignal()?.scopes?.find(entry => entry.scope === scope)?.bytes ?? 0;
-  }
 }

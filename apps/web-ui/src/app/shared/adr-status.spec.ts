@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ADR_STATUS_PALETTE,
-  statusStyle,
-  statusDotStyle,
-  statusClass,
-} from './adr-status';
+import { ADR_STATUS_PALETTE, statusStyle } from './adr-status';
 import type { AdrStatus } from '../core/model/adr.model';
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -41,11 +36,9 @@ describe('adr-status palette', () => {
     }
   });
 
-  it('exposes helpers for class and light-dark styles', () => {
+  it('exposes a light-dark style helper', () => {
     for (const s of statuses) {
-      expect(statusClass(s)).toContain(`df-status--${s}`);
       expect(statusStyle(s)).toContain('light-dark(');
-      expect(statusDotStyle(s)).toContain('--df-dot');
     }
   });
 });

@@ -2,11 +2,9 @@ package ops
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/romankreisel/decision-forge/apps/cli/internal/terminalmd"
@@ -67,12 +65,9 @@ func RunView(env Env, opts ViewOptions) error {
 	if err != nil {
 		return err
 	}
-	format := strings.ToLower(strings.TrimSpace(opts.Format))
-	if format == "" {
-		format = "text"
-	}
-	if format != "text" && format != "json" {
-		return fmt.Errorf("unsupported format %q (valid: text, json)", opts.Format)
+	format, err := parseOutputFormat(opts.Format)
+	if err != nil {
+		return err
 	}
 	if opts.Raw && format == "json" {
 		return errors.New("--raw cannot be combined with --format json")
@@ -113,7 +108,7 @@ func RunView(env Env, opts ViewOptions) error {
 
 	shortID := c.ShortID(adrObj.Frontmatter.ID)
 	if format == "json" {
-		return printViewJSON(env, viewJSON{
+		return writeJSON(env, viewJSON{
 			ID: adrObj.Frontmatter.ID, ShortID: shortID, Title: adrObj.Title,
 			Status: adrObj.Frontmatter.Status, Date: adrObj.Frontmatter.Date,
 			SupersededBy:   adrObj.Frontmatter.SupersededBy,
@@ -126,7 +121,7 @@ func RunView(env Env, opts ViewOptions) error {
 		})
 	}
 
-	useColor := !opts.Raw && !opts.NoColor && env.StdoutIsTTY() && os.Getenv("NO_COLOR") == ""
+	useColor := !opts.Raw && env.colorEnabled(opts.NoColor)
 	if opts.Raw {
 		writeRawView(env, adrObj, summary)
 		return nil
@@ -253,13 +248,4 @@ func writeRoles(w io.Writer, label string, roles []adr.RoleMember) {
 		parts = append(parts, value)
 	}
 	fmt.Fprintf(w, "%s: %s\n", label, strings.Join(parts, ", "))
-}
-
-func printViewJSON(env Env, value viewJSON) error {
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintln(env.Stdout, string(data))
-	return err
 }

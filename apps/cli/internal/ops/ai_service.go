@@ -221,22 +221,10 @@ func aiKeyAccountForConfig(cfg *config.Config, provider string) (string, error) 
 	}
 }
 
-// Conventional provider environment variables for CI and headless runs where
-// no OS keychain is available.
-const (
-	openRouterAPIKeyEnv = "OPENROUTER_API_KEY"
-	openCodeAPIKeyEnv   = "OPENCODE_API_KEY"
-)
-
-// providerAPIKeyEnvName returns the provider descriptor's environment key.
-func providerAPIKeyEnvName(provider string) string {
-	return config.ProviderEnvKey(strings.TrimSpace(provider))
-}
-
 // providerKeyFromEnv returns a non-empty provider credential from the process
 // environment. It is the fallback for CI/headless runs without a keychain.
 func providerKeyFromEnv(provider string) (string, bool) {
-	name := providerAPIKeyEnvName(provider)
+	name := config.ProviderEnvKey(strings.TrimSpace(provider))
 	if name == "" {
 		return "", false
 	}

@@ -386,13 +386,6 @@ const (
 	stableReadDelay    = 20 * time.Millisecond
 )
 
-// ReadCorpusFileStableWithinRoot reads one corpus file under the shared size
-// cap with the stable-read retry contract, rejecting links and non-regular
-// files.
-func ReadCorpusFileStableWithinRoot(root, path string) ([]byte, os.FileInfo, error) {
-	return ReadFileStableWithinRoot(root, path, MaxCorpusFileBytes)
-}
-
 // ReadCorpusFileWithinRoot reads one corpus or project file under the shared
 // size cap and returns the bytes.
 func ReadCorpusFileWithinRoot(root, path string) ([]byte, error) {

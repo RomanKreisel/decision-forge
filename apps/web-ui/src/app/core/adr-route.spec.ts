@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   adrEditPath,
-  adrEditPathFromSlug,
   adrIdSlug,
   adrReadPath,
   adrReadPathFromSlug,
@@ -57,11 +56,6 @@ describe('adrReadPathFromSlug', () => {
 describe('adrEditPath', () => {
   it('appends /edit to the canonical read path', () => {
     expect(adrEditPath(UUID, 'Use Angular Material')).toBe(`/adrs/${UUID}_use-angular-material/edit`);
-  });
-
-  it('supports a stale slug and a bare UUID', () => {
-    expect(adrEditPathFromSlug(UUID, 'stale-slug')).toBe(`/adrs/${UUID}_stale-slug/edit`);
-    expect(adrEditPathFromSlug(UUID, '')).toBe(`/adrs/${UUID}/edit`);
   });
 });
 

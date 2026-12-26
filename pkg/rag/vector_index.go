@@ -50,8 +50,8 @@ type VectorEntry struct {
 
 // VectorIndex is a model-specific, in-memory float32 vector cache. It is keyed
 // by the resolved ADR directory and embedding model ID; entries are kept in a
-// contiguous slice with a by-ID map. The on-disk sidecars remain the
-// disposable contract; the index is loaded once and refreshed incrementally.
+// contiguous slice. The on-disk sidecars remain the disposable contract; the
+// index is loaded once and refreshed incrementally.
 type VectorIndex struct {
 	mu sync.Mutex
 
@@ -59,7 +59,6 @@ type VectorIndex struct {
 	model  string
 
 	entries []VectorEntry
-	byID    map[string]int
 	loaded  bool
 }
 
@@ -73,7 +72,6 @@ func NewVectorIndex(adrDir, model string) *VectorIndex {
 	return &VectorIndex{
 		adrDir: filepath.Clean(absDir),
 		model:  model,
-		byID:   map[string]int{},
 	}
 }
 
@@ -85,7 +83,6 @@ func (v *VectorIndex) Invalidate() {
 	}
 	v.mu.Lock()
 	v.entries = nil
-	v.byID = map[string]int{}
 	v.loaded = false
 	v.mu.Unlock()
 }
@@ -115,30 +112,6 @@ func (v *VectorIndex) InvalidatePaths(paths ...string) {
 		kept = append(kept, entry)
 	}
 	v.entries = kept
-	v.rebuildByID()
-}
-
-// InvalidateID removes one ADR by ID (or path when the ID is unknown).
-func (v *VectorIndex) InvalidateID(id string) {
-	if v == nil {
-		return
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if idx, ok := v.byID[id]; ok {
-		v.entries = append(v.entries[:idx], v.entries[idx+1:]...)
-		v.rebuildByID()
-		return
-	}
-	kept := v.entries[:0]
-	for _, entry := range v.entries {
-		if entry.ID == id {
-			continue
-		}
-		kept = append(kept, entry)
-	}
-	v.entries = kept
-	v.rebuildByID()
 }
 
 // Len returns the number of resident vectors.
@@ -149,17 +122,6 @@ func (v *VectorIndex) Len() int {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return len(v.entries)
-}
-
-func (v *VectorIndex) rebuildByID() {
-	v.byID = make(map[string]int, len(v.entries))
-	for i := range v.entries {
-		key := v.entries[i].ID
-		if key == "" {
-			key = v.entries[i].Path
-		}
-		v.byID[key] = i
-	}
 }
 
 func documentKey(doc MetadataDocument) string {

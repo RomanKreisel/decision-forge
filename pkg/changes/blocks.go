@@ -90,10 +90,10 @@ func mergeConnectedBlocks(blocks []Block, oldContent, newContent string) []Block
 			continue
 		}
 		current := &out[len(out)-1]
-		oldStart := minInt(current.OldStartLine, block.OldStartLine)
-		oldEnd := maxInt(current.OldStartLine+current.OldLineCount, block.OldStartLine+block.OldLineCount)
-		newStart := minInt(current.NewStartLine, block.NewStartLine)
-		newEnd := maxInt(current.NewStartLine+current.NewLineCount, block.NewStartLine+block.NewLineCount)
+		oldStart := min(current.OldStartLine, block.OldStartLine)
+		oldEnd := max(current.OldStartLine+current.OldLineCount, block.OldStartLine+block.OldLineCount)
+		newStart := min(current.NewStartLine, block.NewStartLine)
+		newEnd := max(current.NewStartLine+current.NewLineCount, block.NewStartLine+block.NewLineCount)
 		current.OldStartLine = oldStart
 		current.OldLineCount = oldEnd - oldStart
 		current.NewStartLine = newStart
@@ -121,20 +121,6 @@ func lineRange(content string, startLine, endLine int) string {
 		return ""
 	}
 	return content[start:end]
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 func blockID(path string, oldStart, oldLines int, newText string) string {

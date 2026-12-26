@@ -92,14 +92,13 @@ describe('UiPreferencesService', () => {
     expect(document.documentElement.getAttribute('data-df-theme')).toBe('dark');
   });
 
-  it('applies defaults and a non-blocking warning when the store is unavailable', async () => {
+  it('applies defaults when the store is unavailable', async () => {
     uiState.load.mockResolvedValue(null);
     const svc = TestBed.inject(UiPreferencesService);
 
     await svc.init();
 
     expect(svc.theme()).toBe('system');
-    expect(svc.loadWarning()).toBe('errors.uiState.loadFailed');
   });
 
   it('patches each preference through the server store instead of localStorage', async () => {

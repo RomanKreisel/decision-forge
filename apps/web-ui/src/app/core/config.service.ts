@@ -49,12 +49,7 @@ export class ConfigService {
   private readonly networkStatus = inject(NetworkStatusService);
 
   readonly config: ResourceRef<ConfigResource | undefined> = resource({
-    params: () => {
-      if (!this.settings.loaded()) {
-        throw ResourceParamsStatus.LOADING;
-      }
-      return { baseUrl: this.settings.apiBaseUrl() };
-    },
+    params: () => this.settingsParams(),
     loader: async ({ params }) => {
       if (!params.baseUrl) {
         throw new Error('errors.adr.settingsNotLoaded');
@@ -84,63 +79,43 @@ export class ConfigService {
     },
   });
 
-  readonly keyStatus: ResourceRef<AiKeyStatus | undefined> = resource({
-    params: () => {
-      if (!this.settings.loaded()) {
-        throw ResourceParamsStatus.LOADING;
-      }
-      return { baseUrl: this.settings.apiBaseUrl() };
-    },
-    loader: async ({ params }) => {
-      if (!params.baseUrl) {
-        throw new Error('errors.adr.settingsNotLoaded');
-      }
-      try {
-        const result = await getAiKeyStatus();
-        if (result.error || result.data === undefined) {
-          throw new Error('errors.config.keyStatusFailed', {
-            cause: { status: result.response?.status },
-          });
-        }
-        this.networkStatus.markReachable();
-        return result.data;
-      } catch (err) {
-        if (isNetworkLevelError(err)) {
-          this.networkStatus.markUnreachable(err);
-        }
-        throw err;
-      }
-    },
-  });
+  readonly keyStatus: ResourceRef<AiKeyStatus | undefined> = this.keyStatusResource(getAiKeyStatus);
+  readonly webSearchKeyStatus: ResourceRef<WebSearchKeyStatus | undefined> = this.keyStatusResource(getWebSearchKeyStatus);
 
-  readonly webSearchKeyStatus: ResourceRef<WebSearchKeyStatus | undefined> = resource({
-    params: () => {
-      if (!this.settings.loaded()) {
-        throw ResourceParamsStatus.LOADING;
-      }
-      return { baseUrl: this.settings.apiBaseUrl() };
-    },
-    loader: async ({ params }) => {
-      if (!params.baseUrl) {
-        throw new Error('errors.adr.settingsNotLoaded');
-      }
-      try {
-        const result = await getWebSearchKeyStatus();
-        if (result.error || result.data === undefined) {
-          throw new Error('errors.config.keyStatusFailed', {
-            cause: { status: result.response?.status },
-          });
+  private settingsParams(): { baseUrl: string } {
+    if (!this.settings.loaded()) {
+      throw ResourceParamsStatus.LOADING;
+    }
+    return { baseUrl: this.settings.apiBaseUrl() };
+  }
+
+  private keyStatusResource<T>(
+    load: () => Promise<{ data?: T; error?: unknown; response?: Response }>,
+  ): ResourceRef<T | undefined> {
+    return resource({
+      params: () => this.settingsParams(),
+      loader: async ({ params }) => {
+        if (!params.baseUrl) {
+          throw new Error('errors.adr.settingsNotLoaded');
         }
-        this.networkStatus.markReachable();
-        return result.data;
-      } catch (err) {
-        if (isNetworkLevelError(err)) {
-          this.networkStatus.markUnreachable(err);
+        try {
+          const result = await load();
+          if (result.error || result.data === undefined) {
+            throw new Error('errors.config.keyStatusFailed', {
+              cause: { status: result.response?.status },
+            });
+          }
+          this.networkStatus.markReachable();
+          return result.data;
+        } catch (err) {
+          if (isNetworkLevelError(err)) {
+            this.networkStatus.markUnreachable(err);
+          }
+          throw err;
         }
-        throw err;
-      }
-    },
-  });
+      },
+    });
+  }
 
   /**
    * Display-safe snapshots. `ResourceRef.value()` throws while its resource is

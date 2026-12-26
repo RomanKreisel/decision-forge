@@ -1,6 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
 import { TranslocoPipe } from '@jsverse/transloco';
 import type { AiTestResult } from '../../core/model/config.model';
 
@@ -39,7 +39,7 @@ export interface TestDetailsData {
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      <button mat-flat-button type="button" (click)="close()">{{ 'settings.testDetailsClose' | transloco }}</button>
+      <button mat-flat-button type="button" mat-dialog-close>{{ 'settings.testDetailsClose' | transloco }}</button>
     </mat-dialog-actions>
   `,
   styles: [
@@ -54,9 +54,4 @@ export interface TestDetailsData {
 })
 export class TestDetailsDialogComponent {
   readonly data = inject<TestDetailsData>(MAT_DIALOG_DATA);
-  private readonly ref = inject(MatDialogRef) as MatDialogRef<TestDetailsDialogComponent>;
-
-  close(): void {
-    this.ref.close();
-  }
 }

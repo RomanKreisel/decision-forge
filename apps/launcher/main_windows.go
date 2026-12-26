@@ -104,7 +104,6 @@ const (
 	mfString    = 0x00000000
 	mfSeparator = 0x00000800
 
-	mbOK          = 0x00000000
 	mbYesNo       = 0x00000004
 	mbIconError   = 0x00000010
 	mbIconWarning = 0x00000030

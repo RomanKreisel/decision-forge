@@ -145,11 +145,6 @@ type embeddingCache struct {
 	Vector        []float64 `json:"vector"`
 }
 
-type scoredDocument struct {
-	doc   *document
-	score float64
-}
-
 // ProgressFunc reports refresh progress. done and total are ADR counts, so a
 // caller can show coverage rather than only the number of missing sidecars.
 type ProgressFunc func(done, total int)

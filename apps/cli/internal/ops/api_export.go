@@ -79,7 +79,6 @@ func (h *APIHandler) loadExportSnapshot() (*exportSnapshot, error) {
 
 func (s *exportSnapshot) input(summaries map[string]exporter.Summary, note string) exporter.Input {
 	return exporter.Input{
-		ProjectRoot:  s.projectRoot,
 		AdrDir:       s.adrDir,
 		ADRs:         s.adrs,
 		Paths:        s.paths,
@@ -104,7 +103,7 @@ func (h *APIHandler) exportAIAvailable(s *exportSnapshot) bool {
 	if config.ProviderKeyless(providerName) {
 		return true
 	}
-	_, err := h.resolveProviderKey(s.cfg, providerName)
+	_, err := providerKeyFromStore(s.cfg, providerName, h.secrets)
 	return err == nil
 }
 
@@ -299,7 +298,7 @@ func (h *APIHandler) GetExportCatalog(_ context.Context, _ *api.ExportCatalogInp
 			Title:          a.Title,
 			Status:         a.Frontmatter.Status,
 			Date:           a.Frontmatter.Date,
-			Labels:         fromLabels(a.Frontmatter.Labels),
+			Labels:         adr.NormalizeLabels(a.Frontmatter.Labels),
 			SupersededBy:   a.Frontmatter.SupersededBy,
 			Notes:          a.Frontmatter.Notes,
 			DecisionMakers: toExportRoleMembers(a.Frontmatter.DecisionMakers),
@@ -406,15 +405,30 @@ func (h *APIHandler) PlanExport(_ context.Context, input *api.PlanExportInput) (
 	}}, nil
 }
 
+func writeTempArtifact(pattern, noun, code string, data []byte) (string, *api.ExportJobErrorBody) {
+	file, err := os.CreateTemp("", pattern)
+	if err != nil {
+		return "", &api.ExportJobErrorBody{Code: code, Message: fmt.Sprintf("create temporary %s: %v", noun, err)}
+	}
+	path := file.Name()
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return "", &api.ExportJobErrorBody{Code: code, Message: fmt.Sprintf("write temporary %s: %v", noun, err)}
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", &api.ExportJobErrorBody{Code: code, Message: fmt.Sprintf("close temporary %s: %v", noun, err)}
+	}
+	_ = os.Chmod(path, 0o600)
+	return path, nil
+}
+
 func summaryMapForPlan(cached map[string]adrsummary.Summary, mode exporter.SummaryMode) map[string]exporter.Summary {
 	if mode == exporter.SummaryOff {
 		return nil
 	}
-	out := make(map[string]exporter.Summary, len(cached))
-	for id, summary := range cached {
-		out[id] = exporter.Summary{Text: summary.Summary}
-	}
-	return out
+	return convertSummaries(cached)
 }
 
 func cachedHas(cached map[string]adrsummary.Summary, id string) bool {
@@ -550,21 +564,10 @@ func (h *APIHandler) runZipExport(ctx context.Context, job *exportJob, snapshot 
 	job.setProgress("rendering", len(included), len(included), "site pages rendered")
 	job.setProgress("packaging", len(included), len(included), "finalizing the ZIP archive")
 
-	file, err := os.CreateTemp("", "df-adr-site-*.zip")
-	if err != nil {
-		return &api.ExportJobErrorBody{Code: "zip_failed", Message: fmt.Sprintf("create temporary archive: %v", err)}
+	path, tempErr := writeTempArtifact("df-adr-site-*.zip", "archive", "zip_failed", sink.Bytes())
+	if tempErr != nil {
+		return tempErr
 	}
-	path := file.Name()
-	if _, err := file.Write(sink.Bytes()); err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
-		return &api.ExportJobErrorBody{Code: "zip_failed", Message: fmt.Sprintf("write temporary archive: %v", err)}
-	}
-	if err := file.Close(); err != nil {
-		_ = os.Remove(path)
-		return &api.ExportJobErrorBody{Code: "zip_failed", Message: fmt.Sprintf("close temporary archive: %v", err)}
-	}
-	_ = os.Chmod(path, 0o600)
 
 	job.addWarnings(toExportWarnings(result.Warnings))
 	job.setArtifact(path, "zip", &api.ExportJobResultBody{
@@ -593,21 +596,10 @@ func (h *APIHandler) runPrintExport(ctx context.Context, job *exportJob, snapsho
 	job.setProgress("rendering", len(included), len(included), "print document rendered")
 	job.setProgress("packaging", len(included), len(included), "writing the print document")
 
-	file, err := os.CreateTemp("", "df-adr-print-*.html")
-	if err != nil {
-		return &api.ExportJobErrorBody{Code: "print_failed", Message: fmt.Sprintf("create temporary print document: %v", err)}
+	path, tempErr := writeTempArtifact("df-adr-print-*.html", "print document", "print_failed", data)
+	if tempErr != nil {
+		return tempErr
 	}
-	path := file.Name()
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
-		return &api.ExportJobErrorBody{Code: "print_failed", Message: fmt.Sprintf("write temporary print document: %v", err)}
-	}
-	if err := file.Close(); err != nil {
-		_ = os.Remove(path)
-		return &api.ExportJobErrorBody{Code: "print_failed", Message: fmt.Sprintf("close temporary print document: %v", err)}
-	}
-	_ = os.Chmod(path, 0o600)
 
 	job.addWarnings(toExportWarnings(result.Warnings))
 	job.setArtifact(path, "print", &api.ExportJobResultBody{

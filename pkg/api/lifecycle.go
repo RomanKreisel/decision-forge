@@ -316,15 +316,6 @@ func LegacySessionCookieClear(secure bool) *http.Cookie {
 	}
 }
 
-// SessionIDFromRequest extracts the session cookie value.
-func SessionIDFromRequest(r *http.Request) string {
-	c, err := r.Cookie(sessionCookieName)
-	if err != nil {
-		return ""
-	}
-	return c.Value
-}
-
 // sessionContextKey carries the authenticated session ID from RequireSession to
 // handlers that must not re-parse the Cookie header themselves.
 type sessionContextKey struct{}

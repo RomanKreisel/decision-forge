@@ -13,8 +13,6 @@ type Entry struct {
 
 // Prompt IDs are stable identifiers used by the settings UI translations.
 const (
-	IDChatSystem           = "chat-system"
-	IDCompaction           = "compaction"
 	IDUntrustedToolContent = "untrusted-tool-content"
 	IDSearchScope          = "search-scope"
 	IDADRReference         = "adr-reference"
@@ -26,8 +24,6 @@ const (
 	IDNavigation           = "navigation"
 	IDReadMode             = "read-mode"
 	IDEditMode             = "edit-mode"
-	IDSearchRerank         = "search-rerank"
-	IDSearchAnswer         = "search-answer"
 	IDCLIHelp              = "cli-help"
 	IDToolHistory          = "tool-history"
 	IDADRSummary           = "adr-summary"

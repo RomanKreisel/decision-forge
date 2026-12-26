@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAdrLinkClickHandler, rewriteAdrAnchorHrefs } from './adr-link-click';
+import { createAdrLinkClickHandler } from './adr-link-click';
 import type { AdrLinkTarget } from '../../core/adr-reference';
 
 const UUID = '115e5844-3282-4851-b646-b0697c0786c2';
@@ -119,47 +119,5 @@ describe('createAdrLinkClickHandler', () => {
     expect(event.defaultPrevented).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
     remove();
-  });
-});
-
-describe('rewriteAdrAnchorHrefs', () => {
-  function anchor(href: string): HTMLAnchorElement {
-    const a = document.createElement('a');
-    a.setAttribute('href', href);
-    return a;
-  }
-
-  afterEach(() => {
-    document.body.innerHTML = '';
-  });
-
-  it('rewrites relative and adr:// references to the SPA route', () => {
-    const relative = anchor(`some-slug_${UUID}.md`);
-    const canonical = anchor(`adr://${UUID}/canonical.md`);
-    const container = document.createElement('div');
-    container.append(relative, canonical);
-    document.body.appendChild(container);
-
-    rewriteAdrAnchorHrefs(container);
-
-    expect(relative.getAttribute('href')).toBe(`/adrs/${UUID}_some-slug`);
-    expect(relative.getAttribute('title')).toBe(`/adrs/${UUID}_some-slug`);
-    expect(canonical.getAttribute('href')).toBe(`/adrs/${UUID}_canonical`);
-    expect(canonical.getAttribute('title')).toBe(`/adrs/${UUID}_canonical`);
-  });
-
-  it('leaves external, anchor, and unknown links untouched', () => {
-    const external = anchor('https://example.com/a.md');
-    const hash = anchor('#heading');
-    const unknown = anchor('missing.md');
-    const container = document.createElement('div');
-    container.append(external, hash, unknown);
-    document.body.appendChild(container);
-
-    rewriteAdrAnchorHrefs(container);
-
-    expect(external.getAttribute('href')).toBe('https://example.com/a.md');
-    expect(hash.getAttribute('href')).toBe('#heading');
-    expect(unknown.getAttribute('href')).toBe('missing.md');
   });
 });

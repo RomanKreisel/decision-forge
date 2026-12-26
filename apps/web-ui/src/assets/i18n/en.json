@@ -551,7 +551,6 @@
     "close": "Close chat",
     "clear": "Clear conversation",
     "clearTitle": "Clear conversation?",
-    "clearedNotice": "Conversation cleared.",
     "placeholder": "Ask or request a change…",
     "send": "Send message",
     "cancel": "Cancel the running request",

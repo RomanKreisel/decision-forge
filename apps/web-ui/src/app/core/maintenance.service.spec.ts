@@ -63,16 +63,11 @@ describe('MaintenanceService', () => {
     return vi.mocked(globalThis.fetch).mock.calls.map(([input]) => input as unknown as Request);
   }
 
-  it('loads the inventory and reports per-scope counts and bytes', async () => {
+  it('loads the inventory', async () => {
     await service.load();
 
     expect(service.error()).toBeNull();
     expect(service.status()).toEqual(status);
-    expect(service.scopeCount('cache')).toBe(3);
-    expect(service.scopeBytes('cache')).toBe(1024);
-    expect(service.scopeCount('orphans')).toBe(1);
-    expect(service.scopeCount('missing' as never)).toBe(0);
-    expect(service.scopeBytes('missing' as never)).toBe(0);
   });
 
   it('reports a stable error key when the inventory cannot be loaded', async () => {

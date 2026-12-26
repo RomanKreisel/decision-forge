@@ -141,14 +141,6 @@ func (chain *Chain) aggregateRecord() *Record {
 	return &chain.Records[0]
 }
 
-// currentContent is the on-disk content this change set was recorded against.
-func (chain *Chain) currentContent() string {
-	if record := chain.aggregateRecord(); record != nil {
-		return record.PostContent
-	}
-	return chain.AcceptedContent
-}
-
 // recomputeAggregate refreshes the record's blocks and stats from an accepted
 // baseline and the current content. It keeps the chain's single-record shape.
 func (chain *Chain) recomputeAggregate(accepted, current string) error {
@@ -442,11 +434,4 @@ func recordBlocks(chain *Chain) []Block {
 		return record.Blocks
 	}
 	return nil
-}
-
-// ensureLayout folds an old chain before it is used.
-func ensureLayout(chain *Chain) {
-	if chain != nil && chain.LayoutVersion < ChangeSetLayoutVersion {
-		migrateChain(chain)
-	}
 }

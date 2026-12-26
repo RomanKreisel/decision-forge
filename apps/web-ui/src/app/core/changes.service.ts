@@ -227,7 +227,6 @@ export class ChangesService {
     } finally {
       this.busySignal.set(null);
     }
-    this.dataRefresh.notifyChangesChange();
     await this.load();
     // load() clears the error on success; keep the partial-revert warning so
     // the user sees which conflicts remain. A load failure keeps its own error.
@@ -285,7 +284,6 @@ export class ChangesService {
     } finally {
       this.busySignal.set(null);
     }
-    this.dataRefresh.notifyChangesChange();
     await this.load();
     this.notifyAdrWrites(affected);
     return true;

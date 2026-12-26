@@ -30,7 +30,7 @@ func TestADRPageMetaDescriptionSkipsHeadings(t *testing.T) {
 }
 
 func TestMetaDescriptionTruncatesAtWordBoundary(t *testing.T) {
-	got := metaDescription("", strings.Repeat("decision ", 30))
+	got := metaDescription(strings.Repeat("decision ", 30))
 	if runes := []rune(got); len(runes) > 160 {
 		t.Fatalf("meta description length = %d, want <= 160", len(runes))
 	}
@@ -43,10 +43,10 @@ func TestMetaDescriptionTruncatesAtWordBoundary(t *testing.T) {
 			t.Fatalf("meta description truncated mid-word: %q", got)
 		}
 	}
-	if got := metaDescription("", "  short \n\n text  "); got != "short text" {
+	if got := metaDescription("  short \n\n text  "); got != "short text" {
 		t.Fatalf("short meta description = %q", got)
 	}
-	if got := metaDescription("", strings.Repeat("x", 200)); len([]rune(got)) != 160 || !strings.HasSuffix(got, "…") {
+	if got := metaDescription(strings.Repeat("x", 200)); len([]rune(got)) != 160 || !strings.HasSuffix(got, "…") {
 		t.Fatalf("unbroken meta description length = %d, value = %q", len([]rune(got)), got)
 	}
 }

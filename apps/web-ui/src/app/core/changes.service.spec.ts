@@ -209,11 +209,11 @@ describe('ChangesService', () => {
     vi.mocked(globalThis.fetch).mockImplementation(handler as typeof fetch);
     await service.load();
     vi.mocked(globalThis.fetch).mockClear();
-    const changesBefore = refresh.changesRevision();
+    const adrsBefore = refresh.adrRevision();
 
     await expect(service.keep('rec-1')).resolves.toBe(true);
     expect(service.busy()).toBeNull();
-    expect(refresh.changesRevision()).toBeGreaterThan(changesBefore);
+    expect(refresh.adrRevision()).toBeGreaterThan(adrsBefore);
     expect(refresh.changedAdrIds().has('adr-1')).toBe(true);
     expect(requests().some((request) => request.method === 'POST' && request.url.endsWith('/api/ai/changes/rec-1/keep'))).toBe(true);
 
@@ -259,7 +259,7 @@ describe('ChangesService', () => {
     [500, 'errors.chat.revertFailed'],
   ])('maps a failed mutation (%s) to %s without refreshing', async (status, key) => {
     const refresh = TestBed.inject(DataRefreshService);
-    const changesBefore = refresh.changesRevision();
+    const adrsBefore = refresh.adrRevision();
     vi.mocked(globalThis.fetch).mockResolvedValue(
       mockFetchResponse({ detail: 'failed' }, { ok: false, status }),
     );
@@ -268,7 +268,7 @@ describe('ChangesService', () => {
 
     expect(service.error()).toBe(key);
     expect(service.busy()).toBeNull();
-    expect(refresh.changesRevision()).toBe(changesBefore);
+    expect(refresh.adrRevision()).toBe(adrsBefore);
   });
 
   it('keeps all changes and announces every affected ADR', async () => {
@@ -306,7 +306,7 @@ describe('ChangesService', () => {
 
   it('reports a failed revert-all without refreshing', async () => {
     const refresh = TestBed.inject(DataRefreshService);
-    const changesBefore = refresh.changesRevision();
+    const adrsBefore = refresh.adrRevision();
     vi.mocked(globalThis.fetch).mockResolvedValue(
       mockFetchResponse({ detail: 'failed' }, { ok: false, status: 500 }),
     );
@@ -315,6 +315,6 @@ describe('ChangesService', () => {
 
     expect(service.error()).toBe('errors.chat.revertFailed');
     expect(service.busy()).toBeNull();
-    expect(refresh.changesRevision()).toBe(changesBefore);
+    expect(refresh.adrRevision()).toBe(adrsBefore);
   });
 });

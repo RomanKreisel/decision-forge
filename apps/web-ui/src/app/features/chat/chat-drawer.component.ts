@@ -749,7 +749,6 @@ export class ChatDrawerComponent {
       return;
     }
     await this.chat.clear();
-    this.transloco.translate('chat.clearedNotice');
   }
 
   protected onScroll(): void {

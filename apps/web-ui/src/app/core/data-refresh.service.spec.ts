@@ -12,17 +12,15 @@ describe('DataRefreshService', () => {
     const service = create();
     expect(service.adrRevision()).toBe(0);
     expect(service.corpusRevision()).toBe(0);
-    expect(service.changesRevision()).toBe(0);
     expect(service.changedAdrIds().size).toBe(0);
   });
 
-  it('announces an external ADR write with its changed ids and bumps change state', () => {
+  it('announces an external ADR write with its changed ids', () => {
     const service = create();
 
     service.notifyAdrWrite(['adr-1', 'adr-2']);
 
     expect(service.adrRevision()).toBe(1);
-    expect(service.changesRevision()).toBe(1);
     expect(service.corpusRevision()).toBe(0);
     expect([...service.changedAdrIds()]).toEqual(['adr-1', 'adr-2']);
   });
@@ -37,16 +35,6 @@ describe('DataRefreshService', () => {
     expect([...service.changedAdrIds()]).toEqual(['adr-2']);
   });
 
-  it('bumps only the change revision for journal updates', () => {
-    const service = create();
-
-    service.notifyChangesChange();
-
-    expect(service.changesRevision()).toBe(1);
-    expect(service.adrRevision()).toBe(0);
-    expect(service.corpusRevision()).toBe(0);
-  });
-
   it('bumps only the corpus revision for watcher reports', () => {
     const service = create();
 
@@ -54,6 +42,5 @@ describe('DataRefreshService', () => {
 
     expect(service.corpusRevision()).toBe(1);
     expect(service.adrRevision()).toBe(0);
-    expect(service.changesRevision()).toBe(0);
   });
 });

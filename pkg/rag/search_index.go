@@ -126,20 +126,17 @@ func (s *Service) searchWithBreakdown(ctx context.Context, query string, statuse
 	breakdown.ProviderEmbed += time.Since(embedStart)
 	if err != nil {
 		index.entries = validEntries
-		index.rebuildByID()
 		index.loaded = true
 		return nil, fmt.Errorf("embed query: %w", err)
 	}
 	if len(queryVectors) != 1 {
 		sortVectorEntries(index.entries)
-		index.rebuildByID()
 		index.loaded = true
 		return nil, errors.New("embedding provider returned an incomplete vector batch")
 	}
 	queryVector := queryVectors[0]
 	if !validVector(queryVector) {
 		sortVectorEntries(index.entries)
-		index.rebuildByID()
 		index.loaded = true
 		return nil, errors.New("embedding provider returned an invalid query vector")
 	}
@@ -162,7 +159,6 @@ func (s *Service) searchWithBreakdown(ctx context.Context, query string, statuse
 		}
 		if len(mismatchedResident) > 0 {
 			index.entries = kept
-			index.rebuildByID()
 		}
 	}
 	if len(mismatchedResident) > 0 {
@@ -171,7 +167,6 @@ func (s *Service) searchWithBreakdown(ctx context.Context, query string, statuse
 			markdown, readErr := fsutil.ReadCorpusFileWithinRoot(s.adrDir, doc.Path)
 			if readErr != nil {
 				sortVectorEntries(index.entries)
-				index.rebuildByID()
 				index.loaded = true
 				return nil, fmt.Errorf("read ADR file %s: %w", filepath.Base(doc.Path), readErr)
 			}
@@ -186,7 +181,6 @@ func (s *Service) searchWithBreakdown(ctx context.Context, query string, statuse
 			return nil, fmt.Errorf("embed changed ADRs: %w", embedErr)
 		}
 		sortVectorEntries(index.entries)
-		index.rebuildByID()
 	}
 	index.loaded = true
 
@@ -276,13 +270,11 @@ func (s *Service) embedPendingDocuments(ctx context.Context, index *VectorIndex,
 		breakdown.ProviderEmbed += time.Since(embedStart)
 		if err != nil {
 			sortVectorEntries(index.entries)
-			index.rebuildByID()
 			index.loaded = true
 			return err
 		}
 		if len(vectors) != len(batch) {
 			sortVectorEntries(index.entries)
-			index.rebuildByID()
 			index.loaded = true
 			return errors.New("embedding provider returned an incomplete vector batch")
 		}
@@ -290,7 +282,6 @@ func (s *Service) embedPendingDocuments(ctx context.Context, index *VectorIndex,
 			vector := vectors[i]
 			if len(vector) != queryDim || !validVector(vector) {
 				sortVectorEntries(index.entries)
-				index.rebuildByID()
 				index.loaded = true
 				return fmt.Errorf("embedding provider returned an invalid vector for %s", filepath.Base(item.doc.Path))
 			}
@@ -305,7 +296,6 @@ func (s *Service) embedPendingDocuments(ctx context.Context, index *VectorIndex,
 				}
 			}
 		}
-		index.rebuildByID()
 	}
 	return nil
 }
@@ -519,7 +509,6 @@ func (s *Service) prepareIndexLocked(index *VectorIndex, docs []MetadataDocument
 	}
 	sortVectorEntries(valid)
 	index.entries = valid
-	index.rebuildByID()
 	index.loaded = true
 	return valid, missing, sidecarReads, nil
 }

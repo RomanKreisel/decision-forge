@@ -7,6 +7,7 @@ import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
 import { adrDisplayHref } from './adr-link-click';
+import { parseAttachmentPath } from '../../core/adr-reference';
 
 export interface MarkdownRenderOptions {
   /** Hide a leading YAML frontmatter block (template previews). */
@@ -75,18 +76,10 @@ export function stripFrontMatter(markdown: string): string {
   return markdown.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '');
 }
 
-const ATTACHMENT_CANONICAL_RE = /^adr:\/\/attachment\/([0-9a-fA-F-]{36})\/([^/\\]+)$/;
-const ATTACHMENT_RELATIVE_RE = /^attachments\/([0-9a-fA-F-]{36})\/([^/\\]+)$/;
-
 /** Normalizes a canonical or relative attachment destination to the relative
  * on-disk form, or null when the destination is not an attachment. */
 export function normalizeAttachmentPath(destination: string): string | null {
-  const trimmed = destination.trim().replace(/[?#].*$/, '');
-  const canonical = ATTACHMENT_CANONICAL_RE.exec(trimmed);
-  if (canonical !== null) {
-    return `attachments/${canonical[1]}/${canonical[2]}`;
-  }
-  return ATTACHMENT_RELATIVE_RE.test(trimmed) ? trimmed : null;
+  return parseAttachmentPath(destination)?.relative ?? null;
 }
 
 /** Rewrites links to the SPA read route and marks relative attachment images

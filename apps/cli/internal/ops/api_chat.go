@@ -143,7 +143,7 @@ func (h *APIHandler) chatWebSearch() *websearch.Service {
 	}
 	var search websearch.SearchProvider
 	switch cfg.AIWebSearchProvider {
-	case string(websearch.ProviderTavily):
+	case config.WebSearchProviderTavily:
 		if key, ok := h.resolvedWebSearchKey(cfg); ok {
 			search = websearch.NewTavily(key)
 		}
@@ -476,10 +476,10 @@ func (h *APIHandler) Chat(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeChatJSONError(w, http.StatusRequestEntityTooLarge, "request_too_large", "chat request body is too large")
+			api.WriteProblem(w, http.StatusRequestEntityTooLarge, "request_too_large", "chat request body is too large")
 			return
 		}
-		writeChatJSONError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		api.WriteProblem(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
 	wiring, err := h.chatService()
@@ -492,9 +492,9 @@ func (h *APIHandler) Chat(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, chat.ErrRunActive):
-			writeChatJSONError(w, http.StatusConflict, "run_active", "a chat run is already active")
+			api.WriteProblem(w, http.StatusConflict, "run_active", "a chat run is already active")
 		case errors.Is(err, chat.ErrEmptyMessage):
-			writeChatJSONError(w, http.StatusBadRequest, "invalid_request", "message is empty")
+			api.WriteProblem(w, http.StatusBadRequest, "invalid_request", "message is empty")
 		default:
 			// ErrUnavailable and provider-resolution failures surface as the
 			// SSE ADR's "unavailable" notice.
@@ -523,21 +523,15 @@ func writeChatUnavailable(w http.ResponseWriter, stream *bool) {
 		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", chat.EventRunError, payload)
 		return
 	}
-	writeChatJSONError(w, http.StatusServiceUnavailable, "unavailable",
+	api.WriteProblem(w, http.StatusServiceUnavailable, "unavailable",
 		"AI chat is unavailable: enable project AI and configure the provider key")
-}
-
-// writeChatJSONError writes one RFC 9457 problem response (the JSON fallback
-// error shape; streaming runs report errors as run.error SSE events).
-func writeChatJSONError(w http.ResponseWriter, status int, code, message string) {
-	api.WriteProblem(w, status, code, message)
 }
 
 // chatSSE frames the event channel as SSE over POST.
 func (h *APIHandler) chatSSE(w http.ResponseWriter, r *http.Request, events <-chan chat.Event) {
 	flusher, canFlush := w.(http.Flusher)
 	if !canFlush {
-		writeChatJSONError(w, http.StatusInternalServerError, "provider_error", "streaming unsupported")
+		api.WriteProblem(w, http.StatusInternalServerError, "provider_error", "streaming unsupported")
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -584,7 +578,7 @@ func (h *APIHandler) chatJSONFallback(w http.ResponseWriter, events <-chan chat.
 	w.WriteHeader(http.StatusOK)
 	payload, err := json.Marshal(collected)
 	if err != nil {
-		writeChatJSONError(w, http.StatusInternalServerError, "provider_error", err.Error())
+		api.WriteProblem(w, http.StatusInternalServerError, "provider_error", err.Error())
 		return
 	}
 	_, _ = w.Write(payload)

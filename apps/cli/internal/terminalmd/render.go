@@ -20,7 +20,6 @@ const (
 	dim    = "\x1b[2m"
 	italic = "\x1b[3m"
 	cyan   = "\x1b[36m"
-	yellow = "\x1b[33m"
 )
 
 // Options controls one render.
