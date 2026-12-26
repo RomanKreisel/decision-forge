@@ -30,6 +30,10 @@ func newExportSnapshot(projectRoot, adrDir string, cfg *config.Config, entries [
 	if cfg != nil {
 		model = strings.TrimSpace(cfg.EffectiveAISummaryModel())
 	}
+	labelOrder := []string(nil)
+	if cfg != nil {
+		labelOrder = cfg.EffectiveLabels()
+	}
 	return &exportSnapshot{
 		projectRoot: projectRoot,
 		adrDir:      adrDir,
@@ -39,6 +43,7 @@ func newExportSnapshot(projectRoot, adrDir string, cfg *config.Config, entries [
 		paths:       paths,
 		graph:       adr.BuildReferenceGraph(adrs, filenames),
 		model:       model,
+		labelOrder:  labelOrder,
 	}
 }
 

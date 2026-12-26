@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+# Regenerate the project llms.txt index when ADR corpus files are staged.
+if ! git diff --cached --name-only --diff-filter=ACMRD | grep -Eq '^(docs/adr/.*\.md|\.decision-forge/config\.yml)$'; then
+  exit 0
+fi
+
+go run ./apps/cli llms generate --project-root . >/dev/null
+git add -- docs/adr/llms.txt

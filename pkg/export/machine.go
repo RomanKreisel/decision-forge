@@ -9,6 +9,7 @@ import (
 
 	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
+	"github.com/romankreisel/decision-forge/pkg/llms"
 )
 
 type indexLink struct {
@@ -97,17 +98,25 @@ func (g *generator) writeMachine(pages []*adrPage, pageNames map[string]string) 
 		return err
 	}
 
-	var llms strings.Builder
-	fmt.Fprintf(&llms, "# %s\n\n", g.opts.Title)
-	fmt.Fprintf(&llms, "> %d decisions exported from DecisionForge on %s.\n\n", len(pages), g.generatedAt().UTC().Format("2006-01-02"))
+	groups := make([]llms.Group, 0, len(StatusOrder))
 	for _, group := range groupPages(pages) {
-		fmt.Fprintf(&llms, "## %s\n\n", labels(g.opts.Language)["status."+group.Status])
+		entries := make([]llms.Entry, 0, len(group.Items))
 		for _, p := range group.Items {
-			fmt.Fprintf(&llms, "- [%s](adr/%s) — %s\n", p.Title, p.MarkdownName, p.Date)
+			entries = append(entries, llms.Entry{
+				Title:  p.Title,
+				Link:   "adr/" + p.MarkdownName,
+				Date:   p.Date,
+				Labels: llms.OrderLabels(labelNames(p.Labels), g.input.LabelOrder),
+			})
 		}
-		llms.WriteString("\n")
+		groups = append(groups, llms.Group{
+			Heading: labels(g.opts.Language)["status."+group.Status],
+			Entries: entries,
+		})
 	}
-	if err := g.write("llms.txt", []byte(llms.String())); err != nil {
+	infoLine := fmt.Sprintf("%d decisions exported from DecisionForge on %s.", len(pages), g.generatedAt().UTC().Format("2006-01-02"))
+	llmsData := llms.Render(llms.Options{Title: g.opts.Title, InfoLines: []string{infoLine}, Groups: groups})
+	if err := g.write("llms.txt", llmsData); err != nil {
 		return err
 	}
 

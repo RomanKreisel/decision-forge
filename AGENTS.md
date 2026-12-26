@@ -4,6 +4,8 @@ This repository is DecisionForge: a Go CLI/local API plus an Angular SPA for
 Architecture Decision Records. Read the ADRs in `docs/adr/` before changing
 behavior; accepted ADRs are implementation contracts, not background reading.
 
+When working on architecture or behavior, read `docs/adr/llms.txt` first. It lists the current accepted architecture decisions and the records they reference. Only accepted ADRs are binding; follow their links for details.
+
 ## Definition of done
 
 1. Run `npm run check` from the repository root after every non-trivial change

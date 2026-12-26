@@ -53,6 +53,7 @@ type exportSnapshot struct {
 	paths       map[string]string
 	graph       *adr.ReferenceGraph
 	model       string
+	labelOrder  []string
 }
 
 func (h *APIHandler) loadExportSnapshot() (*exportSnapshot, error) {
@@ -86,6 +87,7 @@ func (s *exportSnapshot) input(summaries map[string]exporter.Summary, note strin
 		Summaries:    summaries,
 		SummaryModel: s.model,
 		SummaryNote:  note,
+		LabelOrder:   s.labelOrder,
 	}
 }
 
