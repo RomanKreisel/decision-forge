@@ -439,7 +439,7 @@ async function main() {
       await goto(page, `/adrs/cf9f0b90-b4bc-407c-af6d-fa9c275c8a1c_${mermaidSlug}/edit`);
       await page.locator('[data-testid="editor-markdown"] .cm-content').waitFor({ state: 'visible', timeout: 30_000 });
       await page.getByTestId('editor-markdown').locator('.cm-content').click();
-      await page.keyboard.press('Control+f');
+      await page.keyboard.press('ControlOrMeta+f');
       await page.keyboard.type('flowchart TB');
       await page.keyboard.press('Escape');
       mark('fence');
