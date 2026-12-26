@@ -226,7 +226,7 @@ export const editor = {
       .toBe(true);
     let positioned = false;
     for (let attempt = 0; attempt < 3 && !positioned; attempt++) {
-      await page.keyboard.press(to === 'start' ? 'Control+Home' : 'Control+End');
+      await page.keyboard.press(to === 'start' ? 'ControlOrMeta+Home' : 'ControlOrMeta+End');
       await page.waitForTimeout(100);
       positioned = await host.evaluate((element, target) => {
         const selection = window.getSelection();
@@ -325,23 +325,50 @@ export const editor = {
 
   /**
    * Removes the section starting at the `heading` through the end of the
-   * document. Uses CodeMirror's search to select the heading line, so it works
-   * regardless of the WYSIWYG block structure. Used to drop the default
-   * template's placeholder Relations section, whose `related-adr_<uuid>.md`
-   * links never resolve and keep `adr lint` red.
+   * document by editing the CodeMirror document directly. Keyboard search
+   * shortcuts differ across platforms (Control+f/Control+End on Linux and
+   * Windows, Cmd+f/Cmd+End on macOS) and a mismatch corrupts the document
+   * instead of removing the section. Used to drop the default template's
+   * placeholder Relations section, whose `related-adr_<uuid>.md` links never
+   * resolve and keep `adr lint` red.
    */
   async removeTrailingSection(page: Page, heading: string): Promise<void> {
     await editor.ensureMarkdown(page);
     const host = editor.host(page);
     await host.click();
-    await page.keyboard.press('Control+f');
-    await page.keyboard.type(`## ${heading}`);
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Home');
-    await page.waitForTimeout(100);
-    await page.keyboard.press('Shift+Control+End');
-    await page.waitForTimeout(100);
-    await page.keyboard.press('Delete');
+    await page.evaluate(targetHeading => {
+      const container = document.querySelector('[data-testid="editor-markdown"]') as
+        | (HTMLElement & {
+            __cmView?: {
+              state: { doc: { length: number; toString(): string } };
+              dispatch: (spec: unknown) => void;
+            };
+          })
+        | null;
+      const view = container?.__cmView;
+      if (view === undefined) {
+        throw new Error('CodeMirror view is not available');
+      }
+      const doc = view.state.doc.toString();
+      const marker = `## ${targetHeading}`;
+      const lines = doc.split('\n');
+      let from = -1;
+      let offset = 0;
+      for (const line of lines) {
+        if (line.trimEnd() === marker) {
+          from = offset;
+          break;
+        }
+        offset += line.length + 1;
+      }
+      if (from < 0) {
+        throw new Error(`no section heading "## ${targetHeading}" found`);
+      }
+      view.dispatch({
+        changes: { from, to: view.state.doc.length, insert: '' },
+        selection: { anchor: from },
+      });
+    }, heading);
     await expect(host).not.toContainText(`## ${heading}`, { timeout: 5000 });
   },
 };
