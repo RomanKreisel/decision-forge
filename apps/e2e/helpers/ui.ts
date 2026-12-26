@@ -328,8 +328,8 @@ export const editor = {
    * document by editing the CodeMirror document directly. Keyboard search
    * shortcuts differ across platforms (Control+f/Control+End on Linux and
    * Windows, Cmd+f/Cmd+End on macOS) and a mismatch corrupts the document
-   * instead of removing the section. Used to drop the default template's
-   * placeholder Relations section, whose `related-adr_<uuid>.md` links never
+   * instead of removing the section. Used to drop a template's placeholder
+   * Relations section when present, whose `related-adr_<uuid>.md` links never
    * resolve and keep `adr lint` red.
    */
   async removeTrailingSection(page: Page, heading: string): Promise<void> {
@@ -362,7 +362,9 @@ export const editor = {
         offset += line.length + 1;
       }
       if (from < 0) {
-        throw new Error(`no section heading "## ${targetHeading}" found`);
+        // Templates without this placeholder section need no edit; the
+        // trailing assertion still verifies the section is absent.
+        return;
       }
       view.dispatch({
         changes: { from, to: view.state.doc.length, insert: '' },
