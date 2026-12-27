@@ -9,11 +9,11 @@ You are an expert in TypeScript, Angular, and scalable web application developme
 
 ## Reference Documentation
 
-A snapshot of the canonical Angular documentation is stored in this repo and should be consulted before guessing at APIs, guides, or conventions:
+Consult the official Angular documentation before guessing at APIs, guides, or conventions:
 
-- Index of official guide/cookbook links: `.opencode/references/angular-llms.txt`
+- Index of official guide/cookbook links: https://raw.githubusercontent.com/angular/angular/main/adev/src/llms.txt
 
-Consult this index to locate specific guide pages and their URLs, then read the linked page for authoritative API signatures, usage patterns, and guide content.
+Use this index to locate specific guide pages and their URLs, then read the linked page for authoritative API signatures, usage patterns, and guide content.
 
 ## TypeScript Best Practices
 

@@ -5,6 +5,29 @@ Architecture Decision Records.
 
 When working on architecture or behavior, read `docs/adr/llms.txt` first. It lists the current accepted architecture decisions and the records they reference. Only accepted ADRs are binding; follow their links for details.
 
+## Technology references
+
+Use the official docs before guessing at APIs or conventions. Where a project
+publishes an `llms.txt`, start with it:
+
+- Angular — https://raw.githubusercontent.com/angular/angular/main/adev/src/llms.txt
+  (index of guide links). Official agent skills: https://github.com/angular/skills
+- Mermaid — https://mermaid.js.org/llms.txt
+- Milkdown — https://milkdown.dev/llms.txt
+- Vitest — https://vitest.dev/llms.txt
+- Transloco — https://jsverse.gitbook.io/transloco/llms.txt
+- Prettier — https://prettier.io/llms.txt
+- Node.js — https://nodejs.org/llms.txt
+
+These have no official `llms.txt`; use the official docs:
+
+- Angular Material / CDK — https://material.angular.dev
+- Go — `go doc <pkg>` and https://go.dev/doc/
+- TypeScript — https://www.typescriptlang.org/docs/
+- Playwright — https://playwright.dev/docs/
+- CodeMirror — https://codemirror.net/docs/
+- ESLint — https://eslint.org/docs/latest/
+
 ## Definition of done
 
 1. Run `npm run check` from the repository root after every non-trivial change
