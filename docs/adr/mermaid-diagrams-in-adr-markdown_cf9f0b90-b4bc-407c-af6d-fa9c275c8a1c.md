@@ -20,12 +20,7 @@ labels:
 
 ## Context
 
-ADR bodies frequently describe flows, boundaries, and state machines that are
-clearer as a diagram than as prose or a table. Authors already write Markdown
-and expect the repository copy to stay readable in Git and in ordinary
-editors. A diagram format that stores a rendered binary or an editor-specific
-document would make the source drift from the picture, add binary diffs, and
-break the one-stored-format rule in
+ADR bodies often describe flows, boundaries and state machines. These are often clearer as a diagram than as text or a table. Authors already write Markdown. They expect the repository copy to stay readable in Git and in normal editors. Some diagram formats store a rendered binary or an editor-specific document. That would make the source drift from the picture, add binary diffs, and break the one-stored-format rule in
 [Markdown Source with Live Preview](markdown-source-with-live-preview_def41877-6837-4d16-b345-efc909742307.md).
 
 The two rendering surfaces have different constraints:
@@ -47,8 +42,8 @@ flowchart TB
 
 ## Decision
 
-Mermaid diagrams are authored as an ordinary fenced code block whose info
-string is `mermaid`:
+Authors write Mermaid diagrams as an ordinary fenced code block with the info
+string `mermaid`:
 
 ````markdown
 ```mermaid
@@ -58,8 +53,8 @@ flowchart LR
 ````
 
 The block is stored byte-for-byte in the ADR Markdown. There is no separate
-diagram document, attachment, or database record. Text mode therefore shows
-the fence as text, and the Markdown companion files in a static export keep
+diagram document, attachment or database record. Text mode therefore shows
+the fence as text. The Markdown companion files in a static export keep
 the source.
 
 ### SPA rendering
@@ -76,16 +71,16 @@ the source.
 * Mermaid runs with `securityLevel: 'strict'`. A diagram that cannot be parsed
   stays visible as a code block and shows a localized error message.
 * The renderer follows the app's light/dark preference. Visible diagrams are
-  rendered again when the preference changes; the light and dark Mermaid
-  themes are used respectively.
+  rendered again when the preference changes, using the light and dark Mermaid
+  themes respectively.
 
 ### Static export rendering
 
 * The exporter renders diagrams with the pure Go
   `github.com/zkrebbekx/go-mermaid` package after the HTML sanitizer has run.
   It inserts only SVG produced by that renderer into a
-  `<figure class="df-mermaid">`; author-supplied HTML or SVG is never
-  promoted to trusted output.
+  `<figure class="df-mermaid">`. It never treats author-supplied HTML or SVG
+  as trusted output.
 * The renderer output is checked for script, embedded content, event
   attributes, and unsafe link schemes before insertion. A rejected diagram
   keeps its fenced source and produces a `mermaidRenderFailed` export warning,
@@ -108,10 +103,10 @@ the source.
 
 | Alternative                                                            | Pros                                            | Cons                                                                                                                                  |
 | ---------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Store a rendered SVG or PNG attachment next to the ADR                 | Every viewer shows exactly the exported picture | Duplicates the source, drifts when the diagram changes, binary diffs, and authors need a separate rendering step                      |
-| Render static exports with the official Mermaid CLI or headless Chrome | Closest visual match to the SPA                 | Requires Node and a browser at export time, breaks the standalone exporter, and adds a large external runtime to CI and user machines |
+| Store a rendered SVG or PNG attachment next to the ADR                 | Every viewer shows exactly the exported picture | Duplicates the source; drifts when the diagram changes; binary diffs; authors need a separate rendering step                      |
+| Render static exports with the official Mermaid CLI or headless Chrome | Closest visual match to the SPA                 | Needs Node and a browser at export time; breaks the standalone exporter; adds a large external runtime to CI and user machines |
 | Ship the Mermaid JavaScript bundle with the static site                | One renderer for both surfaces                  | Violates the no-JavaScript and no-third-party-scripts contract; the site would render diagrams only after scripts run                 |
-| Use a custom HTML container such as `<pre class="mermaid">`            | Easy to detect in a browser                     | Not standard Markdown, awkward in text mode and Git, and bypasses the fenced-code model                                               |
+| Use a custom HTML container such as `<pre class="mermaid">`            | Easy to detect in a browser                     | Not standard Markdown; awkward in text mode and Git; bypasses the fenced-code model                                               |
 | Use a WYSIWYG-only diagram node                                        | Rich editing                                    | The stored format would no longer be the Markdown the repository promises                                                             |
 
 ## Consequences

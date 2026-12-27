@@ -18,37 +18,37 @@ labels:
 
 ## Context
 
-DecisionForge's web UI needs reusable, pre-built components for common UI patterns: data tables, forms, tree views for ADR hierarchies, navigation, and dialogs. Building all of these from scratch is not feasible. The chosen library must work well with Angular 17+ Signals, support a modern visual design, and be true open-source software.
+DecisionForge's web UI needs ready-made, reusable components for common UI patterns: data tables, forms, tree views for ADR hierarchies, navigation, and dialogs. Building all of these from scratch is not feasible. The chosen library must work well with Angular 17+ Signals, support a modern visual design, and be true open-source software.
 
-The previous decision to use PrimeNG ([primeng-as-ui-component-library](primeng-as-ui-component-library_3e8c1a24-5b7d-4f91-9e62-1a3b5c7d9e02.md)) is no longer viable because PrimeNG has moved away from being true open-source software, introducing licensing uncertainty.
+The previous decision to use PrimeNG ([primeng-as-ui-component-library](primeng-as-ui-component-library_3e8c1a24-5b7d-4f91-9e62-1a3b5c7d9e02.md)) is no longer workable. PrimeNG no longer counts as true open-source software, which creates licensing uncertainty.
 
-An earlier draft chose NG-ZORRO as the replacement, but that record was never published. This ADR replaces it, recording the actual adopted decision: Angular Material. There is no intermediate superseded record; the line of decisions goes directly from PrimeNG to Angular Material.
+An earlier draft chose NG-ZORRO as the replacement, but that record was never published. This ADR replaces it and records the decision that was actually adopted: Angular Material. There is no intermediate superseded record. The line of decisions goes directly from PrimeNG to Angular Material.
 
 ## Decision
 
 Use **Angular Material** (`@angular/material`) together with the **Angular CDK** (`@angular/cdk`) as the UI component library.
 
-Angular Material is the component library maintained by the Angular team and is the canonical Material Design implementation for Angular. It ships in lockstep with Angular releases, is MIT-licensed, and is built on the CDK, which is already a dependency of DecisionForge's frontend. Its component set covers DecisionForge's current needs (buttons, tables, selects, progress spinners) and its CDK foundation (`cdk-table`, `cdk-tree`, overlay, drag-drop, a11y) provides the building blocks for richer views as the app grows.
+Angular Material is the component library maintained by the Angular team. It is the standard Material Design implementation for Angular. It ships at the same time as Angular releases, is MIT-licensed, and is built on the CDK. The CDK is already a dependency of DecisionForge's frontend. Its components cover DecisionForge's current needs (buttons, tables, selects, progress spinners). Its CDK base (`cdk-table`, `cdk-tree`, overlay, drag-drop, a11y) provides the building blocks for richer views as the app grows.
 
 ## Alternatives Considered
 
 | Alternative | Pros | Cons |
 |---|---|---|
-| NG-ZORRO (Ant Design of Angular) | 60+ components including tree, table, markdown; consistent Ant Design spec; MIT license; actively maintained by Alibaba with regular releases | Third-party project that tracks Angular majors on its own release cadence and lags each Angular major; larger API surface and an opinionated Ant Design visual identity |
-| PrimeNG | 100+ components including tree, markdown, splitter, rich tables | No longer true open-source software — licensing concerns; API churn between major versions; heavier defaults leading to bundle bloat risk |
+| NG-ZORRO (Ant Design of Angular) | 60+ components including tree, table, markdown; consistent Ant Design spec; MIT license; actively maintained by Alibaba with regular releases | Third-party project that follows Angular major releases on its own schedule and lags each Angular major; larger API surface and a fixed Ant Design visual identity |
+| PrimeNG | 100+ components including tree, markdown, splitter, rich tables | No longer true open-source software — licensing concerns; frequent API changes between major versions; heavier defaults that risk bundle bloat |
 
 ## Consequences
 
 ### Positive
 
-- **Official Angular team support, lockstep releases.** Material and the CDK are shipped by the same team that ships Angular, so compatibility with every Angular major is guaranteed on day one. There is no waiting on a third party to catch up after an Angular upgrade.
-- **Signals-first, zoneless-ready.** Material's components are being rewritten to be Signals-native and are aligned with Angular's push toward zoneless change detection, keeping DecisionForge's Signals-based architecture clean and avoiding zone-based reactivity patterns carried over from older libraries.
-- **Less third-party churn, lower maintenance burden.** As a solo-developer open-source project, adopting the library that is part of the Angular umbrella removes one independent breaking-change cadence to track. The CDK is already a dependency, so no additional foundation layer is introduced.
+- **Official Angular team support, lockstep releases.** The same team that ships Angular ships Material and the CDK. Compatibility with every Angular major is therefore guaranteed on day one. There is no waiting for a third party to catch up after an Angular upgrade.
+- **Signals-first, zoneless-ready.** Material's components are being rewritten to be Signals-native. They align with Angular's move toward zoneless change detection. This keeps DecisionForge's Signals-based architecture clean and avoids zone-based reactivity patterns from older libraries.
+- **Less third-party churn, lower maintenance burden.** This is a solo-developer open-source project. Adopting the library that is part of the Angular project removes one independent breaking-change schedule to track. The CDK is already a dependency, so no new foundation layer is added.
 
 ### Negative
 
-- Fewer rich components than NG-ZORRO or PrimeNG — no built-in tree table, no markdown viewer, no splitter. These are not needed today, and `cdk-tree` plus a standalone markdown rendering library cover the future tree/markdown case, but some bespoke assembly will be required when those needs arrive.
-- The Material Design look is recognizable; apps built with the defaults tend to look similar. Theming is possible (Material 3 token system) but requires deliberate effort to differentiate.
+- Fewer rich components than NG-ZORRO or PrimeNG — no built-in tree table, no markdown viewer, no splitter. These are not needed today. `cdk-tree` plus a standalone markdown rendering library cover the future tree/markdown case, but some custom assembly will be required when those needs arrive.
+- The Material Design look is recognizable. Apps built with the defaults tend to look similar. Theming is possible (Material 3 token system), but it takes deliberate effort to make an app look different.
 
 ### Neutral
 

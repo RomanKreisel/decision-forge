@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Adds OpenCode as the second named AI provider. Corrects the generic-endpoint claim in the own-agent-loop ADR: provider changes are named presets, not arbitrary configuration. Amended 2026-12-02: keys may be stored for a staged provider before Save; the OpenCode session header covers non-chat completions with content-scoped IDs; connection-test, preview, and semantic-search failures expose sanitized reasons.
+  This record adds OpenCode as the second named AI provider. It corrects the generic-endpoint claim in the own-agent-loop ADR: provider changes are named presets, not arbitrary configuration. Amended 2026-12-02: keys may be stored for a staged provider before Save. The OpenCode session header covers non-chat completions with content-scoped IDs. Connection-test, preview, and semantic-search failures show sanitized reasons.
 labels:
   - Technology
   - AI
@@ -19,11 +19,11 @@ labels:
 
 ## Context
 
-DecisionForge talks to an OpenAI-compatible chat-completions endpoint so that its own agent loop, tool registry, write guard, cost cap, and timeout govern every AI feature. The only shipped provider was OpenRouter. Users who already pay for OpenCode (formerly SST/OpenCode) want to use that subscription instead of maintaining a second account and key.
+DecisionForge talks to an OpenAI-compatible chat-completions endpoint. Its own agent loop, tool registry, write guard, cost cap and timeout govern every AI feature. The only shipped provider was OpenRouter. Some users already pay for OpenCode (formerly SST/OpenCode). They want to use that subscription instead of keeping a second account and key.
 
-OpenCode exposes an OpenAI-compatible inference API. Its model IDs are bare (`gpt-6-luna`, not `openai/gpt-6-luna`), its base URL depends on the plan (pay-as-you-go or Go), and its Go plan requires a stable per-session header for routing and prompt caching. Its model catalog, pricing metadata, and free-tier policy differ from OpenRouter: free chat models are served only inside the OpenCode client and return HTTP 403 to every other client. Using a live catalog and failing closed is therefore mandatory.
+OpenCode exposes an OpenAI-compatible inference API. Its model IDs are bare (`gpt-6-luna`, not `openai/gpt-6-luna`). Its base URL depends on the plan (pay-as-you-go or Go). Its Go plan requires a stable per-session header for routing and prompt caching. Its model catalog, pricing metadata and free-tier policy differ from OpenRouter. Free chat models are served only inside the OpenCode client and return HTTP 403 to every other client. A live catalog and fail-closed behavior are therefore mandatory.
 
-The accepted own-agent-loop ADR claimed that "any OpenAI-compatible endpoint works without code changes." That claim was never true: the provider list was `openrouter,fake`, the catalog parser was OpenRouter-shaped, and the key account fell back to `openrouter`. A named preset keeps the one-binary, own-loop contract while acknowledging that catalogs, headers, pricing, and error labels are provider-specific maintenance surface.
+The accepted own-agent-loop ADR claimed that "any OpenAI-compatible endpoint works without code changes." That claim was never true. The provider list was `openrouter,fake`. The catalog parser was built for OpenRouter. The key account fell back to `openrouter`. A named preset keeps the one-binary, own-loop contract. It also recognizes that catalogs, headers, pricing and error labels must be maintained per provider.
 
 ## Decision
 
@@ -41,8 +41,8 @@ OpenCode becomes a **second named AI provider** alongside OpenRouter. The projec
 ### Credentials
 
 - The keychain service remains `decisionforge`; the account is the provider. OpenCode therefore uses account `opencode`; pay-as-you-go and Go share that key.
-- An empty `ai_provider` is meaningful: AI is unavailable and, with no explicit provider, no provider key is read. The former implicit OpenRouter fallback is removed.
-- Switching providers does not delete the other provider's key. Key endpoints accept an explicit provider so Settings can store a key for a staged provider before the provider change is saved; without an explicit provider they use the configured provider and reject writes when none is chosen.
+- An empty `ai_provider` has a meaning: AI is unavailable. With no explicit provider, no provider key is read. The former implicit OpenRouter fallback is removed.
+- Switching providers does not delete the other provider's key. Key endpoints accept an explicit provider, so Settings can store a key for a staged provider before the provider change is saved. Without an explicit provider, they use the configured provider and reject writes when none is chosen.
 
 ### Wire client and adapters
 
@@ -63,13 +63,13 @@ OpenCode becomes a **second named AI provider** alongside OpenRouter. The projec
 
 ### Feature parity
 
-- Chat, compaction, summaries, previews, semantic-search rerank/answer, embeddings, and the static-site summary generation all use the selected provider and its effective models. When an effective model is empty, the feature reports an unavailable state rather than guessing a model.
+- Chat, compaction, summaries, previews, semantic-search rerank/answer, embeddings, and the static-site summary generation all use the selected provider and its effective models. When an effective model is empty, the feature reports an unavailable state instead of guessing a model.
 - Feature failures are visible: an ADR-preview failure renders its server reason in the preview card, and semantic search shows the sanitized fallback reason (configuration, network, or model output) beside the keyword results instead of only a generic notice.
 - AI remains opt-in and fails closed when the provider, plan, key, or model is missing.
 
 ### Connection tests and status
 
-- Two explicit connection tests use saved values only: "Check credentials" performs an authenticated catalog call (no token spend) and "Test chat completion" sends a tiny non-streaming completion with the effective chat model. A 2xx completion with at least one choice is success even when the model spends the small token budget on reasoning and returns no text. Failures classify auth, entitlement/catalog-scope, model, network, and provider errors, and a details dialog shows the sanitized HTTP status and provider reason without exposing the key.
+- Two explicit connection tests use saved values only. "Check credentials" performs an authenticated catalog call (no token spend). "Test chat completion" sends a tiny non-streaming completion with the effective chat model. A 2xx completion with at least one choice counts as success, even when the model spends the small token budget on reasoning and returns no text. Failures are classified as auth, entitlement/catalog-scope, model, network or provider errors. A details dialog shows the sanitized HTTP status and provider reason without exposing the key.
 - `dfcli ai status` is read-only: it prints provider, plan, key presence, and effective models, never performs a network call, and never prints the key. It exits 0 when AI is unconfigured so scripts can inspect the state.
 
 ## Alternatives Considered

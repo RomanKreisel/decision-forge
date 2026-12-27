@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Supersedes the TOAST UI record. TOAST UI is archived and its WYSIWYG path could not resolve adr:// images without extra work. WYSIWYG is not required; live rendering is.
+  This record replaces the TOAST UI record. TOAST UI is archived. Its WYSIWYG path could not resolve adr:// images without extra work. We do not need WYSIWYG; we need live rendering.
 labels:
   - UX
   - Data
@@ -19,25 +19,25 @@ labels:
 
 ## Context
 
-ADRs are Markdown files. The editing surface must let the user write that Markdown, resolve `adr://` links and attachments while writing, and see the rendered result. The earlier system used a WYSIWYG-capable editor whose custom renderer did not apply in WYSIWYG mode, requiring the editor to be locked to Markdown mode anyway. The library was then archived.
+ADRs are Markdown files. The editor must let the user write that Markdown, resolve `adr://` links and attachments while writing, and see the rendered result. The earlier system used an editor that could do WYSIWYG. Its custom renderer did not work in WYSIWYG mode, so the editor had to be locked to Markdown mode anyway. The library was then archived.
 
-The requirement is therefore narrower than a rich-text editor: reliable source editing plus live rendering of the same Markdown the repository stores.
+The requirement is therefore smaller than a rich-text editor: reliable source editing and live rendering of the same Markdown the repository stores.
 
 ## Decision
 
-DecisionForge uses a **hybrid editor**: structured controls for the metadata and a Markdown editor for the body. The body has one stored representation — the Markdown document — and two interchangeable writing surfaces over it: **CodeMirror 6** for Markdown source with a live preview, and **Milkdown/Crepe** for WYSIWYG. The writing surface is a per-user preference, not a document property, and there is no separate rich-text document model. Reading, editing, and chat share one static remark/rehype renderer.
+DecisionForge uses a **hybrid editor**: structured controls for the metadata and a Markdown editor for the body. The body has one stored form: the Markdown document. Two writing surfaces can edit it: **CodeMirror 6** for Markdown source with a live preview, and **Milkdown/Crepe** for WYSIWYG. The writing surface is a per-user preference, not a document property. There is no separate rich-text document model. Reading, editing and chat share one static remark/rehype renderer.
 
 ### Read view and edit view
 
-- Reading lives at `/adrs/<uuid>_<slug>`; it renders the title, status, date, role-member count, the Markdown body, and a collapsed metadata block with notes, role groups, and the ID. Editing lives at `/adrs/<uuid>_<slug>/edit`; creation lives at `/adrs/new`. There are no legacy `/edit/...` routes.
-- The read view is the destination after saving and the target of `adr://` links and AI chat citations, so a link always opens the document rather than an editor.
-- The edit view summarizes metadata in a compact bar and moves the metadata controls into a right-side details drawer, giving the editor the full width instead of a permanent sidebar.
+- The read view lives at `/adrs/<uuid>_<slug>`. It shows the title, status, date, role-member count, the Markdown body, and a collapsed metadata block with notes, role groups and the ID. Editing lives at `/adrs/<uuid>_<slug>/edit`, and creation lives at `/adrs/new`. There are no legacy `/edit/...` routes.
+- The read view is the destination after saving and the target of `adr://` links and AI chat citations, so a link always opens the document, not an editor.
+- The edit view shows a summary of the metadata in a compact bar. It moves the metadata controls into a right-side details drawer. This gives the editor the full width instead of a permanent sidebar.
 
 ### Frontmatter form
 
 - Frontmatter fields are edited through structured controls, not raw YAML: status, date, superseded-by, notes, and the three MADR role lists.
-- The **title lives in the Markdown document**. The editor edits the complete document after the frontmatter, beginning with the single H1 line (`# <title>`); the form derives the title from that H1 on save. There is no separate title control.
-- Structured controls keep types honest: the date picker emits `YYYY-MM-DD`, the status select offers only valid statuses, and the superseded-by autocomplete inserts a canonical `adr://` reference.
+- The **title lives in the Markdown document**. The editor edits the complete document after the frontmatter, starting with the single H1 line (`# <title>`). On save, the form takes the title from that H1. There is no separate title control.
+- Structured controls keep the types correct: the date picker emits `YYYY-MM-DD`, the status select offers only valid statuses, and the superseded-by autocomplete inserts a canonical `adr://` reference.
 - Role members are edited as a list, so the YAML shape cannot be broken by hand.
 - Every field maps to a lint finding; findings are shown next to the control that caused them.
 
@@ -45,10 +45,10 @@ DecisionForge uses a **hybrid editor**: structured controls for the metadata and
 
 - The document is edited as Markdown. The form never shows the frontmatter YAML; the editable document begins with the H1 title line.
 - The read view and chat render Markdown through the same shared remark/rehype pipeline as the editor preview.
-- The writing surface is chosen by one explicit preference (`editorMode` in the project UI state): **Markdown** uses CodeMirror 6 with a live preview, **WYSIWYG** uses Milkdown/Crepe. The default is WYSIWYG. The preference is set only by the editor's surface toggle; Settings does not expose it, and there is no library-internal mode switch. Both surfaces edit the same Markdown and are serialized back to it.
-- The Markdown surface shows CodeMirror and the preview side by side at `>=1200px`. Below that it uses Write/Preview tabs, persisted as `editorTab` in the project UI state. Both preferences live in `ui-state.yml` in the OS user config directory keyed by `project_id` and are read and written through `/api/ui-state`; they are per-user, not document state, and survive navigation, reloads, and a new `dfcli web` session.
+- One explicit preference chooses the writing surface (`editorMode` in the project UI state). **Markdown** uses CodeMirror 6 with a live preview. **WYSIWYG** uses Milkdown/Crepe. The default is WYSIWYG. Only the editor's surface toggle sets this preference; Settings does not expose it. There is no library-internal mode switch. Both surfaces edit the same Markdown and serialize back to it.
+- The Markdown surface shows CodeMirror and the preview side by side at `>=1200px`. Below that, it uses Write/Preview tabs, saved as `editorTab` in the project UI state. Both preferences live in `ui-state.yml` in the OS user config directory, keyed by `project_id`. They are read and written through `/api/ui-state`. They are per-user, not document state, and survive navigation, reloads and a new `dfcli web` session.
 - Crepe keeps its toolbar, slash menu, block-edit handles, link tooltip, tables, and image block. The full UI is themed with the app's Material 3 tokens in light and dark.
-- Milkdown/Crepe uses the same CommonMark/GFM schema as the static renderer. Raw HTML and `<!-- ... -->` comments round-trip through WYSIWYG editing, including the ADR template's guidance comments.
+- Milkdown/Crepe uses the same CommonMark/GFM schema as the static renderer. Raw HTML and `<!-- ... -->` comments keep their form through WYSIWYG editing, including the ADR template's guidance comments.
 - An untouched save writes the original Markdown bytes. The editor emits changes only after real user interaction; edited documents may be normalized by the serializer.
 - The preview and read view resolve `adr://` links and relative attachment paths exactly like the editor.
 - Saving stores plain Markdown with relative attachment paths and relative ADR links. Editor-specific artifacts are never written; a `blob:` URL is never serialized.
@@ -58,7 +58,7 @@ DecisionForge uses a **hybrid editor**: structured controls for the metadata and
 
 **2026-12-05 — attachment links and folders.** The preview and read view
 resolve both `attachments/<adr-uuid>/<name>` and
-`adr://attachment/<adr-uuid>/<name>`. Images render inline; non-image
+`adr://attachment/<adr-uuid>/<name>`. Images render inline. Non-image
 attachments download through the authenticated client. The attachments panel
 inserts the relative path, and a rename rewrites existing body references. See
 [Attachments Per ADR Folder](attachments-per-adr-folder_00b7d0f3-6e05-489c-81ed-29d0f63c197a.md).
@@ -80,12 +80,12 @@ The read view and the editor preview share one renderer, so attachment images an
 
 | Alternative | Pros | Cons |
 |-------------|------|------|
-| Structured metadata form plus CodeMirror source and Milkdown/Crepe WYSIWYG over stored Markdown (chosen) | Valid YAML by construction; precise field validation; one stored format; source and rendered editing; raw HTML/comments preserved | Two editor libraries; serializer normalization on edited saves; custom nodes for HTML and attachment image URLs |
-| Markdown-source-only editor with live preview | Zero risk of WYSIWYG data loss; explicit Markdown | Word-like authors must read source while writing; preview is separate from the cursor |
-| Toast UI editor | One library supplied source and WYSIWYG | Same old toolbar/UX; archived upstream; weak HTML round-trip and theming |
+| Structured metadata form plus CodeMirror source and Milkdown/Crepe WYSIWYG over stored Markdown (chosen) | Valid YAML by design; precise field validation; one stored format; source and rendered editing; raw HTML/comments preserved | Two editor libraries; serializer normalization on edited saves; custom nodes for HTML and attachment image URLs |
+| Markdown-source-only editor with live preview | Zero risk of WYSIWYG data loss; explicit Markdown | Word-like authors must read source while writing; the preview is separate from the cursor |
+| Toast UI editor | One library supplied source and WYSIWYG | The same old toolbar/UX; archived upstream; weak HTML round-trip and theming |
 | CodeMirror 6 source editor alone | Small, maintained, excellent Markdown mode | No rendered editing surface |
 | Milkdown/Crepe WYSIWYG as the storage model | Rich editing | A rich model contradicts the stored Markdown; data-loss risk; Markdown becomes an export format |
-| TipTap | Popular rich-text toolkit | Rich-text first; Markdown is an extension; wrong shape |
+| TipTap | Popular rich-text toolkit | Rich-text first; Markdown is an extension; not the right fit |
 | Render only on save | Simplest | Loses live rendering, which is the actual requirement |
 
 ## Consequences
@@ -94,7 +94,7 @@ The read view and the editor preview share one renderer, so attachment images an
 
 - The stored document is always the Markdown the user sees in Git, regardless of the writing surface.
 - The structured form cannot produce invalid frontmatter, so YAML syntax errors are not a user-facing failure mode.
-- The title and H1 cannot drift apart because there is only one heading: the one in the document.
+- The title and H1 cannot drift apart because there is only one heading, the one in the document.
 - `adr://` and attachment resolution happen in one renderer used by read view, preview, and AI output.
 - There is no rich-text document model, so switching surfaces cannot change or lose the file's content.
 - Reading and editing are separate: links and citations open a document, and metadata never crowds the editor.
@@ -109,7 +109,7 @@ The read view and the editor preview share one renderer, so attachment images an
 - The WYSIWYG surface depends on the editor library serializing to the same Markdown the repository stores; edited documents may be normalized.
 - Raw HTML and attachment images require custom Milkdown nodes/URL proxying, which must be tested on every library upgrade.
 - Metadata and body live in one form but are visually split, so a change in the drawer may be less obvious than one in the body.
-- Users who expect a permanent sidebar for metadata will need the drawer instead.
+- Users who expect a permanent sidebar for metadata must use the drawer instead.
 
 ### Neutral
 

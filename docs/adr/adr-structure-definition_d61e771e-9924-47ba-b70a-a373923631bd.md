@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Supersedes the legacy structure definition and the filename-based cross-ADR linking rules. Existing ADRs are migrated to this structure during the corpus cleanup; the template and the linter are derived artifacts and must follow this record.
+  This record replaces the legacy structure definition and the filename-based cross-ADR linking rules. Existing ADRs move to this structure during the corpus cleanup. The template and the linter are derived from this record and must follow it.
 labels:
   - Technology
   - Data
@@ -19,13 +19,13 @@ labels:
 
 ## Context
 
-DecisionForge stores every architectural decision as a Markdown file in the project repository. The legacy corpus defined a frontmatter schema with a `title` field, organization-scoped links, and filename-only references. This design changes three foundations at once:
+DecisionForge stores every architectural decision as a Markdown file in the project repository. The legacy corpus defined a frontmatter schema with a `title` field, organization-scoped links, and filename-only references. This design changes three basic assumptions at once:
 
 - A project has exactly one ADR corpus and no organization layer.
-- The title becomes a single H1 line in the Markdown body, so the body is the readable document in any editor, on GitHub, and in the rendered SPA.
-- References become location-independent `adr://` identifiers in the API, while the files on disk keep ordinary relative links in both the body and frontmatter.
+- The title becomes a single H1 line in the Markdown body. The body is then a readable document in any editor, on GitHub, and in the rendered SPA.
+- References become location-independent `adr://` identifiers in the API. The files on disk keep ordinary relative links in both the body and frontmatter.
 
-Without one authoritative definition, the parser, the serializer, the linter, the template, and the AI tools would each grow their own interpretation of the same file. The corpus would drift silently, which is the failure this product exists to prevent.
+Without one authoritative definition, the parser, serializer, linter, template, and AI tools would each develop their own interpretation of the same file. The corpus would drift silently. This is the failure this product exists to prevent.
 
 ## Decision
 
@@ -39,7 +39,7 @@ Every ADR starts with a YAML frontmatter block delimited by `---`. The block con
 |-------|------|----------|-------|
 | `id` | UUID v4 | yes | Immutable. Must equal the UUID in the filename and in every `adr://` reference. |
 | `status` | enum | yes | `proposed`, `accepted`, `deprecated`, `superseded`, or `rejected`. |
-| `supersededBy` | string | conditional | Required and non-empty when `status` is `superseded`; otherwise an empty string. Value is a relative `<slug>_<uuid>.md` filename. |
+| `supersededBy` | string | conditional | Required and non-empty when `status` is `superseded`; otherwise an empty string. The value is a relative `<slug>_<uuid>.md` filename. |
 | `date` | date | yes | ISO 8601 `YYYY-MM-DD`. The date the decision was taken, not the date of the last edit. |
 | `decision-makers` | array | yes | At least one entry with `name` and `email`. Optional per-person `stance` (`agree`, `disagree`, `neutral`). The people who made the decision. |
 | `consulted` | array | no | Entries with `name` and `email`, without `stance`. People consulted before the decision. |
@@ -47,20 +47,20 @@ Every ADR starts with a YAML frontmatter block delimited by `---`. The block con
 | `notes` | string | no | Free text for provenance, supersession notes, or open points. |
 | `labels` | array | no | Optional project-defined labels. Each value must exist in the project taxonomy (see [Project-defined ADR labels](project-defined-adr-labels_df11ab7a-4415-4278-b106-3b4b41c42c38.md)); whitespace is trimmed, case is preserved. |
 
-The three role lists follow MADR 4.0. A person's role is expressed by the list they appear in; there is no per-person role field. Decision-makers may additionally carry an optional `stance` (`agree`, `disagree`, or `neutral`); consulted and informed entries must not set one. At least one decision-maker is required, while `consulted` and `informed` may be empty or omitted.
+The three role lists follow MADR 4.0. A person's role is shown by the list they appear in; there is no per-person role field. Decision-makers may also carry an optional `stance` (`agree`, `disagree`, or `neutral`). Consulted and informed entries must not set one. At least one decision-maker is required. `consulted` and `informed` may be empty or omitted.
 
 > **Amendment 2026-12-07.** The optional `labels` field was added by [Project-defined ADR labels](project-defined-adr-labels_df11ab7a-4415-4278-b106-3b4b41c42c38.md). The rest of this schema is unchanged.
 
-There is **no `title` field**. The title lives in the body so that the file is a complete, readable document without a parser.
+There is **no `title` field**. The title lives in the body, so the file is a complete, readable document without a parser.
 
 ### Title and filename
 
 - The body begins with exactly **one** H1 line: `# <title>`.
 - The H1 is a single line. Multi-line titles are invalid.
-- The filename is `<kebab-title>_<uuid>.md`, where `<kebab-title>` is the H1 title converted to lowercase ASCII kebab case: non-alphanumeric characters become `-`, repeated `-` collapse, and leading/trailing `-` are trimmed.
+- The filename is `<kebab-title>_<uuid>.md`. `<kebab-title>` is the H1 title converted to lowercase ASCII kebab case: non-alphanumeric characters become `-`, repeated `-` collapse, and leading and trailing `-` are trimmed.
 - The `<uuid>` portion equals the frontmatter `id`.
 - The filename, the H1, and the `id` are validated together. Renaming a title through a tool updates the filename and all incoming relative links in the same corpus.
-- Titles are unique across the corpus. They are compared case-insensitively after trimming surrounding whitespace; a duplicate title is a validation error.
+- Titles are unique across the corpus. Titles are compared case-insensitively after trimming surrounding whitespace; a duplicate title is a validation error.
 - The `id` never changes. It is the stable anchor for references, attachments, and history.
 
 ### Body sections
@@ -84,26 +84,20 @@ The following sections are recommended, not mandatory. Authors may add, omit, or
 | Attachment in body | relative path | `attachments/diagram_<adr-uuid>.png` |
 | Attachment in API | `adr://attachment/<name>_<adr-uuid>.<ext>` | `adr://attachment/diagram_<adr-uuid>.png` |
 
-The split is deliberate: Markdown files remain usable in plain editors and on GitHub, while every machine-facing interface uses one location-independent identifier. The API canonicalizes relative body links and `supersededBy` to `adr://` on read and back to relative paths on write.
+The split is deliberate. Markdown files remain usable in plain editors and on GitHub, while every machine-facing interface uses one location-independent identifier. The API converts relative body links and `supersededBy` to `adr://` on read and back to relative paths on write.
 
 ### Attachments
 
 Attachments live in an `attachments/` directory next to the ADR files. The filename is `<descriptive-name>_<adr-uuid>.<ext>`. The UUID belongs to the ADR that owns the attachment. Details of limits, validation, ownership, and serving are defined in the attachment ADR.
 
-**2026-12-05 — per-ADR folder.** Attachments now live in
-`attachments/<adr-uuid>/<descriptive-name>.<ext>`; the folder carries the
-owner and the filename carries no UUID. In bodies the relative form is
-`attachments/<adr-uuid>/<name>.<ext>` and the API form is
-`adr://attachment/<adr-uuid>/<name>.<ext>`. The References table above is
-superseded for attachments. See
-[Attachments Per ADR Folder](attachments-per-adr-folder_00b7d0f3-6e05-489c-81ed-29d0f63c197a.md).
+**2026-12-05 — per-ADR folder.** Attachments now live in `attachments/<adr-uuid>/<descriptive-name>.<ext>`. The folder carries the owner and the filename carries no UUID. In bodies the relative form is `attachments/<adr-uuid>/<name>.<ext>` and the API form is `adr://attachment/<adr-uuid>/<name>.<ext>`. The References table above is superseded for attachments. See [Attachments Per ADR Folder](attachments-per-adr-folder_00b7d0f3-6e05-489c-81ed-29d0f63c197a.md).
 
 ### Encoding and formatting
 
 - Files are UTF-8 without a byte-order mark.
 - Frontmatter uses the field order shown above.
 - The serializer preserves the author's Markdown body except for the normalizations required by this ADR.
-- Editor-driven normalization (for example Markdown serialization after a WYSIWYG edit) is allowed only when the document was actually edited. A read followed by an unchanged write must not alter the file bytes; golden tests enforce this round-trip property.
+- Editor-driven normalization (for example Markdown serialization after a WYSIWYG edit) is allowed only when the document was actually edited. A read followed by an unchanged write must not alter the file bytes. Golden tests enforce this round-trip property.
 
 ### Supersession
 
@@ -113,11 +107,11 @@ A decision is never deleted or rewritten to hide its history. When a decision ch
 
 | Alternative | Pros | Cons |
 |-------------|------|------|
-| Keep `title` in frontmatter | One field for tools to read; no H1 parsing | The file is not readable as a document without a parser; title and body can diverge; duplicates the filename slug |
+| Keep `title` in frontmatter | One field for tools to read; no H1 parsing | The file is not readable as a document without a parser; the title and body can diverge; it duplicates the filename slug |
 | Numeric IDs (`ADR-0001`) | Human-friendly ordering | Requires coordination, is not stable across branches, and conflicts with the UUID-based reference model |
 | UUID-only filenames | No rename handling | Files become unreadable in a directory listing and in Git diffs |
 | Sidecar JSON metadata | Rich typing | Two sources of truth; breaks the "plain Markdown in Git" promise |
-| Filename-only references | Simple relative links | Break on rename and file moves; no location-independent API form |
+| Filename-only references | Simple relative links | Break on rename and file moves; no location-independent form in the API |
 
 ## Consequences
 

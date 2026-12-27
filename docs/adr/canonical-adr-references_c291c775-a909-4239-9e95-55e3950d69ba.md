@@ -19,9 +19,9 @@ labels:
 
 ## Context
 
-A decision record is useful only if it can be linked from other records, from the API, from the SPA, and from AI tool calls. The first system used relative Markdown paths as the primary reference. Those paths break when a title changes, when a file moves, or when the same record is addressed from a different organization directory. The organization layer itself is gone.
+A decision record is useful only if other records, the API, the SPA, and AI tool calls can link to it. The first system used relative Markdown paths as the main reference. Those paths break when a title changes, when a file moves, or when the same record is read from a different organization directory. The organization layer itself is now gone.
 
-What remains is the need for one identifier that survives renames and is independent of the file's current location, plus ordinary relative links so the repository stays readable without the tool.
+One identifier must survive renames and must not depend on the file's current location. Ordinary relative links must also keep working so the repository stays readable without the tool.
 
 ## Decision
 
@@ -35,9 +35,9 @@ adr://attachment/<name>_<adr-uuid>.<ext>
 ```
 
 - `<uuid>` is the ADR's immutable UUID v4.
-- `<kebab-title>` is the title slug used in the filename. It is informational: resolution uses the UUID. A stale slug in a reference is a lint warning, not a broken link.
+- `<kebab-title>` is the title slug used in the filename. It is for information only: lookup uses the UUID. A stale slug in a reference causes a lint warning, not a broken link.
 - The attachment form carries the owning ADR's UUID in the filename, as defined by the attachment ADR.
-- There is no organization, project, or host segment. Those would make the reference location-dependent.
+- There is no organization, project, or host part. Those parts would make the reference depend on location.
 
 **2026-12-05 — attachment form.** The attachment grammar is now
 `adr://attachment/<adr-uuid>/<name>.<ext>` and the on-disk form is
@@ -58,34 +58,27 @@ the table below are superseded; the ADR-reference grammar is unchanged. See
 | Attachment in Markdown body | `attachments/<name>_<adr-uuid>.<ext>` |
 | Attachment in API | `adr://attachment/<name>_<adr-uuid>.<ext>` |
 
-The API canonicalizes relative body links to `adr://` when it returns a document and converts `adr://` back to relative paths when it writes one. The stored Markdown never contains an `adr://` body link, so the file remains readable in GitHub, VS Code, and any Markdown viewer.
+When the API returns a document, it converts relative body links to `adr://`. When it writes a document, it converts `adr://` links back to relative paths. Stored Markdown never contains an `adr://` body link. The file stays readable in GitHub, VS Code, and any Markdown viewer.
 
-The same split applies to frontmatter: the file stores `supersededBy` as a relative `<slug>_<uuid>.md` filename, while API payloads and AI tools use `adr://<uuid>/<slug>.md`. The API converts between the two forms on read and write.
+Frontmatter uses the same split. The file stores `supersededBy` as a relative `<slug>_<uuid>.md` filename. API payloads and AI tools use `adr://<uuid>/<slug>.md`. The API converts between the two forms on read and write.
 
-In the SPA, the slug in `/edit/<uuid>_<slug>` is informational: navigation and lookups use the UUID only, and the form replaces the slug with the current title slug after the ADR loads.
+In the SPA, the slug in `/edit/<uuid>_<slug>` is for information only. Navigation and lookups use only the UUID. After the ADR loads, the form replaces the slug with the current title slug.
 
 ### Resolution and rename
 
 - Resolution looks up the UUID in the current corpus. A missing UUID is a broken reference.
-- Renaming an ADR's title updates its filename and rewrites incoming relative links in the same corpus in one operation. The UUID does not change.
-- Moving a file within the corpus does not invalidate `adr://` references. It does invalidate relative body links; the rename/move operation rewrites them.
-- A reference with the right UUID but a stale slug resolves successfully and is reported as a stale-slug warning.
-- A reference to a superseded ADR remains valid. Tools may surface the supersession, but must not rewrite the link automatically.
-- No network resolution, no registry, and no redirect service. Everything is resolved against the local corpus.
+- When an ADR title is renamed, the system updates its filename and rewrites incoming relative links in the same corpus in one operation. The UUID does not change.
+- Moving a file inside the corpus does not invalidate `adr://` references. It does invalidate relative body links, and the rename/move operation rewrites them.
+- A reference with the correct UUID but a stale slug still resolves. The system reports a stale-slug warning.
+- A reference to a superseded ADR remains valid. Tools may show the supersession, but must not rewrite the link automatically.
+- There is no network resolution, no registry, and no redirect service. Everything resolves against the local corpus.
 
 ### Lint rules
 
 - `referenceTargetNotFound` — the UUID is not in the corpus.
 - `referenceSlugStale` — the UUID exists but the slug no longer matches.
-- `referenceAmbiguous` — the UUID maps to more than one file. This is a corpus-integrity error.
-- **2026-12-03 — self-referencing web URLs.** A body link that uses an
-  HTTP(S), protocol-relative, or root-relative URL containing a UUID from this
-  corpus is reported as `bodyLinkUsesHttpAdrUrl` (warning, auto-fixable). A URL
-  containing more than one corpus UUID is `bodyLinkAmbiguousAdrUrl` (warning,
-  not auto-fixable). Attachment URLs — any web URL with an `attachments` path
-  segment — are not ADR links. Foreign UUIDs are allowed unchanged. This
-  enforces the "HTTP URLs to the local service" rejection in Alternatives
-  Considered.
+- `referenceAmbiguous` — the UUID maps to more than one file. This is a corpus integrity error.
+- **2026-12-03 — self-referencing web URLs.** Suppose a body link uses an HTTP(S), protocol-relative, or root-relative URL that contains a UUID from this corpus. The system reports it as `bodyLinkUsesHttpAdrUrl` (warning, auto-fixable). If a URL contains more than one corpus UUID, the system reports `bodyLinkAmbiguousAdrUrl` (warning, not auto-fixable). Attachment URLs are not ADR links. An attachment URL is any web URL with an `attachments` path segment. UUIDs from other corpora are allowed unchanged. This enforces the rejection of "HTTP URLs to the local service" in Alternatives Considered.
 
 ## Alternatives Considered
 
@@ -109,14 +102,14 @@ In the SPA, the slug in `/edit/<uuid>_<slug>` is informational: navigation and l
 
 ### Negative
 
-- The API must convert between `adr://` and relative paths on every read and write. Golden tests are required to keep the round-trip lossless.
+- The API must convert between `adr://` and relative paths on every read and write. Golden tests must keep the round trip lossless.
 - A custom scheme needs parsing, validation, and error messages.
-- Users can write a correct UUID with a stale slug; the lint warning must be understandable.
+- Users can write a correct UUID with a stale slug. The lint warning must be easy to understand.
 
 ### Neutral
 
-- The slug in the reference is a readability aid, not an identity.
-- Superseded references stay as they are; history is not rewritten.
+- The slug in the reference helps readability. It is not an identity.
+- Superseded references stay as they are. History is not rewritten.
 
 ## Relations
 

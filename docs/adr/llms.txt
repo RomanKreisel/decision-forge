@@ -26,7 +26,7 @@
 - [ADR identity is the frontmatter UUID](adr-identity-is-the-frontmatter-uuid_4b8d2f1a-9c3e-4a6b-8f7d-2e5c1a9b3d40.md) — 2026-11-19 · Data, Reliability
 - [External-writer-safe corpus writes](external-writer-safe-corpus-writes_287a088d-7b11-4f3b-ac14-93ac65536b6f.md) — 2026-11-18 · Technology, Data, Reliability
 - [JSONL Stdio Protocol for `dfcli web`](jsonl-stdio-protocol-for-dfcli-web_0aa42a33-57cd-4dc5-9c8f-1aad56642e43.md) — 2026-11-15 · Technology, Security, UX
-- [Ephemeral Web UI Sessions and Windows Desktop Launch](ephemeral-web-ui-sessions-and-windows-desktop-launch_8a81ae74-fa0d-459b-a5cb-c000db91cf21.md) — 2026-11-14 · Technology, Product, UX
+- [Temporary Web UI Sessions and Windows Desktop Launch](temporary-web-ui-sessions-and-windows-desktop-launch_8a81ae74-fa0d-459b-a5cb-c000db91cf21.md) — 2026-11-14 · Technology, Product, UX
 - [Material 3 design system for the web UI](material-3-design-system-for-the-web-ui_b86227f4-4f78-44bd-9c29-1d6159f61973.md) — 2026-11-09 · Technology, Data, UX
 - [ADR Structure Definition](adr-structure-definition_d61e771e-9924-47ba-b70a-a373923631bd.md) — 2026-10-29 · Technology, Product, Data
 - [Canonical adr:// References](canonical-adr-references_c291c775-a909-4239-9e95-55e3950d69ba.md) — 2026-10-29 · Technology, Product, Data
@@ -42,7 +42,7 @@
 - [Angular Material as UI Component Library](angular-material-as-ui-component-library_a4b8c2d0-1e3f-4a5b-9c7d-8e9f0a1b2c3d.md) — 2026-08-01 · Technology, Operations, UX
 - [AI as a Gated Capability](ai-as-a-gated-capability_a21aed8d-c67f-410e-b380-db6ef15442b1.md) — 2026-07-30 · Product, Data, AI
 - [ETag-Based Optimistic Locking](etag-based-optimistic-locking_c3e71e3f-5a8d-4f2b-8c1e-7d4a8b6f0e32.md) — 2026-06-22 · Technology, Data, Reliability
-- [Domain Boundary for this project are architectural decision records](domain-boundary-for-this-project-are-architectural-decision-records_7cca6cdb-67e7-4fde-b6a0-1ca9bb8b6500.md) — 2026-06-14 · Process, Product, Operations
+- [The Domain Boundary Is Architectural Decision Records](the-domain-boundary-is-architectural-decision-records_7cca6cdb-67e7-4fde-b6a0-1ca9bb8b6500.md) — 2026-06-14 · Process, Product, Operations
 - [CLI Offers the Local Service](cli-offers-the-local-service_1ca8b748-a82e-4a23-8366-1e787956989d.md) — 2026-06-12 · Technology, Data, Security
 - [Transloco for Web UI Translations](transloco-for-web-ui-translations_7ba2e4ec-6224-4649-9758-b1edd3c30db7.md) — 2026-06-12 · Technology, Data, UX
 - [Angular with Signals for Frontend](angular-with-signals-for-frontend_8a0de2ea-df9c-42b1-9d8f-a018989b425f.md) — 2026-05-16 · Technology, Operations, UX
@@ -69,7 +69,7 @@
 - [Organization-based Isolation for ADR Workspaces](organization-based-isolation-for-adr-workspaces_390c7640-c057-409e-b5d8-94404aee87a2.md) — 2026-06-07 · Technology, Product, Data
 - [API Authentication Strategy](api-authentication-strategy_e1dfae11-aeec-44ce-94cf-18f732866c45.md) — 2026-05-17 · Technology, Security, Operations
 - [API Versioning – Date-Based, Per-Endpoint](api-versioning-date-based-per-endpoint_69a24e2c-0d73-49c1-b3de-90c6efd38148.md) — 2026-05-17 · Technology
-- [Database Abstraction Layer for Provider Flexibility](database-abstraction-layer-for-provider-flexibility_15e3e2e8-223d-485d-ba09-a3128442cc79.md) — 2026-05-16 · Technology, Product, Data
+- [Database Abstraction Layer to Allow Changing Providers](database-abstraction-layer-to-allow-changing-providers_15e3e2e8-223d-485d-ba09-a3128442cc79.md) — 2026-05-16 · Technology, Product, Data
 - [LLM Integration for AI-Assisted ADR Workflows](llm-integration-for-ai-assisted-adr-workflows_409ff96c-0592-4ef1-843f-fb1558674b1c.md) — 2026-05-16 · Process, Technology, AI
 - [OpenID Connect Authentication with BFF Pattern](openid-connect-authentication-with-bff-pattern_af5489ce-918b-43cd-ad23-869b2e9bb7d3.md) — 2026-05-16 · Technology, Security, UX
 - [Serverless-First Backend Architecture](serverless-first-backend-architecture_d315dae6-64f2-4bc2-8792-3c59de480764.md) — 2026-05-16 · Technology, Operations

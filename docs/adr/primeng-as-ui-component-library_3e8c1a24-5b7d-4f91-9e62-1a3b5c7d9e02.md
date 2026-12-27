@@ -18,29 +18,29 @@ labels:
 
 ## Context
 
-DecisionForge's web UI needs reusable, pre-built components for common UI patterns: data tables, forms, markdown rendering, tree views for ADR hierarchies, navigation, and dialogs. Building all of these from scratch is not feasible. The chosen library must work well with Angular 17+ Signals, support a modern visual design, and be easy to theme.
+DecisionForge's web UI needs reusable, pre-built components for common UI patterns: data tables, forms, markdown rendering, tree views for ADR hierarchies, navigation, and dialogs. Building all of these from scratch is not practical. The chosen library must work well with Angular 17+ Signals, support a modern visual design, and be easy to theme.
 
 ## Decision
 
 Use **PrimeNG** as the UI component library.
 
-PrimeNG offers the richest component set available for Angular, including markdown viewer, tree tables, advanced data tables, and splitter — all of which map directly to DecisionForge's UI requirements. Its recent versions have strong Signals compatibility, and its theming system (30+ built-in themes, easy palette swaps) provides design flexibility with minimal custom CSS. While PrimeNG has higher API churn than Angular Material, the component coverage and Signals alignment outweigh this risk.
+PrimeNG has the largest component set available for Angular, including markdown viewer, tree tables, advanced data tables, and splitter. All of these map directly to DecisionForge's UI requirements. Its recent versions work well with Signals. Its theming system (30+ built-in themes, easy palette swaps) gives design flexibility with little custom CSS. PrimeNG has more API churn than Angular Material, but its component coverage and Signals support outweigh that risk.
 
 ## Alternatives Considered
 
 | Alternative       | Pros | Cons |
 |-------------------|------|------|
-| Angular Material | Official Google team support; guaranteed compatibility per Angular release; Signals-first components; smaller baseline bundle | Fewer complex components (no tree table, no markdown viewer, no built-in splitter); theming is verbose and requires deep token overrides; all Material apps look similar |
-| PrimeNG          | 100+ components including tree, markdown, splitter, rich tables; deep theming system; Signals-compatible API | API churn between major versions; heavier defaults leading to bundle bloat risk; inconsistent component internals |
+| Angular Material | Official Google team support; guaranteed compatibility per Angular release; Signals-first components; smaller baseline bundle | Fewer complex components (no tree table, no markdown viewer, no built-in splitter); theming takes more code and deep token overrides; all Material apps look similar |
+| PrimeNG          | 100+ components including tree, markdown, splitter, rich tables; deep theming system; Signals-compatible API | API churn between major versions; heavier defaults that can bloat the bundle; inconsistent component internals |
 
 ## Consequences
 
 ### Positive
 
-- Markdown viewer, tree, tree table, and advanced data table available out of the box
+- Markdown viewer, tree, tree table, and advanced data table come built in
 - Deep theming with 30+ built-in themes and easy palette customization
 - Good Signals compatibility in recent PrimeNG versions
-- Rich component library reduces custom UI code significantly
+- The rich component library reduces custom UI code a lot
 
 ### Negative
 
@@ -49,7 +49,7 @@ PrimeNG offers the richest component set available for Angular, including markdo
 
 ### Neutral
 
-- Component-specific knowledge is largely tied to PrimeNG and not directly transferable
+- Knowledge of PrimeNG components is mostly specific to PrimeNG and does not transfer directly
 
 ## Relations
 

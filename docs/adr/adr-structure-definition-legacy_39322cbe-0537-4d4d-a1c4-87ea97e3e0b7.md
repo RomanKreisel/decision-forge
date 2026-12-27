@@ -18,18 +18,18 @@ labels:
 
 ## Context
 
-The project uses Architecture Decision Records (ADRs) to document architectural decisions, as established by [document-architecture-decisions-as-adrs](document-architecture-decisions-as-adrs_abce46a2-9d5b-4121-a64b-286260e63fa0.md). A template at `docs/adr/templates/adr-template.md` provides a starting point for new ADRs, but the structure itself — the frontmatter schema, filename conventions, linking rules, and attachment guidelines — has never been formally defined as a decision.
+The project uses Architecture Decision Records (ADRs) to document architectural decisions, as established by [document-architecture-decisions-as-adrs](document-architecture-decisions-as-adrs_abce46a2-9d5b-4121-a64b-286260e63fa0.md). A template at `docs/adr/templates/adr-template.md` gives a starting point for new ADRs. But no decision has formally defined the structure itself: the frontmatter schema, filename conventions, linking rules, and attachment guidelines.
 
 Without a formal definition:
-- The frontmatter fields lack documented rationale, format constraints, and optionality rules
-- It is unclear whether conventions like filename consistency or link formats are prescribed or merely customary
-- The template can drift from what the linter enforces, and vice versa, with no authoritative reference to resolve the ambiguity
+- The frontmatter fields have no documented rationale, format constraints, or rules for what is optional
+- It is unclear whether conventions like filename consistency or link formats are required or just customary
+- The template can drift from what the linter enforces, and the linter can drift from the template, with no authoritative reference to settle the ambiguity
 
-This ADR is the single source of truth (SPOT) for the ADR structure. The template and the linter are implementations that must conform to this ADR, not the other way around.
+This ADR is the single source of truth (SPOT) for the ADR structure. The template and the linter must follow this ADR; this ADR does not follow them.
 
 ## Decision
 
-All ADRs in the DecisionForge project must conform to the structure defined below. This includes the frontmatter schema, filename convention, markdown section guidance, linking rules, and attachment placement.
+All ADRs in the DecisionForge project must follow the structure defined below. This covers the frontmatter schema, filename convention, markdown section guidance, linking rules, and attachment placement.
 
 ### Frontmatter Schema
 
@@ -40,10 +40,10 @@ Every ADR must begin with a YAML frontmatter block delimited by `---`. The follo
 | `id` | UUID v4 (RFC 4122) | Yes | Must be a valid UUID v4. Immutable once assigned. |
 | `title` | String | Yes | Concise statement of the decision. |
 | `status` | Enum | Yes | One of: `proposed`, `accepted`, `deprecated`, `superseded`, `rejected`. |
-| `supersededBy` | String | Conditional | Required when `status` is `superseded`. Must be empty otherwise. Value is the markdown filename of the superseding ADR (e.g. `my-adr_<uuid>.md`). |
+| `supersededBy` | String | Conditional | Required when `status` is `superseded`. Must be empty otherwise. The value is the Markdown filename of the superseding ADR (e.g. `my-adr_<uuid>.md`). |
 | `date` | Date | Yes | Format: `YYYY-MM-DD` (ISO 8601). Must not be in the future. |
-| `participants` | Array | Yes | At least one entry. Each entry is an object with: `name` (string, required), `email` (string, required, valid email format), `stance` (enum, required: `agree`, `disagree`, or `neutral`). |
-| `notes` | String | No | Free-text for open questions, references, or miscellaneous notes. |
+| `participants` | Array | Yes | At least one entry. Each entry is an object with `name` (string, required), `email` (string, required, valid email format), and `stance` (enum, required: `agree`, `disagree`, or `neutral`). |
+| `notes` | String | No | Free text for open questions, references, or other notes. |
 
 ### Filename Convention
 
@@ -54,18 +54,18 @@ The filename must follow the pattern:
 ```
 
 - **Extension:** `.md` (case-insensitive)
-- **Title portion:** The frontmatter `title` converted to kebab-case (lowercase, non-alphanumeric characters replaced with `-`, leading/trailing `-` trimmed). Must match the result of applying this transformation to the `title` field.
+- **Title portion:** The frontmatter `title` converted to kebab-case (lowercase, non-alphanumeric characters replaced with `-`, leading and trailing `-` trimmed). It must match the result of applying this transformation to the `title` field.
 - **UUID portion:** Must exactly match the frontmatter `id`.
 
-Consistency between the frontmatter and the filename is enforced by the linter and must never be violated.
+The linter enforces consistency between the frontmatter and the filename. This consistency must never be violated.
 
-Re-assigning a new UUID to an ADR is not supported. The UUID is the stable anchor for all cross-references and must remain immutable for the lifetime of the ADR.
+Assigning a new UUID to an ADR is not supported. The UUID is the stable anchor for all cross-references. It must stay immutable for the lifetime of the ADR.
 
 ### Markdown Sections
 
-The following sections are **recommended**, not mandatory. Authors may add, omit, or reorder sections as the decision warrants.
+The following sections are **recommended**, not mandatory. Authors may add, omit, or reorder sections as the decision requires.
 
-- **`## Context`** — Situation motivating the decision. What problem, opportunity, or constraint is being addressed?
+- **`## Context`** — The situation that motivates the decision. What problem, opportunity, or constraint does it address?
 - **`## Decision`** — What was decided and why it was chosen.
 - **`## Alternatives Considered`** — Options that were evaluated but not selected, presented as a table with pros and cons.
 - **`## Consequences`** — Effects of the decision, divided into **Positive**, **Negative**, and **Neutral** subsections.
@@ -97,7 +97,7 @@ Files referenced by an ADR (images, diagrams, supporting documents) must be plac
 <descriptive-name>_<adr-uuid>.<ext>
 ```
 
-The UUID in the attachment filename must match the `id` of the referencing ADR. This ensures attachments remain associated with the correct ADR if the title changes.
+The UUID in the attachment filename must match the `id` of the referencing ADR. This keeps attachments linked to the correct ADR if the title changes.
 
 For example, an ADR with `id: "39322cbe-0537-4d4d-a1c4-87ea97e3e0b7"` may have:
 
@@ -107,24 +107,24 @@ attachments/architecture-diagram_39322cbe-0537-4d4d-a1c4-87ea97e3e0b7.png
 
 ### Source of Truth
 
-This ADR is the single source of truth for the ADR structure. The template at `docs/adr/templates/adr-template.md` and the linter are derived artifacts. If any inconsistency arises between this ADR and those artifacts, this ADR prevails.
+This ADR is the single source of truth for the ADR structure. The template at `docs/adr/templates/adr-template.md` and the linter are derived artifacts. If this ADR and those artifacts disagree, this ADR prevails.
 
 ## Alternatives Considered
 
-Not having a formal definition of the ADR structure would leave the project reliant on implicit conventions. As the application grows and gains features like attachment handling, cross-org referencing, and programmatic ADR creation, the absence of a defined schema would lead to inconsistencies, ambiguity, and maintenance problems.
+Without a formal definition of the ADR structure, the project would rely on implicit conventions. The application is growing and gains features like attachment handling, cross-org referencing, and programmatic ADR creation. Without a defined schema, this would lead to inconsistencies, ambiguity, and maintenance problems.
 
 ## Consequences
 
 ### Positive
 
-- A single authoritative definition of every frontmatter field, its format, and its optionality
+- One authoritative definition of every frontmatter field, its format, and whether it is optional
 - Filename, linking, and attachment conventions are documented and traceable
 - The template and linter can be validated against this ADR
 - Future changes to the structure go through the ADR process
 
 ### Negative
 
-- ADR, template, and linter may run out of sync over time if changes are not propagated
+- The ADR, template, and linter may get out of sync over time if changes are not propagated
 
 ### Neutral
 
