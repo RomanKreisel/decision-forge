@@ -1,8 +1,7 @@
 # Agent Instructions
 
 This repository is DecisionForge: a Go CLI/local API plus an Angular SPA for
-Architecture Decision Records. Read the ADRs in `docs/adr/` before changing
-behavior; accepted ADRs are implementation contracts, not background reading.
+Architecture Decision Records.
 
 When working on architecture or behavior, read `docs/adr/llms.txt` first. It lists the current accepted architecture decisions and the records they reference. Only accepted ADRs are binding; follow their links for details.
 
@@ -55,6 +54,7 @@ full `check` before reporting completion.
 - Keep ADRs in sync with shipped behavior. When the implementation chooses a
   different route, flag name, or contract than an ADR, update or supersede the
   governing ADR in the same change.
+- Prefer easy English in ADRs and docs; not all readers are native speakers.
 - Keep English and German translation key sets identical.
 - All runtime file access goes through `pkg/fsutil`; add an allowlist entry with
   a reason in `pkg/fsutil/guard_test.go`, never a raw `os.*` call.
