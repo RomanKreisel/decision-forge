@@ -18,9 +18,9 @@ labels:
 
 ## Context
 
-The CLI, spawned local web server, and future backends all need to read project-wide configuration from `.decision-forge/config.yml`. Without a shared, documented schema, different components may interpret the same configuration file differently, leading to inconsistencies and subtle bugs.
+The CLI, the spawned local web server, and future backends all need to read project-wide configuration from `.decision-forge/config.yml`. Without a shared, documented schema, different components may read the same configuration file in different ways. That would cause inconsistencies and subtle bugs.
 
-The `filesystem-configuration-layout` ADR defines the directory structure and file locations, but does not specify the exact schema of `config.yml`. A formal schema is needed as a shared contract between all components that consume this file.
+The `filesystem-configuration-layout` ADR defines the directory structure and file locations. It does not specify the exact schema of `config.yml`. All components that read this file need a formal schema as a shared contract.
 
 ## Decision
 
@@ -36,16 +36,16 @@ organizations:
 
 ### Fields
 
-- **`version`** (int, required) — Schema version number. Currently `1`. Incremented when breaking changes are made to the schema. Readers must check this field and reject unknown versions.
-- **`default_org`** (string, required) — UUID of the default organization. Used when no organization is explicitly specified. Must match one of the keys in `organizations`.
-- **`organizations`** (map, required) — Map of organization UUIDs to their configuration. Each key is a UUID string.
-  - **`<UUID>.path`** (string, required) — Relative path from project root to the directory containing ADR files for this organization. Created by `init` and expected to exist at read time. Paths are stored using forward slashes (`/`) for portability across operating systems; the CLI resolves them with `filepath.FromSlash` on load and rejects absolute or project-root-escaping paths.
+- **`version`** (int, required) — Schema version number. It is currently `1`. It is incremented when breaking changes are made to the schema. Readers must check this field and reject unknown versions.
+- **`default_org`** (string, required) — UUID of the default organization. The system uses it when no organization is specified explicitly. It must match one of the keys in `organizations`.
+- **`organizations`** (map, required) — A map from organization UUIDs to their configuration. Each key is a UUID string.
+  - **`<UUID>.path`** (string, required) — Relative path from the project root to the directory that contains this organization's ADR files. `init` creates this directory. The system expects it to exist at read time. Paths are stored with forward slashes (`/`) so they work across operating systems. On load, the CLI resolves them with `filepath.FromSlash`. It rejects absolute paths and paths that escape the project root.
 
 ### Conformance
 
-- All consumers of `.decision-forge/config.yml` must parse the `version` field first and reject the file if the version is not supported.
-- Unknown keys must be preserved during read/write operations (to support forward compatibility).
-- UUIDs must be in standard 8-4-4-4-12 lowercase hex format.
+- All code that reads `.decision-forge/config.yml` must parse the `version` field first. It must reject the file if the version is not supported.
+- Read and write operations must preserve unknown keys, so newer data keeps working with older code.
+- UUIDs must use the standard 8-4-4-4-12 lowercase hex format.
 
 ## Alternatives Considered
 
@@ -60,23 +60,23 @@ organizations:
 
 ### Positive
 
-- All components (CLI, web server, future backends) share the same configuration understanding.
-- The `version` field provides a clean migration path for future schema changes.
-- YAML is human-readable and human-editable, matching the existing toolchain.
-- Forward compatibility via unknown-key preservation prevents breakage when new fields are added.
+- All components (CLI, web server, and future backends) read the configuration in the same way.
+- The `version` field gives a clear migration path for future schema changes.
+- YAML is easy for humans to read and edit, and it matches the existing toolchain.
+- Preserving unknown keys keeps files working when new fields are added.
 
 ### Negative
 
-- Schema changes require updating all consumers in lockstep.
-- No automated JSON Schema validation — errors are caught at parse time.
-- The `version` field adds a small overhead to every read operation.
+- Schema changes require updating all consumers at the same time.
+- There is no automated JSON Schema validation. Errors are caught at parse time.
+- The `version` field adds a small amount of work to every read operation.
 
 ### Neutral
 
-- The schema is minimal and focused on the `init` command's output; additional fields (e.g., provider settings, operational mode) will be added by future ADRs.
-- UUID-based organization keys match the organization identification scheme defined in the organization isolation ADR.
+- The schema is minimal and focused on the `init` command's output. Future ADRs will add more fields, such as provider settings and operating mode.
+- UUID-based organization keys match the organization identification scheme in the organization isolation ADR.
 
 ## Relations
 
-- [filesystem-configuration-layout](filesystem-configuration-layout_33bfe3e1-b282-4eb7-a440-ac2fed52c192.md) — Defines the `.decision-forge/` directory structure and file locations that this schema builds upon.
-- [organization-based-isolation-for-adr-workspaces](organization-based-isolation-for-adr-workspaces_390c7640-c057-409e-b5d8-94404aee87a2.md) — Organizational UUIDs used in this schema are the same identifiers defined in that ADR.
+- [filesystem-configuration-layout](filesystem-configuration-layout_33bfe3e1-b282-4eb7-a440-ac2fed52c192.md) — Defines the `.decision-forge/` directory structure and file locations that this schema uses.
+- [organization-based-isolation-for-adr-workspaces](organization-based-isolation-for-adr-workspaces_390c7640-c057-409e-b5d8-94404aee87a2.md) — The organization UUIDs in this schema are the same identifiers defined in that ADR.

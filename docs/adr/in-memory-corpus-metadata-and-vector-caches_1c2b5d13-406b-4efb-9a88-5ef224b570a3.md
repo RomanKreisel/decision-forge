@@ -19,13 +19,13 @@ labels:
 
 ## Context
 
-ADR Markdown remains the only durable corpus, but reading the product promise at increasing corpus sizes exposed a scaling cost: corpus operations parsed every ADR body on each request, and snapshot patches rebuilt maps and short IDs for the whole corpus. At 10,000 ADRs the measured baseline was roughly 59 seconds for a cold list, 33 seconds for validation, 76 seconds for an update, 77 seconds for a create, and 45 seconds for a delete. Semantic search also read every `.embeddings/` sidecar on each query and performed per-hit repository lookups even though the search response needed only metadata until the final ranking.
+ADR Markdown remains the only durable corpus. However, as the corpus grows, the product promise exposes a scaling cost. Corpus operations parsed every ADR body on each request. Snapshot patches rebuilt maps and short IDs for the whole corpus. At 10,000 ADRs, the measured baseline was roughly 59 seconds for a cold list, 33 seconds for validation, 76 seconds for an update, 77 seconds for a create, and 45 seconds for a delete. Semantic search also read every `.embeddings/` sidecar on each query. It did per-hit repository lookups even though the search response needed only metadata until the final ranking.
 
-The governing constraints are already established:
+The main constraints are already established:
 
-- ADR Markdown is the single source of truth, and no persistent database or second authoritative index may be introduced ([Filesystem as the Only Storage and Configuration Source](filesystem-as-the-only-storage-and-configuration-source_5c8fcb7a-17bb-4aae-9ea2-7152e636a28f.md)).
-- Embedding sidecars are disposable derived artifacts that can be deleted and regenerated at any time ([Derived caches are disposable sidecars, never a second source of truth](derived-caches-are-disposable-sidecars-never-a-second-source-of-truth_ecb76c1f-ccb7-4d93-b3ea-ce5aede1b503.md)).
-- Semantic retrieval is whole-document, in-memory, provider-gated, and falls back through the existing summary/fallback paths when embeddings fail ([Whole-Document Semantic Retrieval with an In-Memory Index](whole-document-semantic-retrieval-with-an-in-memory-index_7a8c8f45-d0e3-4ec0-bb6f-64aab5946658.md)).
+- ADR Markdown is the single source of truth. The system may not introduce a persistent database or a second authoritative index ([Filesystem as the Only Storage and Configuration Source](filesystem-as-the-only-storage-and-configuration-source_5c8fcb7a-17bb-4aae-9ea2-7152e636a28f.md)).
+- Embedding sidecars are disposable derived artifacts. They can be deleted and regenerated at any time ([Derived caches are disposable sidecars, never a second source of truth](derived-caches-are-disposable-sidecars-never-a-second-source-of-truth_ecb76c1f-ccb7-4d93-b3ea-ce5aede1b503.md)).
+- Semantic retrieval is whole-document, in-memory, and gated by the provider. It falls back through the existing summary and fallback paths when embeddings fail ([Whole-Document Semantic Retrieval with an In-Memory Index](whole-document-semantic-retrieval-with-an-in-memory-index_7a8c8f45-d0e3-4ec0-bb6f-64aab5946658.md)).
 
 The product needs local metadata work and warm semantic queries to stay fast without turning either cache into durable state.
 
@@ -33,23 +33,23 @@ The product needs local metadata work and warm semantic queries to stay fast wit
 
 ### Immutable, body-free corpus metadata snapshot
 
-- The long-lived repository/API runtime retains an immutable in-memory metadata snapshot for the resolved ADR directory. Each entry stores UUID, path, filename/slug, title, status, date, labels, roles, notes, supersededBy, content SHA-256/ETag, size/mtime, and the keys of attachment references parsed from its body. Bodies are not retained in the snapshot.
-- The snapshot maintains map lookups for path, UUID, filename, filename slug, and the title-derived slug lookup, plus sorted UUIDs and shortest IDs computed once with the linear `adr.ShortestUniquePrefixes` helper. Metadata reads, filename/path/UUID-prefix resolution, status facets, and duplicate checks do not walk the directory or read ADR files per request.
-- `GetAdr` reads the one requested file. Semantic search reads only the selected top-K hit bodies. Explicit full-body scans remain opt-in for lint-all, export, fixer, reference-rewrite, and keyword tasks.
-- Published snapshots are immutable and updated with copy-on-write patches that touch only affected maps and entries. Own writes patch the affected entry from the bytes already written; the watcher coalesces changes into one `ChangeSet{Added,Changed,Removed}` and applies a batch as one snapshot publication; configuration changes reset the runtime; `Reload` and `Invalidate` rebuild from disk. Short IDs stay stable for in-place content or title updates and are recomputed with the linear helper only when the unique UUID set changes. Replacing an ADR drops its old cached attachment references.
-- Draft link normalization uses the cached slug lookup through `SlugLookupProvider`. In-flight validation and lint use a metadata-backed `adr.Corpus` with cached attachment references, walking only the draft and related in-flight draft bodies; duplicate ID/title, filename, label, supersededBy, and body-link rules stay on the same lint path. Repositories without the capability fall back to the full corpus constructor.
-- Requests trust the snapshot after invalidation. An external edit that preserves both file size and modification time remains invisible until a watcher hint, manual refresh, or future background hash verification observes it. This preserved-timestamp caveat is accepted for the cache contract.
-- Snapshot publication is concurrency-safe: readers hold an immutable snapshot while writers serialize patches and publish a new pointer under the repository lock.
+- The long-lived repository/API runtime keeps an immutable in-memory metadata snapshot for the resolved ADR directory. Each entry stores UUID, path, filename/slug, title, status, date, labels, roles, notes, supersededBy, content SHA-256/ETag, size/mtime, and the keys of attachment references parsed from its body. The snapshot does not keep bodies.
+- The snapshot keeps map lookups for path, UUID, filename, filename slug, and the title-derived slug lookup. It also keeps sorted UUIDs and shortest IDs, computed once with the linear `adr.ShortestUniquePrefixes` helper. Metadata reads, filename/path/UUID-prefix resolution, status facets, and duplicate checks therefore do not walk the directory or read ADR files on each request.
+- `GetAdr` reads only the one requested file. Semantic search reads only the bodies of the selected top-K hits. Explicit full-body scans remain opt-in for lint-all, export, fixer, reference-rewrite, and keyword tasks.
+- Published snapshots are immutable. Copy-on-write patches update them and touch only affected maps and entries. The app's own writes patch the affected entry from the bytes already written. The watcher merges changes into one `ChangeSet{Added,Changed,Removed}` and applies a batch as one snapshot publication. Configuration changes reset the runtime. `Reload` and `Invalidate` rebuild from disk. Short IDs stay stable for in-place content or title updates. They are recomputed with the linear helper only when the unique UUID set changes. Replacing an ADR drops its old cached attachment references.
+- Draft link normalization uses the cached slug lookup through `SlugLookupProvider`. In-flight validation and lint use a metadata-backed `adr.Corpus` with cached attachment references. They walk only the draft and related in-flight draft bodies. Duplicate ID/title, filename, label, supersededBy, and body-link rules stay on the same lint path. Repositories without this capability fall back to the full corpus constructor.
+- Requests trust the snapshot after invalidation. An external edit that keeps the same file size and modification time remains invisible. It stays invisible until a watcher hint, a manual refresh, or future background hash verification sees it. The cache contract accepts this preserved-timestamp caveat.
+- Snapshot publication is safe for concurrent access. Readers hold an immutable snapshot. Writers apply patches one at a time and publish a new pointer under the repository lock.
 
 ### Model-specific float32 vector cache
 
-- Semantic retrieval keeps a `rag.VectorIndex` keyed by resolved ADR directory and embedding model. Entries are contiguous `float32` vectors with metadata and a by-ID map; only the active embedding model is cached in memory.
-- The per-ADR `.embeddings/*.json` sidecars remain the disposable on-disk contract. A cold load or model switch reads each valid sidecar once, validates schema, model, content SHA-256, and vector dimensions, and converts vectors to `float32`. Missing, stale, corrupt, or wrong-dimension sidecars cause only those ADR bodies to be read and embedded in batches through the existing limiter/workers, then written atomically.
-- A warm search embeds only the query, filters and facets from metadata, accumulates cosine similarity in `float64` over `float32` vectors, applies the relevance threshold and top-K selection, and reads only the selected hit bodies. Warm searches perform zero sidecar reads and no per-hit repository scan.
-- On provider failure, existing valid entries stay resident and the current error/fallback semantics apply. Watcher notifications and own writes invalidate only affected paths; refresh happens lazily on the next search. Index loads are serialized.
-- The long-lived API runtime owns and shares the vector index across semantic search and the chat `search_adrs` tool. The CLI single-command loader uses the same cache types and metadata path.
-- Expected memory is about 61 MB for 10,000 × 1,536 `float32` vectors and about 614 MB for 100,000 × 1,536; the body-free metadata snapshot stays in the low tens of MB at 100,000 ADRs. Revisit a packed binary or memory-mapped cache only if the 614 MB case becomes unacceptable.
-- An opt-in scale harness measures cold versus warm phases (corpus index, vector load, cosine, body reads, rerank/answer) and enforces the warm local-overhead target with zero sidecar reads and zero embedded documents.
+- Semantic retrieval keeps a `rag.VectorIndex` keyed by the resolved ADR directory and embedding model. Entries are contiguous `float32` vectors with metadata and a by-ID map. Only the active embedding model is cached in memory.
+- The per-ADR `.embeddings/*.json` sidecars remain the disposable on-disk contract. A cold load or model switch reads each valid sidecar once. It validates the schema, model, content SHA-256, and vector dimensions, and converts the vectors to `float32`. Sidecars that are missing, stale, corrupt, or have the wrong dimensions cause only those ADR bodies to be read and embedded. That work runs in batches through the existing limiter and workers, and the results are written atomically.
+- A warm search embeds only the query. It filters and builds facets from metadata, accumulates cosine similarity in `float64` over `float32` vectors, and applies the relevance threshold and top-K selection. It then reads only the selected hit bodies. Warm searches do zero sidecar reads and no per-hit repository scan.
+- When the provider fails, existing valid entries stay in memory, and the current error and fallback behavior applies. Watcher notifications and the app's own writes invalidate only affected paths. Refresh happens lazily on the next search. Index loads run one at a time.
+- The long-lived API runtime owns the vector index and shares it between semantic search and the chat `search_adrs` tool. The CLI single-command loader uses the same cache types and metadata path.
+- Expected memory is about 61 MB for 10,000 × 1,536 `float32` vectors, and about 614 MB for 100,000 × 1,536. The body-free metadata snapshot stays in the low tens of MB at 100,000 ADRs. Revisit a packed binary or memory-mapped cache only if the 614 MB case becomes unacceptable.
+- An opt-in scale harness measures cold and warm phases: corpus index, vector load, cosine, body reads, and rerank/answer. It enforces the warm local-overhead target with zero sidecar reads and zero embedded documents.
 
 ## Alternatives Considered
 
@@ -66,25 +66,25 @@ The product needs local metadata work and warm semantic queries to stay fast wit
 
 ### Positive
 
-- Warm metadata operations, validation, link normalization, and writes avoid full-body scans and scale linearly with corpus size.
-- Warm semantic search performs only a query embedding, metadata filtering, vector cosine scoring, top-K body reads, and the existing rerank/answer stage.
-- Sidecars remain disposable and the corpus remains portable; deleting derived cache directories still leaves the project usable.
-- Memory use is bounded and predictable, and the snapshot plus vector cache are shared by the long-lived API runtime.
-- Snapshot patches preserve published immutability and keep short IDs stable for in-place edits.
+- Warm metadata operations, validation, link normalization, and writes avoid full-body scans. Their cost grows linearly with corpus size.
+- Warm semantic search performs only these steps: embed the query, filter metadata, score vector cosine, read top-K bodies, and run the existing rerank/answer stage.
+- Sidecars remain disposable and the corpus remains portable. Deleting derived cache directories still leaves the project usable.
+- Memory use is bounded and predictable. The long-lived API runtime shares the snapshot and vector cache.
+- Snapshot patches keep published snapshots immutable and keep short IDs stable for in-place edits.
 
 ### Negative
 
-- Cache invalidation and attachment-reference refresh are correctness-critical; a missed invalidation can serve stale metadata until a watcher event or reload.
-- External edits that preserve size and modification time are not observed until a watcher hint, manual refresh, or background hash verification.
-- Every process pays startup scan/parse cost, and a 100,000-ADR corpus with 1,536-dimensional vectors costs roughly 614 MB of vector memory.
-- Switching embedding models discards the warm model cache and pays a cold load/embed cycle; the cache adds code and test complexity across repository, watcher, API, and RAG paths.
+- Cache invalidation and attachment-reference refresh are critical for correctness. A missed invalidation can serve stale metadata until a watcher event or reload.
+- The system does not observe external edits that keep the same size and modification time. It sees them only on a watcher hint, a manual refresh, or background hash verification.
+- Every process pays the startup scan and parse cost. A 100,000-ADR corpus with 1,536-dimensional vectors uses roughly 614 MB of vector memory.
+- Switching embedding models discards the warm model cache and requires a cold load and embed cycle. The cache adds code and test complexity across the repository, watcher, API, and RAG paths.
 
 ### Neutral
 
-- There is no index file to repair; the metadata snapshot and vector index live only in memory and are rebuilt on start.
+- There is no index file to repair. The metadata snapshot and vector index live only in memory and are rebuilt on start.
 - Explicit full-body scans remain for lint-all, export, fixer, reference-rewrite, and keyword tasks.
-- Sidecars remain inspectable JSON on disk; the in-memory vector representation is an implementation cache, not a new storage format.
-- Configuration changes reset the runtime caches, and provider failures keep the existing semantic fallback behavior.
+- Sidecars remain JSON files that can be inspected on disk. The in-memory vector representation is an implementation cache, not a new storage format.
+- Configuration changes reset the runtime caches. Provider failures keep the existing semantic fallback behavior.
 
 ## Relations
 

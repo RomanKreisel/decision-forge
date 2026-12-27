@@ -19,9 +19,9 @@ labels:
 
 ## Context
 
-An agent run is not a single request-response exchange. The model streams text, calls several tools, waits for results, and may write an ADR. A spinner for the whole run hides what is happening and makes a slow tool look like a hang.
+An agent run is not one request and one response. The model streams text, calls several tools, waits for results, and may write an ADR. A spinner for the whole run hides what is happening. It also makes a slow tool look like a hang.
 
-The transport choices were polling, WebSockets, and Server-Sent Events (SSE). The client is a browser SPA, the stream is one-directional, and the request carries a JSON body and relies on the session cookie for authentication. That rules out `EventSource` (no request body) but not SSE as a protocol.
+The transport choices were polling, WebSockets, and Server-Sent Events (SSE). The client is a browser SPA, the stream is one-directional, and the request carries a JSON body and uses the session cookie for authentication. That rules out `EventSource` (no request body), but it does not rule out SSE as a protocol.
 
 ## Decision
 
@@ -45,9 +45,9 @@ answers with `Content-Type: text/event-stream`. The browser sends `Origin`
 automatically, and the server's origin check rejects cross-site state-changing
 requests.
 
-The body carries the new user message plus run-scoped options; it never carries the conversation history. The server owns the conversation: it appends the turn to the persisted transcript and answers from that transcript. An optional `context` object carries the current UI surface (`view`: `list`, `editor`, `new-adr`, `settings`) and, in the editor, the open `adrId`; it seeds the prompt for this run only and is never persisted into the transcript. The SPA sends it with every run, so the assistant always knows where the user is; the "chat about this ADR" editor action can pin the ADR explicitly.
+The body carries the new user message plus run-scoped options. It never carries the conversation history. The server owns the conversation: it appends the turn to the persisted transcript and answers from that transcript. An optional `context` object carries the current UI surface (`view`: `list`, `editor`, `new-adr`, `settings`) and, in the editor, the open `adrId`. It sets the prompt for this run only and is never persisted into the transcript. The SPA sends it with every run, so the assistant always knows where the user is. The "chat about this ADR" editor action can name the ADR explicitly.
 
-The transcript, not the connection, is the session: a second concurrent run for the same project is rejected with `409 run_active`, and a client that reconnects starts a new run while the transcript keeps what it saw.
+The transcript, not the connection, is the session. A second concurrent run for the same project is rejected with `409 run_active`. A client that reconnects starts a new run, while the transcript keeps what it saw.
 
 The SPA reads the response with `fetch` and a `ReadableStream`, not with `EventSource`.
 
@@ -73,10 +73,10 @@ Rules:
 - Events are ordered. `run.finished` or `run.error` is terminal; nothing follows it.
 - The server sends a heartbeat every 15 seconds and disables response buffering.
 - A write does not end the stream. `change.applied` is non-terminal; the model
-  may keep working. `tool.started`/`tool.finished` for a change tool delimit the
-  editor-lock window. `change.dirty-target` pauses the run on a confirmation
+  may keep working. `tool.started`/`tool.finished` for a change tool mark the
+  start and end of the editor-lock window. `change.dirty-target` pauses the run on a confirmation
   channel (`POST /api/ai/chat/decision {runId, action: "save"|"decline"}`) with a
-  bounded timeout; a timeout is a decline. `question.asked` pauses the run on the
+  bounded timeout; a timeout counts as a decline. `question.asked` pauses the run on the
   same kind of answer channel (`POST /api/ai/chat/answer {runId, questionId,
   selected, text, skipped}`); the run resumes with the validated answer, and
   leaving the stream or exceeding the run timeout ends the wait without a
@@ -93,7 +93,7 @@ Rules:
 ### State
 
 - The transcript **is persisted** server-side as JSONL in the project state directory (`.decision-forge/chat/`), atomic on every write. `GET /api/ai/chat/history` returns it to the SPA, `DELETE /api/ai/chat/history` clears it; both go through the OpenAPI specgen pipeline.
-- Compaction keeps the transcript bounded: above a cap of 30 turns the oldest 10 are summarized into one assistant turn with a non-streaming provider call, so long conversations stay answerable without unbounded context.
+- Compaction keeps the transcript bounded: above a cap of 30 turns, the oldest 10 are summarized into one assistant turn with a non-streaming provider call. Long conversations stay answerable without unbounded context.
 - Cancellation persists what the user saw: a cancelled run keeps its partial assistant turn in the transcript, marked `cancelled: true`.
 - AI writes are immediate and app-owned: the stream reports each write as `change.applied`, and the app records a bounded undo change set per file under `.decision-forge/chat/changes/`; see the immediate-writes ADR.
 - A run ID is for correlation in logs and UI only. It is not a resumable session.
@@ -103,9 +103,9 @@ Rules:
 | Alternative | Pros | Cons |
 |-------------|------|------|
 | SSE over POST plus fetch streaming (chosen) | One-way; works with auth and a JSON body; simple server; terminal events | Hand-written client helper; proxies can buffer (irrelevant on loopback) |
-| Polling a job endpoint | Simplest server; no long connection | Dead time between tool steps; repeated requests; poor perceived latency |
+| Polling a job endpoint | Simplest server; no long connection | Dead time between tool steps; repeated requests; the user waits longer between updates |
 | WebSocket | Bidirectional; flexible | Connection lifecycle, auth handshake, reconnect logic, and a second protocol for one-way events |
-| Plain JSON response | Trivial | No incremental text or tool activity; a long run looks frozen |
+| Plain JSON response | Very simple | No incremental text or tool activity; a long run looks frozen |
 | `EventSource` with query parameters | Native browser API | Message and context in the URL; no JSON body; URL length and log exposure; limited error handling |
 
 ## Consequences
@@ -114,7 +114,7 @@ Rules:
 
 - The user sees text and tool activity as it happens.
 - Tool steps are visible instead of hidden behind a spinner.
-- The terminal event makes completion unambiguous.
+- The terminal event makes it clear when the run is done.
 - The JSON fallback gives deterministic contract tests.
 
 ### Negative
@@ -126,7 +126,7 @@ Rules:
 ### Neutral
 
 - The endpoint is ordinary HTTP authenticated by the same `df_session` cookie as every other API request; no new auth mechanism is introduced.
-- `change.applied` is non-terminal, so the stream stays a truthful activity log while the app owns keep/revert; the model may keep working after a write.
+- `change.applied` is non-terminal, so the stream stays an accurate activity log while the app owns keep/revert; the model may keep working after a write.
 
 ## Relations
 

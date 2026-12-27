@@ -22,19 +22,19 @@ The reference format for ADR linking (same-org and cross-org) is defined in the 
 
 ### Visibility Constraint for Cross-Org References
 
-An organization may only reference ADRs belonging to its direct or indirect **parent** organizations. References to ADRs in child organizations or unrelated organizations are not permitted.
+An organization may reference only ADRs that belong to its direct or indirect **parent** organizations. It may not reference ADRs in child organizations or in unrelated organizations.
 
-This ensures that a sub-team (child org) can reference enterprise-level decisions (parent org), but the enterprise cannot accidentally couple to implementation details of any specific sub-team.
+This ensures that a sub-team (child org) can reference enterprise-level decisions (parent org). It also prevents the enterprise from accidentally coupling to implementation details of a specific sub-team.
 
 ### Auto-Correction on Filename Change
 
-When an ADR's title is edited, its filename changes (the kebab-case portion updates while the UUID stays the same). The system must scan all ADR files within the same organization and all linked parent organizations for references matching the old filename and update them to the new filename.
+When an ADR's title is edited, its filename changes. The kebab-case part updates while the UUID stays the same. The system must scan all ADR files in the same organization and in all linked parent organizations. It must find references that match the old filename and update them to the new filename.
 
 ### Reference Resolution
 
-- Same-org references are resolved by looking up the UUID in the current organization's ADR store
-- Cross-org references use the organization UUID to identify the target organization, then look up the ADR UUID within that organization
-- Resolution must enforce the visibility constraint: only parent orgs are accessible
+- Same-org references are found by looking up the UUID in the current organization's ADR store.
+- Cross-org references use the organization UUID to identify the target organization, then look up the ADR UUID in that organization.
+- Resolution must enforce the visibility constraint: only parent orgs are accessible.
 
 ## Alternatives Considered
 
@@ -56,12 +56,12 @@ When an ADR's title is edited, its filename changes (the kebab-case portion upda
 
 - Cross-org references use UUIDs which are less human-readable than names
 - Auto-correction requires a full scan of related ADR files on every title edit
-- A child org cannot reference sibling org ADRs without a common parent
+- A child org cannot reference sibling org ADRs unless they share a common parent
 
 ### Neutral
 
-- Reference resolution requires a graph traversal to check parent-org visibility
-- The visibility constraint is enforced at resolution time, not at write time
+- Reference resolution needs a graph traversal to check parent-org visibility
+- The system enforces the visibility constraint at resolution time, not at write time
 
 ## Relations
 

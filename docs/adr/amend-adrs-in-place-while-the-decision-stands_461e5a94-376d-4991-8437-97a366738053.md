@@ -17,10 +17,10 @@ labels:
 
 ## Context
 
-- Changes to existing decisions were handled inconsistently: some records were amended in place, others superseded for changes that only clarified, refined, or extended the decision.
-- Unnecessary supersessions make the corpus hard to survey: the list fills with near-duplicates, and readers must follow supersession chains to find the state in force.
-- The authoritative structure record prescribes the opposite — "When a decision changes, a new ADR is written and the old one becomes `status: superseded`" — without distinguishing a changed decision from a refined one. The same record carries amendments of its own.
-- Git already records every edit with author, date, and diff. A change log inside the ADR would duplicate that and can never be trusted: nothing guarantees it was updated, or updated correctly, when the record changed. Git has no such gap — an uncommitted edit is not an edit, and the diff shows what actually changed.
+- Changes to existing decisions were handled in different ways. Some records were amended in place. Others were superseded for changes that only clarified, refined, or extended the decision.
+- Unnecessary supersessions make the corpus hard to review. The list fills with near-duplicates, and readers must follow supersession chains to find the current state.
+- The authoritative structure record states the opposite — "When a decision changes, a new ADR is written and the old one becomes `status: superseded`" — without separating a changed decision from a refined one. The same record also has amendments of its own.
+- Git already records every edit with author, date, and diff. A change log inside the ADR would duplicate that and could never be trusted. Nothing guarantees that it was updated, or updated correctly, when the record changed. Git has no such gap: an uncommitted edit is not an edit, and the diff shows what actually changed.
 
 ## Decision
 
@@ -30,7 +30,7 @@ labels:
 - Supersede only when the decision itself changes: a reversal, a different approach, or a new constraint incompatible with the original choice. Supersession makes a changed decision visible; it is not a tool for editing.
 - Write no change history into the ADR: no "amended" lines, change logs, or revision dates in the body or in `notes`.
 - The history of an ADR lives in git — the only place where it is reliably complete and correct.
-- Boundary test: if the original decision statement would still be accepted as written today, amend in place; if it would have to be rejected, supersede.
+- Test for the boundary: if the original decision statement would still be accepted as written today, amend in place; if it would have to be rejected, supersede.
 
 ## Alternatives Considered
 
@@ -45,19 +45,19 @@ labels:
 ### Positive
 
 - One current record per decision: the corpus stays small and the ADR list stays readable.
-- Readers find the state in force without following supersession chains.
-- No duplicated history inside the ADR; git remains the one place to inspect how a record evolved, and the only reliably complete one.
+- Readers find the current state without following supersession chains.
+- No duplicated history inside the ADR. Git remains the one place to inspect how a record evolved, and the only reliably complete one.
 - `id`, title, and `date` stay stable, so references and the decision date do not churn.
 
 ### Negative
 
-- The boundary between "refined" and "changed" is a judgment call and will be drawn differently by different authors.
+- The boundary between "refined" and "changed" is a judgment call. Different authors will draw it differently.
 - A reader of the current file cannot see what changed or when without consulting git.
 - A record amended several times no longer shows that its original form was different.
 
 ### Neutral
 
-- Deliberately the more pragmatic choice: supersession would be the conceptually cleaner model, but it costs overview for changes that are only refinements.
+- This is deliberately the more practical choice. Supersession would be the cleaner model in theory, but it costs overview for changes that are only refinements.
 - Refines a statement in [ADR Structure Definition](adr-structure-definition_d61e771e-9924-47ba-b70a-a373923631bd.md), which until now prescribed supersession for any change.
 - Tooling is unaffected; both editing and superseding already exist.
 

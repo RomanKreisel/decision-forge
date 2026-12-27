@@ -19,20 +19,20 @@ labels:
 
 ## Context
 
-Creating a new ADR is a guided conversation: the assistant has to learn the
+Creating a new ADR is a guided conversation. The assistant has to learn the
 situation, the decision, the alternatives, the consequences, the decision-makers
 and other roles, and the project's authoring conventions before it can write a
 useful record.
 Free-text chat can carry that conversation, but it is a poor fit for choices
 that have a small, known answer set. Template selection, status, decision-maker
-stance, and many template questions are naturally options. Rendering them as
-plain prose forces the user to type an exact phrase and makes the agent guess
+stance, and many template questions are naturally options. If we show them as
+plain prose, the user must type an exact phrase, and the agent must guess
 whether an answer was selected, typed, or skipped.
 
 The assistant also cannot currently pause a run and ask a structured question.
 The only interactive pause is the dirty-target save/decline confirmation. An
 ADR interview needs a general question channel that works for every template
-and every project, without baking template-specific forms into the web UI.
+and every project, without putting template-specific forms into the web UI.
 
 ## Decision
 
@@ -144,7 +144,7 @@ a reload the expanded tool chip still shows the question and response.
 - Interviews produce consistent, complete ADRs because choices and required
   metadata are explicit.
 - Template selection is deterministic when several templates exist.
-- Style sampling grounds the new ADR in the project's actual conventions.
+- Style samples tie the new ADR to the project's real conventions.
 - The same question contract serves every template and every project.
 
 ### Negative
@@ -160,7 +160,7 @@ a reload the expanded tool chip still shows the question and response.
 - The transcript keeps the `ask_user` call as a tool chip with an expanded
   question-and-answer detail; the live card is not rendered again after a
   reload.
-- Random sampling is best effort; a corpus with three or fewer ADRs simply
+- Random sampling is best effort. A corpus with three or fewer ADRs simply
   returns what exists.
 
 ## Relations

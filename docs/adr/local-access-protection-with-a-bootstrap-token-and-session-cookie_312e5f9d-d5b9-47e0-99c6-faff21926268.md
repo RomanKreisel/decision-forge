@@ -8,7 +8,7 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |-
-  Supersedes the legacy authentication strategy and the OIDC/BFF record. There is no user directory and no login in v1; the threat is a local process or a browser tab, not an anonymous internet user.
+  This record replaces the legacy authentication strategy and the OIDC/BFF record. v1 has no user directory and no login. The threat is a local process or a browser tab, not an anonymous internet user.
 labels:
   - Security
   - Technology
@@ -19,7 +19,7 @@ labels:
 
 ## Context
 
-The service binds to loopback, but "localhost" is not a security boundary. Any local process can connect, and a malicious web page can attempt requests against a predictable local port. The actual requirement is that only browser sessions explicitly invited by the operator running `dfcli web` can use the local API, and that the operator can observe and control the local web UI lifecycle from the CLI.
+The service binds to loopback, but "localhost" is not a security boundary. Any local process can connect. A malicious web page can also try to send requests to a predictable local port. The real requirement is this: only browser sessions that the operator explicitly invites while running `dfcli web` may use the local API. The operator must also be able to observe and control the local web UI lifecycle from the CLI.
 
 ## Decision
 
@@ -35,9 +35,9 @@ The local service uses a **one-time bootstrap token delivered in the URL fragmen
 
 ### Session cookie
 
-- Cookie-based authentication is used for subsequent API access.
+- Later API access uses cookie-based authentication.
 - The session cookie is `HttpOnly` and `SameSite=Strict`.
-- The cookie is marked `Secure` only when a caller explicitly enables secure cookies (a future HTTPS path); the loopback HTTP service in v1 never sets it, because the browser would then refuse to send the cookie over plain HTTP.
+- The cookie gets `Secure` only when a caller explicitly enables secure cookies (a future HTTPS path). The loopback HTTP service in v1 never sets it, because the browser would then refuse to send the cookie over plain HTTP.
 - After bootstrap, the SPA does not need access to the session secret.
 
 ### Sessions and SSE
@@ -60,20 +60,20 @@ The local service uses a **one-time bootstrap token delivered in the URL fragmen
 - The server validates the `Host` header against an allowlist of loopback authorities and rejects state-changing requests whose `Origin` does not match an allowed origin (or which are flagged `Sec-Fetch-Site: cross-site`).
 - Browser security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Content-Security-Policy` with `frame-ancestors 'none'`, and `Cache-Control: no-store` on `/api` responses) are set on every response.
 - Bootstrap attempts are rate-limited per remote address.
-- Bootstrap/session secrets are never written to disk; the bootstrap token is displayed once in the CLI invitation URL and is not written to application logs or error messages. CI or shared-terminal captures of stdout will contain a valid invitation URL, so operators should mint a fresh link (`ENTER`) if a transcript may have been exposed.
+- Bootstrap/session secrets are never written to disk. The bootstrap token is displayed once in the CLI invitation URL and is not written to application logs or error messages. CI or shared-terminal captures of stdout will contain a valid invitation URL, so operators should create a fresh link (`ENTER`) if a transcript may have been exposed.
 
 ### Cookie scope
 
-- The session cookie uses `Path=/api`. Loopback cookies are shared across ports on the same host, so `HttpOnly` is not a cross-port boundary; users must not run untrusted local services while an authenticated `dfcli web` session is open.
+- The session cookie uses `Path=/api`. Loopback cookies are shared across ports on the same host. So `HttpOnly` is not a cross-port boundary. Users must not run untrusted local services while an authenticated `dfcli web` session is open.
 
 ## Alternatives Considered
 
 | Alternative | Pros | Cons |
 |-------------|------|------|
-| Bootstrap token exchanged for session cookie (chosen) | Automatic browser auth after exchange; supports multi-session lifecycle and SSE; no token in SPA storage after bootstrap | Cookie/CSRF considerations; requires session tracking |
-| Fragment key exchanged for bearer token | Simple header-based auth | Token handling in SPA storage; weaker fit for requested cookie/session lifecycle |
+| Bootstrap token exchanged for session cookie (chosen) | Automatic browser auth after exchange; supports multiple sessions and SSE; no token left in SPA storage after bootstrap | Needs cookie/CSRF care and session tracking |
+| Fragment key exchanged for bearer token | Simple header-based auth | Token handling in SPA storage; less suitable for the requested cookie/session lifecycle |
 | No authentication on loopback | Simplest | Any local process or page can access the API |
-| Static API key | Predictable for scripts | Long-lived secret; poor fit for invitation lifecycle |
+| Static API key | Predictable for scripts | Long-lived secret; does not fit the invitation lifecycle well |
 
 ## Consequences
 

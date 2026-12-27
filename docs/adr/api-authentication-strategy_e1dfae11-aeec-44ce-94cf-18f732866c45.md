@@ -8,9 +8,9 @@ decision-makers:
     email: mail@romankreisel.de
     stance: agree
 notes: |
-  The CLI token format (opaque vs. JWT) and token storage mechanism are not yet decided.
+  The CLI token format (opaque vs. JWT) and the token storage mechanism are not yet decided.
 
-  TODO (2026-07-30): validate a CLI -> local-server auth pattern. When the CLI launches the browser for `df web`, pass a one-time access token for the local backend via a URL segment; the Web UI uses this token for subsequent requests to the local API. Rationale: keeps CLI auth trivial (no separate login flow) while hardening the localhost server beyond blanket localhost trust, so that other local processes / bound ports are not implicitly trusted. The Standalone no-auth baseline remains the fallback; if this pattern is adopted it would gate access instead. Open details: token lifetime/rotation, refresh vs. re-mint on server restart, and whether the token is per-server-invocation or per-CLI-run.
+  TODO (2026-07-30): validate a CLI -> local-server auth pattern. When the CLI launches the browser for `df web`, pass a one-time access token for the local backend in a URL segment. The Web UI uses this token for later requests to the local API. Reason: this keeps CLI auth simple (no separate login flow) and makes the localhost server safer than blanket localhost trust. Other local processes or bound ports are then not trusted by default. The Standalone no-auth baseline remains the fallback. If we adopt this pattern, it would gate access instead. Open details: token lifetime/rotation, refresh vs. re-mint on server restart, and whether the token is per-server-invocation or per-CLI-run.
 labels:
   - Technology
   - Security
@@ -21,25 +21,25 @@ labels:
 
 ## Context
 
-The application serves multiple client types in **Cloud** and **Synced** modes, each with different authentication requirements:
+The application serves several client types in **Cloud** and **Synced** modes. Each type has different login needs:
 
-- **Angular web UI** — interactive, runs in a browser, benefits from HTTP-only session cookies via the BFF flow
-- **CLI** — automated usage including CI/CD pipelines, offline operation after login; requires a programmatic authentication mechanism
-- **External API consumers** (future) — potential third-party integrations
+- **Angular web UI** — Interactive and runs in a browser. It works well with HTTP-only session cookies from the BFF flow.
+- **CLI** — Runs automated jobs, including CI/CD pipelines. It also works offline after login. It needs a programmatic login method.
+- **External API consumers** (future) — Possible third-party integrations.
 
-In **Standalone** mode, the CLI spawns a local web server serving both the Web UI and a REST API on localhost only, with no authentication required. All requests originate from the local machine and are not externally accessible.
+In **Standalone** mode, the CLI starts a local web server. That server serves the Web UI and a REST API on localhost only. No login is required. All requests come from the local machine and are not reachable from outside.
 
-Each client needs a secure, idiomatic auth mechanism without duplicating authentication logic across the codebase.
+Each client needs a secure, standard login method. We also want to avoid copying login logic across the codebase.
 
 ## Decision
 
-Implement **dual authentication** in the Go backend via a unified middleware:
+Implement **two login methods** in the Go backend through one shared middleware:
 
-1. **Session Cookie** (web clients): The BFF endpoints (`/auth/*`) handle OIDC authorization code flow with PKCE and issue HTTP-only, SameSite=strict session cookies. The API middleware validates the cookie directly — no separate proxy.
+1. **Session Cookie** (web clients): The BFF endpoints (`/auth/*`) handle the OIDC authorization code flow with PKCE. They issue HTTP-only, SameSite=strict session cookies. The API middleware checks the cookie directly — no separate proxy.
 
-2. **API Token** (CLI): The CLI authenticates via `df auth login` (OIDC Device Authorization Grant or local callback server) and receives an API token. The token is sent as `Authorization: Bearer <token>` on each request. The same middleware validates the token against the user store.
+2. **API Token** (CLI): The CLI logs in with `df auth login` (OIDC Device Authorization Grant or a local callback server) and receives an API token. The token is sent as `Authorization: Bearer <token>` on each request. The same middleware checks the token against the user store.
 
-The middleware checks both strategies on every protected route. A request is authorized if either method yields a valid session.
+The middleware checks both methods on every protected route. A request is authorized if either method gives a valid session.
 
 ## Alternatives Considered
 
@@ -47,29 +47,29 @@ The middleware checks both strategies on every protected route. A request is aut
 |-------------|------|------|
 | API tokens for all clients | Single auth path; simple middleware | Tokens exposed in browser; XSS risk; no HTTP-only cookie protection |
 | Session cookies for all clients | Single auth path; simple middleware | CLI cannot use cookies natively in CI/CD; no programmatic auth |
-| Separate auth microservice | Independent scaling; clear boundary | Overkill for solo/small-team project; extra deployment complexity |
+| Separate auth microservice | Independent scaling; clear boundary | Too much for a solo/small-team project; extra deployment complexity |
 
 ## Consequences
 
 ### Positive
 
-- Web clients benefit from cookie security (no token exposure in JS)
-- CLI works in unattended and CI/CD environments
-- Single middleware keeps auth logic in one place
-- New client types can be added by implementing a third strategy in the same middleware
+- Web clients get cookie security (tokens are not exposed to JS)
+- The CLI works in unattended and CI/CD environments
+- One middleware keeps login logic in one place
+- New client types can be added by implementing a third method in the same middleware
 
 ### Negative
 
-- Two auth paths must be maintained and tested
+- Two login paths must be maintained and tested
 - API token revocation and rotation must be implemented
-- Token storage in the CLI must be secure (local encrypted storage or OS keychain)
+- CLI token storage must be secure (local encrypted storage or OS keychain)
 
 ### Neutral
 
 - The middleware pattern is straightforward in Go (`http.Handler` wrapping)
-- API token format (opaque vs. JWT) to be decided separately
-- Rate-limiting and audit logging apply to both auth methods equally
-- In Standalone mode, the spawned local web server bypasses authentication entirely — the dual-auth strategy applies to Cloud and Synced modes only
+- The API token format (opaque vs. JWT) will be decided separately
+- Rate limiting and audit logging apply to both login methods equally
+- In Standalone mode, the local web server started by the CLI skips login entirely — the two login methods apply only to Cloud and Synced modes
 
 ## Relations
 

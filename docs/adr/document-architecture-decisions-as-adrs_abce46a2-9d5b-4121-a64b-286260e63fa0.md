@@ -17,18 +17,18 @@ labels:
 
 ## Context
 
-The project needs a structured way to capture architectural decisions. Without a consistent format, decisions are made implicitly, undocumented, or scattered across meeting notes and chat messages. Future contributors (or the same developer months later) have no way to understand why or under what constraints a decision was made.
+The project needs a structured way to record architectural decisions. Without a consistent format, decisions are made implicitly or not documented at all. They end up in meeting notes and chat messages. Future contributors, or the same developer months later, cannot see why a decision was made or what constraints applied.
 
 ## Decision
 
-All architectural decisions in the DecisionForge project will be documented as Architecture Decision Records (ADRs) following the template in `docs/adr/templates/adr-template.md`. Each ADR covers:
+The DecisionForge project documents all architectural decisions as Architecture Decision Records (ADRs). They follow the template in `docs/adr/templates/adr-template.md`. Each ADR covers:
 
-- The **context** motivating the decision
+- The **context** that led to the decision
 - The **decision** itself
-- **Alternatives considered** with rationale for rejection
+- **Alternatives considered** with the reason each was rejected
 - **Consequences** (positive, negative, and neutral)
 
-ADRs are stored in `docs/adr/` with filenames following the convention `<kebab-case-title>_<uuid>.md`. They are version-controlled alongside the code.
+ADRs are stored in `docs/adr/`. Filenames follow the convention `<kebab-case-title>_<uuid>.md`. ADRs are version-controlled alongside the code.
 
 ## Alternatives Considered
 
@@ -42,15 +42,15 @@ ADRs are stored in `docs/adr/` with filenames following the convention `<kebab-c
 
 ### Positive
 
-- Decisions are traceable with rationale and context
+- Decisions can be traced with their rationale and context
 - Alternatives and trade-offs are explicitly recorded
-- ADRs are versioned alongside the code — a checkout at any point shows the decisions in effect
-- Pattern scales from single developer to team
+- ADRs are versioned alongside the code. A checkout at any point shows the decisions in effect
+- The pattern scales from one developer to a whole team
 
 ### Negative
 
 - Writing ADRs takes time that could be spent coding
-- Decisions documented after implementation may drift from what was actually built
+- A decision documented after implementation may not match what was actually built
 
 ### Neutral
 

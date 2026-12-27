@@ -18,7 +18,7 @@ labels:
 
 ## Context
 
-The SPA has German-speaking users, including its author, and the product is documented in English. The first system started with German and English and then accumulated hardcoded strings and inconsistent stances. Retrofitting localization is expensive and usually leaves half-translated error states.
+The SPA has German-speaking users, including its author, and the product is documented in English. The first system started with German and English. It then gathered hardcoded strings and inconsistent stances. Adding localization later is expensive, and it usually leaves some error states half translated.
 
 The corpus itself is English. The CLI is used in scripts and logs, where one language is simpler and safer. The SPA is the only surface that needs translation.
 
@@ -54,7 +54,7 @@ The SPA uses **Transloco** for localization from day one.
 - German and English are equal from the first release.
 - A language switch does not require a rebuild.
 - Stable service error codes make localization reliable.
-- The CLI remains script-friendly and log-friendly.
+- The CLI stays easy to use in scripts and logs.
 
 ### Negative
 

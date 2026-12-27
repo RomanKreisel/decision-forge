@@ -18,47 +18,47 @@ labels:
 
 ## Context
 
-The application requires authentication and authorization for organizational use in **Cloud** and **Synced** modes. SSO is mandatory for enterprise adoption. The frontend (Angular) must communicate with the backend securely without exposing tokens to client-side JavaScript, preventing XSS-based token theft.
+The application needs authentication and authorization for organizational use in **Cloud** and **Synced** modes. Enterprise adoption requires SSO. The frontend (Angular) must talk to the backend securely without exposing tokens to client-side JavaScript. This prevents XSS-based token theft.
 
-In **Standalone** mode, the CLI spawns a local web server that serves the Web UI and a local REST API on localhost only, with no authentication required — all requests originate from the local machine and are not externally accessible.
+In **Standalone** mode, the CLI starts a local web server. It serves the Web UI and a local REST API on localhost only. No authentication is required, because all requests come from the local machine and are not reachable from outside.
 
-The BFF is implemented as auth endpoints within the main Go backend service — no separate proxy or API Gateway is required.
+The BFF runs as auth endpoints inside the main Go backend service. No separate proxy or API Gateway is needed.
 
 ## Decision
 
-Implement **OpenID Connect (OIDC)** for SSO, with a **Backend-for-Frontend (BFF)** pattern using HTTP-only cookies for session management.
+Use **OpenID Connect (OIDC)** for SSO with a **Backend-for-Frontend (BFF)** pattern. The BFF uses HTTP-only cookies to manage sessions.
 
-The BFF acts as an OIDC client, handles the authorization code flow with PKCE, and stores session tokens in HTTP-only, SameSite=strict cookies. The Angular frontend never sees tokens — it authenticates via the cookie automatically. This pattern is well-documented for both cloud-native and serverless deployments.
+The BFF is an OIDC client. It handles the authorization code flow with PKCE and stores session tokens in HTTP-only, SameSite=strict cookies. The Angular frontend never sees tokens; it authenticates through the cookie automatically. This pattern is well documented for cloud-native and serverless deployments.
 
-The BFF endpoints (`/auth/*`) are served by the same Go binary as the REST API. A shared middleware validates the session cookie on all protected routes — no request forwarding or proxy layer is needed.
+The same Go binary serves the BFF endpoints (`/auth/*`) and the REST API. A shared middleware checks the session cookie on all protected routes. No request forwarding or proxy layer is needed.
 
 ## Alternatives Considered
 
 | Alternative | Pros | Cons |
 |-------------|------|------|
 | OIDC with SPA implicit/PKCE flow directly from Angular | Simpler architecture; no BFF needed | Tokens exposed in browser; XSS risk; harder to refresh tokens securely |
-| API Gateway-managed auth (Cognito, Azure AD proxy) | Managed service; minimal code | Vendor lock-in; less control over session handling; harder to test locally |
-| Basic JWT in localStorage/cookie | Simplest to implement | No SSO; no MFA; enterprise-incompatible; token theft risk |
+| API Gateway-managed auth (Cognito, Azure AD proxy) | Managed service; little code | Vendor lock-in; less control over session handling; harder to test locally |
+| Basic JWT in localStorage/cookie | Simplest to implement | No SSO; no MFA; does not fit enterprises; token theft risk |
 
 ## Consequences
 
 ### Positive
 
-- Tokens never reach the browser — immune to XSS-based token theft
+- Tokens never reach the browser, so XSS cannot steal them
 - OIDC is a standard; any compatible IdP works (Azure AD, Okta, Keycloak, Auth0)
 - HTTP-only cookies work naturally with same-origin API calls
-- Refresh token handling is encapsulated in the BFF
+- The BFF handles refresh tokens internally
 
 ### Negative
 
-- Auth endpoints are coupled to the backend service; scaling auth independently is not possible
-- Session invalidation requires BFF state (distributed Redis or similar) unless using opaque tokens validated at the BFF
+- Auth endpoints are coupled to the backend service, so auth cannot scale on its own
+- Session invalidation needs BFF state (distributed Redis or similar), unless the BFF validates opaque tokens
 
 ### Neutral
 
 - The BFF auth logic is written in Go as part of the main backend binary
-- Local development requires a local IdP (e.g. Keycloak in Docker) or a mock OIDC provider
-- In Standalone mode, the spawned local web server bypasses authentication entirely — the BFF/OIDC pattern applies only to Cloud and Synced modes
+- Local development needs a local IdP (e.g. Keycloak in Docker) or a mock OIDC provider
+- In Standalone mode, the spawned local web server skips authentication entirely. The BFF/OIDC pattern applies only to Cloud and Synced modes.
 
 ## Relations
 

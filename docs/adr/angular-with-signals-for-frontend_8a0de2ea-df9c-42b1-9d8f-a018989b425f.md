@@ -18,20 +18,20 @@ labels:
 
 ## Context
 
-The frontend needs to provide a modern web UI for creating, editing, browsing, and reviewing ADRs. The primary developer has extensive experience with Angular and TypeScript. The framework should support enterprise-scale application structure, built-in routing, forms, HTTP client, and dependency injection without requiring third-party libraries for core functionality.
+The frontend needs to provide a modern web UI for creating, editing, browsing, and reviewing ADRs. The primary developer has a lot of experience with Angular and TypeScript. The framework should support large application structure and provide built-in routing, forms, an HTTP client, and dependency injection. It should not require third-party libraries for core functionality.
 
 ## Decision
 
 Use **Angular** (with Signals) as the frontend framework, with **TypeScript**.
 
-Angular 17+ Signals eliminate the previous complexity around change detection and zone.js. The framework provides a complete, opinionated toolkit for building the ADR management UI: router, reactive forms, HTTP client, DI container, and CLI tooling. This reduces decision fatigue for a solo developer.
+Angular 17+ Signals remove the previous complexity around change detection and zone.js. The framework provides a complete, opinionated toolkit for building the ADR management UI: router, reactive forms, HTTP client, DI container, and CLI tooling. This reduces the number of choices a solo developer must make.
 
 ## Alternatives Considered
 
 | Alternative | Pros | Cons |
 |-------------|------|------|
 | React + TanStack Router | Largest ecosystem; flexible | No built-in structure; too many library choices; hooks complexity |
-| Vue 3 (Composition API) | Good sweet spot; less boilerplate | Angular offers more built-in structure and enterprise features |
+| Vue 3 (Composition API) | A good middle ground; less boilerplate | Angular offers more built-in structure and enterprise features |
 | Svelte 5 (Runes) | Minimal code; no virtual DOM; fast bundles | Young ecosystem; less IDE tooling; fewer UI libraries |
 
 ## Consequences
