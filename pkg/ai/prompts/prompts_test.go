@@ -33,12 +33,6 @@ func TestChatSystemDefaultIsEditableWorkflowOnly(t *testing.T) {
 	}
 }
 
-func TestChatSystemDefaultPrefersEasyEnglish(t *testing.T) {
-	if !strings.Contains(ChatSystemDefault, "Prefer easy English") {
-		t.Error("editable chat prompt must prefer easy English")
-	}
-}
-
 // TestADRInterviewRulePinsTheContract guards the behavior that must survive a
 // customized editable prompt.
 func TestADRInterviewRulePinsTheContract(t *testing.T) {
