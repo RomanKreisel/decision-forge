@@ -91,8 +91,8 @@ github.com/yuin/goldmark/v2 v2.2.1 h1:eMEwoRzgYbBlKWfk+lC0qdM60u/Vj8urUlXM0enygk
 github.com/yuin/goldmark/v2 v2.2.1/go.mod h1:G6M4/qOFtfn01/o14BU1UR2Lo5N3S9Qo7xCuz/sHjGQ=
 github.com/zalando/go-keyring v0.2.9 h1:HbBXusirc32tlu/jqAP4fO/oUVsAkNu/CnlPLyoXyrg=
 github.com/zalando/go-keyring v0.2.9/go.mod h1:tsMo+VpRq5NGyKfxoBVjCuMrG47yj8cmakZDO5QGii0=
-github.com/zkrebbekx/go-mermaid v0.1.7 h1:7Hd6pC5eIRETgYYhN6JtnxjZ3y2/RR40iEtZQMKgiSA=
-github.com/zkrebbekx/go-mermaid v0.1.7/go.mod h1:qApMYkYYRwGYwssI9PqWuKHIgXTKUj3TeWPPIKcYXaA=
+github.com/zkrebbekx/go-mermaid v0.3.0 h1:4Eg2eE70/4BP1eSvuIY6KXnRunBiFy8LaMicqTFRkRo=
+github.com/zkrebbekx/go-mermaid v0.3.0/go.mod h1:8wDVCG0ANr9Kz9N3QAvthGVepVzn7stiAf6OI2gkRt4=
 go.yaml.in/yaml/v3 v3.0.4/go.mod h1:DhzuOOF2ATzADvBadXxruRBLzYTpT36CKvDb3+aBEFg=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
