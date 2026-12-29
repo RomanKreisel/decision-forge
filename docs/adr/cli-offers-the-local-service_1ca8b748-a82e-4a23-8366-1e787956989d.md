@@ -29,7 +29,7 @@ The CLI is a **bootstrap, service, and thin authoring surface**.
 ### Commands
 
 | Command | Behavior |
-|---------|----------|
+|----------|----------|
 | `dfcli init` | Creates `.decision-forge/config.yml`, the ADR directory with an `attachments/` subdirectory, a starter ADR, and the ignore entries for `.decision-forge/cache/`. Refuses to overwrite an existing workspace. |
 | `dfcli web` | Starts the local service on loopback and opens the SPA at a URL containing the one-time bootstrap token in the fragment. The port is ephemeral by default; the server runs until `Q`, Ctrl+C/SIGTERM, or an error (no tab-based shutdown). `--stdio=jsonl` turns stdout into the versioned launcher protocol while stderr stays diagnostic. |
 | `dfcli adr create` | Creates an ADR from a configured template and opens `$EDITOR`. The rendered result is validated before it is written. |
@@ -53,6 +53,50 @@ The CLI is a **bootstrap, service, and thin authoring surface**.
 - `--port 0` selects a free port and prints the chosen one.
 - `--stdio=human` is the interactive default. `--stdio=jsonl` (web-only) makes stdout newline-delimited JSON events and stdin JSON commands for the Windows launcher. Human diagnostics stay on stderr. The protocol is versioned by its `ready` event. See [JSONL Stdio Protocol for `dfcli web`](jsonl-stdio-protocol-for-dfcli-web_0aa42a33-57cd-4dc5-9c8f-1aad56642e43.md).
 - Errors go to stderr, data goes to stdout, and the exit code is meaningful.
+
+### Request flow
+
+The sequence diagram shows the browser displaying the SPA served by `dfcli web`. An action in the SPA reaches the local service, then shared domain operations, which read or write ADR files. The CLI authoring path is shown as a separate thread: it calls those same operations directly.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant CLI as dfcli
+    participant Service as Local service
+    participant Browser
+    participant Domain as Domain ops
+    participant Files as Project filesystem
+
+    par
+        Note over User,Files: WEB UI
+        User->>CLI: Run dfcli web
+        CLI->>Service: Start on loopback
+        CLI->>Browser: Open invitation link
+        Browser->>Service: GET /
+        Service-->>Browser: Serve embedded SPA
+        Browser-->>User: Display SPA
+        Note over Browser,Service: SPA init
+        Browser->>Service: POST /api/auth/bootstrap
+        Service-->>Browser: Session cookie
+        Browser->>Service: GET /api/auth/session, /api/ui-state, /api/config
+        Service-->>Browser: Session status, preferences and config
+        User->>Browser: Trigger ADR action
+        Browser->>Service: HTTP request
+        Service->>Domain: Call operation
+        Domain->>Files: Read or write ADR files
+        Files-->>Domain: File result
+        Domain-->>Service: Operation result
+        Service-->>Browser: HTTP response
+        Browser-->>User: Show result
+    and
+        Note over User,Files: CLI AUTHORING
+        User->>CLI: Run adr create or adr edit
+        CLI->>Domain: Call same operation
+        Domain->>Files: Read or write ADR files
+        Files-->>Domain: File result
+        Domain-->>CLI: Operation result
+    end
+```
 
 ### Why create and edit stay in the CLI
 
