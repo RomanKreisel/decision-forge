@@ -1,11 +1,11 @@
 // Command make-ico generates the committed multi-size Windows icon from the
-// SPA logo. It performs area-average (box) downscaling with the standard
+// brand PNG. It performs area-average (box) downscaling with the standard
 // library only and writes a PNG-compressed ICO container, so no image tooling
 // is required to refresh it after the logo changes. With -pngdir it also
 // writes the individual sizes as PNG files, which the Windows resource
 // generator (go-winres) consumes because it cannot read .ico containers.
 //
-// Run: go run ./tools/make-ico -in apps/web-ui/public/decision-forge.png -out assets/windows/dfcli.ico
+// Run: go run ./tools/make-ico -in assets/branding/decision-forge.png -out assets/windows/dfcli.ico
 package main
 
 import (

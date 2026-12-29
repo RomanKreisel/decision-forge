@@ -262,39 +262,43 @@ func NewRouterWithLifecycle(handler Handler, lifecycle *SessionManager, secureCo
 	return root, spec, nil
 }
 
-// DocsHandler returns an http.Handler that serves the Swagger UI HTML page.
+// DocsHandler returns an http.Handler that serves the API reference HTML page.
 func DocsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(swaggerHTML)
+		_, _ = w.Write(docsHTML)
+	})
+}
+
+// embeddedAssetHandler serves an embedded static asset, or 404 when the asset
+// is omitted from this build (release builds omit the Swagger UI bundle).
+func embeddedAssetHandler(contentType string, content []byte) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(content) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		_, _ = w.Write(content)
 	})
 }
 
 // SwaggerBundleHandler returns an http.Handler that serves the Swagger UI
 // JavaScript bundle.
 func SwaggerBundleHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript")
-		_, _ = w.Write(swaggerJS)
-	})
+	return embeddedAssetHandler("application/javascript", swaggerJS)
 }
 
 // SwaggerCSSHandler returns an http.Handler that serves the Swagger UI
 // stylesheet.
 func SwaggerCSSHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/css")
-		_, _ = w.Write(swaggerCSS)
-	})
+	return embeddedAssetHandler("text/css", swaggerCSS)
 }
 
 // SwaggerInitHandler serves the Swagger UI bootstrap script as an external file.
 // It must not be inline: the production CSP allows `script-src 'self'` only.
 func SwaggerInitHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript")
-		_, _ = w.Write(swaggerInitJS)
-	})
+	return embeddedAssetHandler("application/javascript", swaggerInitJS)
 }
 
 // FaviconHandler returns an http.Handler that responds with HTTP 204 for

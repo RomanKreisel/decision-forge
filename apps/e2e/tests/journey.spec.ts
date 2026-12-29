@@ -1120,10 +1120,9 @@ test.describe.serial('DecisionForge journey on a fresh project', () => {
   });
 
   test('20 the docs page serves the OpenAPI contract', async ({ page }) => {
-    const openapi = page.waitForResponse(response => response.url().endsWith('/api/openapi.json') && response.status() === 200);
     await gotoApp(page, '/docs');
-    expect((await openapi).ok()).toBe(true);
-    await expect(page.locator('#swagger-ui')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'DecisionForge API Reference' })).toBeVisible();
+    await expect(page.locator('a[href="/api/openapi.json"]')).toBeVisible();
 
     const spec = await fetch(`${loadState().baseUrl}/api/openapi.json`);
     const parsed = (await spec.json()) as { paths: Record<string, unknown> };

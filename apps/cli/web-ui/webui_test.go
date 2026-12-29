@@ -1,6 +1,8 @@
 package webui
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,6 +11,19 @@ import (
 	"testing"
 	"testing/fstest"
 )
+
+func gzipContent(t *testing.T, content string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write([]byte(content)); err != nil {
+		t.Fatalf("gzip write: %v", err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("gzip close: %v", err)
+	}
+	return buf.Bytes()
+}
 
 func TestSettingsJSON(t *testing.T) {
 	settings := Settings{APIBaseURL: "http://localhost:4300"}
@@ -117,6 +132,93 @@ func TestHandler_FallbackToIndex(t *testing.T) {
 	}
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("Content-Type = %q, want text/html (SPA fallback must render, not download)", ct)
+	}
+}
+
+func TestHandler_ServesPrecompressedAssets(t *testing.T) {
+	const shell = "<html><script src=\"/main-SM6FXVN3.js\"></script></html>"
+	const script = "console.log('compressed')"
+	testFS := fstest.MapFS{
+		"index.html.gz":       {Data: gzipContent(t, shell)},
+		"main-SM6FXVN3.js.gz": {Data: gzipContent(t, script)},
+	}
+	restore := setEmbeddedFilesForTest(testFS)
+	defer restore()
+	handler := Handler()
+
+	gzipReq := httptest.NewRequest(http.MethodGet, "/main-SM6FXVN3.js", nil)
+	gzipReq.Header.Set("Accept-Encoding", "gzip, deflate, br")
+	gzipResp := httptest.NewRecorder()
+	handler.ServeHTTP(gzipResp, gzipReq)
+	if gzipResp.Code != http.StatusOK {
+		t.Fatalf("gzip status = %d, want 200", gzipResp.Code)
+	}
+	if got := gzipResp.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Errorf("Content-Encoding = %q, want gzip", got)
+	}
+	if got := gzipResp.Header().Get("Vary"); got != "Accept-Encoding" {
+		t.Errorf("Vary = %q, want Accept-Encoding", got)
+	}
+	if got := gzipResp.Header().Get("Content-Type"); !strings.Contains(got, "javascript") {
+		t.Errorf("Content-Type = %q, want javascript", got)
+	}
+	if got := gzipResp.Header().Get("Cache-Control"); got != hashedAssetCacheControl {
+		t.Errorf("Cache-Control = %q, want %q", got, hashedAssetCacheControl)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(gzipResp.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("response body is not gzip: %v", err)
+	}
+	decoded, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("read gzip body: %v", err)
+	}
+	_ = zr.Close()
+	if string(decoded) != script {
+		t.Errorf("decoded body = %q, want %q", string(decoded), script)
+	}
+
+	// A client without gzip support gets the uncompressed bytes.
+	identityResp := httptest.NewRecorder()
+	handler.ServeHTTP(identityResp, httptest.NewRequest(http.MethodGet, "/", nil))
+	if identityResp.Code != http.StatusOK {
+		t.Fatalf("identity status = %d, want 200", identityResp.Code)
+	}
+	if got := identityResp.Header().Get("Content-Encoding"); got != "" {
+		t.Errorf("identity Content-Encoding = %q, want empty", got)
+	}
+	if got := identityResp.Header().Get("Vary"); got != "Accept-Encoding" {
+		t.Errorf("identity Vary = %q, want Accept-Encoding", got)
+	}
+	if got := identityResp.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+		t.Errorf("identity Content-Type = %q, want text/html", got)
+	}
+	if got := identityResp.Body.String(); got != shell {
+		t.Errorf("identity body = %q, want %q", got, shell)
+	}
+
+	// q=0 explicitly refuses gzip.
+	refuseReq := httptest.NewRequest(http.MethodGet, "/main-SM6FXVN3.js", nil)
+	refuseReq.Header.Set("Accept-Encoding", "gzip;q=0")
+	refuseResp := httptest.NewRecorder()
+	handler.ServeHTTP(refuseResp, refuseReq)
+	if got := refuseResp.Header().Get("Content-Encoding"); got != "" {
+		t.Errorf("q=0 Content-Encoding = %q, want empty", got)
+	}
+	if got := refuseResp.Body.String(); got != script {
+		t.Errorf("q=0 body = %q, want %q", got, script)
+	}
+
+	// Unknown routes fall back to the compressed index.html.
+	fallbackResp := httptest.NewRecorder()
+	fallbackReq := httptest.NewRequest(http.MethodGet, "/some/route", nil)
+	fallbackReq.Header.Set("Accept-Encoding", "gzip")
+	handler.ServeHTTP(fallbackResp, fallbackReq)
+	if fallbackResp.Code != http.StatusOK {
+		t.Fatalf("fallback status = %d, want 200", fallbackResp.Code)
+	}
+	if got := fallbackResp.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Errorf("fallback Content-Encoding = %q, want gzip", got)
 	}
 }
 

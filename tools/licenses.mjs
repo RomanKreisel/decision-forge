@@ -1,6 +1,6 @@
 // License compliance gate and third-party notices generator.
 //
-//   node tools/licenses.mjs generate   # rewrite pkg/licenses/NOTICES.txt
+//   node tools/licenses.mjs generate   # rewrite pkg/licenses/NOTICES.txt(.gz)
 //   node tools/licenses.mjs check      # fail on disallowed licenses or stale notices
 //
 // Shipped scope: Go packages imported by ./apps/cli and ./apps/launcher
@@ -10,12 +10,14 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const webUiRoot = path.join(repoRoot, 'apps', 'web-ui');
 const lockPath = path.join(webUiRoot, 'package-lock.json');
 const swaggerDir = path.join(repoRoot, 'node_modules', 'swagger-ui-dist');
 const noticesPath = path.join(repoRoot, 'pkg', 'licenses', 'NOTICES.txt');
+const noticesGzPath = `${noticesPath}.gz`;
 const goSaveDir = path.join(repoRoot, '.cache', 'licenses', 'go');
 const goToolDir = path.join(repoRoot, '.cache', 'licenses', 'bin');
 const goRoots = ['./apps/cli/...', './apps/launcher/...'];
@@ -393,7 +395,16 @@ function main() {
   if (mode === 'generate') {
     mkdirSync(path.dirname(noticesPath), { recursive: true });
     writeFileSync(noticesPath, notices, 'utf8');
-    console.log(`[licenses] wrote ${path.relative(repoRoot, noticesPath)} (${components.length} third-party components)`);
+    // The binary embeds only the compressed copy; keep the header platform
+    // independent so regenerating on another OS does not rewrite the file.
+    const gz = gzipSync(Buffer.from(notices, 'utf8'), { level: 9 });
+    gz[4] = 0;
+    gz[5] = 0;
+    gz[6] = 0;
+    gz[7] = 0;
+    gz[9] = 255;
+    writeFileSync(noticesGzPath, gz);
+    console.log(`[licenses] wrote ${path.relative(repoRoot, noticesPath)} and .gz (${components.length} third-party components)`);
     return;
   }
 
@@ -414,6 +425,16 @@ function main() {
     console.error(`[licenses] first difference at line ${line + 1}:`);
     console.error(`  committed: ${JSON.stringify(currentLines[line] ?? '<missing>')}`);
     console.error(`  generated: ${JSON.stringify(expectedLines[line] ?? '<missing>')}`);
+    process.exit(1);
+  }
+  let compressedText = '';
+  try {
+    compressedText = gunzipSync(readFileSync(noticesGzPath)).toString('utf8');
+  } catch {
+    compressedText = '';
+  }
+  if (compressedText !== notices) {
+    console.error('[licenses] pkg/licenses/NOTICES.txt.gz is missing or out of date; run `npm run licenses:generate`');
     process.exit(1);
   }
   console.log(`[licenses] ok (${components.length} third-party components allowed, notices current)`);

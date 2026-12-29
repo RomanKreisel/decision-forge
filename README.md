@@ -201,7 +201,8 @@ decision-forge/
 ```bash
 npm run init        # install dependencies and build everything
 npm run dev         # backend watcher + Angular dev server with HMR
-npm run build       # spec generation → web UI build → CLI build
+npm run build       # spec generation → web UI build → stripped CLI build
+npm run build:debug # same, but ./dfcli-debug keeps symbols and Swagger UI
 npm run lint        # web UI/E2E lint plus Go lint and ADR lint
 npm run test        # web UI, Go, and E2E tests
 npm run check       # full gate: codegen, lint, ADR lint, and all tests
