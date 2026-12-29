@@ -7,5 +7,6 @@ package tools
 
 import (
 	_ "github.com/air-verse/air"
+	_ "github.com/google/go-licenses"
 	_ "github.com/mgechev/revive"
 )
