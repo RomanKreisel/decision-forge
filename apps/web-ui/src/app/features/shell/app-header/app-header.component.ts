@@ -17,7 +17,7 @@ import { LoadingIndicatorService } from '../../../core/loading-indicator.service
 import { LintService } from '../../../core/lint.service';
 import { ChangesService } from '../../../core/changes.service';
 import { ChatStateService } from '../../chat/chat-state.service';
-import { ForgeMarkComponent } from '../../../shared/forge-mark/forge-mark.component';
+import { ChatWindowService } from '../../chat/chat-window.service';
 import {
   UiPreferencesService,
   type LanguagePreference,
@@ -42,7 +42,6 @@ function routePath(url: string | undefined): string {
     MatProgressSpinnerModule,
     NgOptimizedImage,
     TranslocoPipe,
-    ForgeMarkComponent,
   ],
   templateUrl: './app-header.component.html',
   styles: [
@@ -280,6 +279,7 @@ export class AppHeaderComponent {
   readonly lint = inject(LintService);
   readonly changes = inject(ChangesService);
   readonly chat = inject(ChatStateService);
+  readonly chatWindow = inject(ChatWindowService);
   private readonly dialog = inject(MatDialog);
 
   readonly headline = this.pageHeadline.headline;
@@ -312,6 +312,14 @@ export class AppHeaderComponent {
 
   refresh(): void {
     this.pageHeadline.refresh();
+  }
+
+  toggleChat(): void {
+    if (this.chatWindow.poppedOut()) {
+      this.chatWindow.focusPopout();
+      return;
+    }
+    this.chat.toggle();
   }
 
   openList(event: MouseEvent): void {

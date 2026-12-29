@@ -14,6 +14,7 @@ import { LoadingIndicatorService } from '../../../core/loading-indicator.service
 import { LintService } from '../../../core/lint.service';
 import { ChangesService } from '../../../core/changes.service';
 import { ChatStateService } from '../../chat/chat-state.service';
+import { ChatWindowService } from '../../chat/chat-window.service';
 import { LogService } from '../../../core/log.service';
 import { translocoProviders } from '../../../core/transloco.config';
 
@@ -21,11 +22,17 @@ describe('AppHeaderComponent', () => {
   const anyLoading = signal(false);
   const chatAvailable = signal(false);
   const chatOpen = signal(false);
+  const chatPoppedOut = signal(false);
   const chatToggle = vi.fn(() => chatOpen.update((open) => !open));
+  const chatFocusPopout = vi.fn();
 
   beforeEach(() => {
     TestBed.resetTestingModule();
     anyLoading.set(false);
+    chatOpen.set(false);
+    chatPoppedOut.set(false);
+    chatToggle.mockClear();
+    chatFocusPopout.mockClear();
     TestBed.configureTestingModule({
       providers: [
         ...translocoProviders,
@@ -53,6 +60,7 @@ describe('AppHeaderComponent', () => {
           } as unknown as ChangesService,
         },
         { provide: ChatStateService, useValue: { available: chatAvailable, drawerOpen: chatOpen, toggle: chatToggle } as unknown as ChatStateService },
+        { provide: ChatWindowService, useValue: { poppedOut: chatPoppedOut, focusPopout: chatFocusPopout } as unknown as ChatWindowService },
         {
           provide: ActivatedRoute,
           useValue: { snapshot: { queryParamMap: convertToParamMap({}), paramMap: convertToParamMap({}) } },
@@ -236,11 +244,24 @@ describe('AppHeaderComponent', () => {
     const button = fixture.nativeElement.querySelector('[data-testid="header-chat"]') as HTMLButtonElement;
     expect(button).toBeTruthy();
     expect(button.getAttribute('aria-pressed')).toBe('false');
-    expect(button.querySelector('df-forge-mark svg')).toBeTruthy();
+    expect(button.querySelector('mat-icon')?.textContent).toContain('auto_awesome');
 
     button.click();
     fixture.detectChanges();
     expect(chatToggle).toHaveBeenCalledTimes(1);
     expect(button.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('focuses the detached chat window from the header toggle while popped out', () => {
+    chatAvailable.set(true);
+    chatPoppedOut.set(true);
+    const fixture = createFixture();
+    const button = fixture.nativeElement.querySelector('[data-testid="header-chat"]') as HTMLButtonElement;
+
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    button.click();
+
+    expect(chatFocusPopout).toHaveBeenCalledTimes(1);
+    expect(chatToggle).not.toHaveBeenCalled();
   });
 });

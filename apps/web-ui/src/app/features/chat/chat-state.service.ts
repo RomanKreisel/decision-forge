@@ -1,6 +1,5 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
-import { Router } from '@angular/router';
 import { chatAnswer, chatDecision, clearChatHistory, getChatHistory } from '../../core/api/generated';
 import type { ChatTurnBody, ChatTurnPartBody } from '../../core/api/generated';
 import { ApiTransportService } from '../../core/api-transport.service';
@@ -16,7 +15,7 @@ import { LogService } from '../../core/log.service';
 import { ChangesService } from '../../core/changes.service';
 import { EditorStateService } from '../../core/editor-state.service';
 import { UiPreferencesService, type ChatModePreference } from '../../core/ui-preferences.service';
-import type { CanDeactivateComponent } from '../../core/has-unsaved-changes.guard';
+import { ChatWindowService } from './chat-window.service';
 
 /** Upper bound for messages queued behind an active run. */
 const MAX_QUEUED_MESSAGES = 10;
@@ -141,12 +140,6 @@ export interface AskUserDraft {
   text: string;
 }
 
-/** Minimal shape of an activated-route snapshot needed for ui.open guards. */
-interface RouteNode {
-  firstChild?: RouteNode | null;
-  component?: Partial<CanDeactivateComponent> | null;
-}
-
 /** Bounded wait for the server to persist a cancelled assistant turn. */
 const CANCELLED_TURN_POLL_ATTEMPTS = 30;
 const CANCELLED_TURN_POLL_MS = 100;
@@ -161,7 +154,7 @@ const CLEAR_CONFLICT_RETRY_MS = 100;
 @Injectable({ providedIn: 'root' })
 export class ChatStateService {
   private readonly transport = inject(ApiTransportService);
-  private readonly router = inject(Router);
+  private readonly windows = inject(ChatWindowService);
   private readonly configService = inject(ConfigService);
   private readonly dataRefresh = inject(DataRefreshService);
   private readonly changesStore = inject(ChangesService);
@@ -203,8 +196,6 @@ export class ChatStateService {
   readonly loaded = signal(false);
   /** Loading indicator for history. */
   readonly historyLoading = signal(false);
-  /** Whether the drawer fills the whole window instead of the sidebar width. */
-  readonly maximized = signal(false);
 
   /** Chat mode of the next run, persisted through the project UI state. */
   readonly chatMode = computed<ChatModePreference>(() => this.prefs.chatMode());
@@ -220,16 +211,10 @@ export class ChatStateService {
   private activeRunDone: Promise<void> = Promise.resolve();
   private resolveActiveRunDone: (() => void) | null = null;
 
-  /**
-   * Opens an ADR from a chat link: navigates to its read view and restores the
-   * normal drawer size so the document stays visible next to the conversation.
-   */
+  /** Opens an ADR from a chat link in the host window and keeps the chat open. */
   openAdr(uuid: string): void {
-    if (this.maximized()) {
-      this.maximized.set(false);
-    }
     this.drawerOpen.set(true);
-    void this.router.navigate(['/adrs', uuid]);
+    this.windows.navigate(`/adrs/${uuid}`);
   }
 
   /** The model name of the current/last run for the header. */
@@ -379,6 +364,24 @@ export class ChatStateService {
         void this.changesStore.load();
       }
     });
+    // The detached chat window owns the conversation while it is open. When
+    // it closes or docks back, reload history on the next drawer open.
+    let wasPoppedOut = this.windows.poppedOut();
+    effect(() => {
+      const poppedOut = this.windows.poppedOut();
+      if (wasPoppedOut && !poppedOut) {
+        this.localTurnsEpoch++;
+        this.loaded.set(false);
+        this.configService.config.reload();
+        void this.changesStore.load();
+      }
+      wasPoppedOut = poppedOut;
+    });
+    effect(() => {
+      if (this.windows.dockRequests() > 0) {
+        this.open();
+      }
+    });
   }
 
   open(): void {
@@ -395,32 +398,6 @@ export class ChatStateService {
 
   setChatMode(mode: ChatModePreference): void {
     this.prefs.setChatMode(mode);
-  }
-
-  /**
-   * Derives the run context from the current SPA surface: the view name and,
-   * in the editor, the open ADR. Sent with every run so the assistant always
-   * knows where the user is (never persisted into the transcript).
-   */
-  private currentRunContext(): { view: string; adrId?: string } {
-    const url = (this.router.url ?? '/').split(/[?#]/)[0] ?? '/';
-    if (url === '/adrs/new') {
-      return { view: 'new-adr' };
-    }
-    if (url.startsWith('/adrs/')) {
-      const rest = url.slice('/adrs/'.length);
-      const segment = rest.split('/')[0] ?? '';
-      const fromUrl = segment.split('_')[0] ?? '';
-      const view = rest.endsWith('/edit') ? 'editor' : 'reader';
-      return /^[0-9a-fA-F-]{8,}$/.test(fromUrl) ? { view, adrId: fromUrl } : { view };
-    }
-    if (url.startsWith('/settings')) {
-      return { view: 'settings' };
-    }
-    if (url.startsWith('/changes') || url.startsWith('/reviews')) {
-      return { view: 'changes' };
-    }
-    return { view: 'list' };
   }
 
   async loadHistory(): Promise<void> {
@@ -489,8 +466,12 @@ export class ChatStateService {
     this.resolveActiveRunDone = resolveRunDone;
     let aborted = false;
 
-    const context = this.currentRunContext();
-    const dirtyAdrId = this.editorState.dirtyAdrId() ?? undefined;
+    const hostContext = await this.windows.runContext();
+    const context = {
+      view: hostContext.view,
+      ...(hostContext.adrId === undefined ? {} : { adrId: hostContext.adrId }),
+    };
+    const dirtyAdrId = hostContext.dirtyAdrId ?? this.editorState.dirtyAdrId() ?? undefined;
 
     try {
       const response = await this.transport.fetch('/api/ai/chat', {
@@ -628,6 +609,7 @@ export class ChatStateService {
       this.historyLoading.set(false);
       this.loaded.set(true);
       await this.changesStore.load();
+      this.windows.notifyChatChanged([]);
     } finally {
       this.clearing = false;
     }
@@ -641,7 +623,7 @@ export class ChatStateService {
     }
     this.dirtyTarget.set(null);
     if (action === 'save') {
-      const saved = await this.editorState.saveForChat();
+      const saved = await this.windows.saveEditor();
       if (!saved) {
         this.runNotice.set('errors.chat.unsavedChanges');
         return;
@@ -741,7 +723,7 @@ export class ChatStateService {
   /** Opens a blocked `ui.open` card; the user explicitly accepted navigation. */
   openNavCard(card: NavCard): void {
     this.navCards.update((cards) => cards.filter((candidate) => candidate.id !== card.id));
-    void this.router.navigateByUrl(card.url);
+    this.windows.navigate(card.url);
   }
 
   dismissNavCard(card: NavCard): void {
@@ -850,7 +832,7 @@ export class ChatStateService {
         break;
       }
       case 'ui.open':
-        this.handleUiOpen(event);
+        void this.handleUiOpen(event);
         break;
       case 'run.finished':
         this.agentWriting.set(false);
@@ -912,9 +894,10 @@ export class ChatStateService {
       .filter((uuid): uuid is string => typeof uuid === 'string' && uuid !== '');
     this.dataRefresh.notifyAdrWrite(uuids);
     void this.changesStore.load();
+    this.windows.notifyChatChanged(uuids);
   }
 
-  private handleUiOpen(event: ChatStreamEvent): void {
+  private async handleUiOpen(event: ChatStreamEvent): Promise<void> {
     const url = event.url;
     if (typeof url !== 'string' || url === '') {
       return;
@@ -936,36 +919,12 @@ export class ChatStateService {
         }
       }
     }
-    if (!this.currentRouteCanDeactivate()) {
+    const navigated = await this.windows.tryOpenUrl(url);
+    if (!navigated) {
       this.navCards.update((cards) => cards.some((card) => card.url === url)
         ? cards
         : [...cards, { id: `${now}-${url}`, label: event.label ?? '', url }]);
-      return;
     }
-    // A single-ADR view needs the document next to the conversation; a page
-    // view can keep the maximized drawer. Keeping the drawer open is the
-    // chosen behavior for both (P10).
-    if (url.startsWith('/adrs/') && this.maximized()) {
-      this.maximized.set(false);
-    }
-    void this.router.navigateByUrl(url);
-  }
-
-  /**
-   * `ui.open` never discards unsaved work: when the current route cannot
-   * deactivate, the caller renders a one-click card instead.
-   */
-  private currentRouteCanDeactivate(): boolean {
-    if (this.editorState.hasDirtyForm()) {
-      return false;
-    }
-    const routerState = (this.router as { routerState?: { snapshot?: { root?: RouteNode } } }).routerState;
-    let route = routerState?.snapshot?.root;
-    while (route?.firstChild !== undefined && route.firstChild !== null) {
-      route = route.firstChild;
-    }
-    const component = route?.component;
-    return typeof component?.canDeactivate === 'function' ? component.canDeactivate() : true;
   }
 
   private runErrorKey(code: string | undefined): string {

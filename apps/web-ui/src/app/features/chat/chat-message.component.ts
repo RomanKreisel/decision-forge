@@ -9,11 +9,11 @@ import { groupTurnParts } from './chat-timeline';
 /**
  * One conversation turn: user bubble, assistant markdown, and grouped tool
  * calls. Applied changes are reviewed on the Changes page, not repeated inline.
- * Assistant bubbles use the same primary-container color as the user's
- * question, only left-aligned. Text is plain selectable content (no copy
- * buttons): Ctrl+C on a mouse selection is the copy path, and the streaming
- * renderer pauses while a selection is active so it cannot be wiped by the
- * next delta.
+ * The user's message is a right-aligned tinted bubble; the assistant answers
+ * as plain selectable text on the drawer surface so long markdown stays
+ * readable. Text is plain selectable content (no copy buttons): Ctrl+C on a
+ * mouse selection is the copy path, and the streaming renderer pauses while a
+ * selection is active so it cannot be wiped by the next delta.
  */
 @Component({
   selector: 'df-chat-message',
@@ -70,11 +70,11 @@ import { groupTurnParts } from './chat-timeline';
       .turn { display: flex; flex-direction: column; gap: var(--df-space-2); }
       .message-row { display: flex; align-items: flex-end; gap: 4px; width: 100%; }
       .user-row { justify-content: flex-end; }
-      .bubble { max-width: 92%; padding: var(--df-space-2) var(--df-space-3); border-radius: var(--df-radius-md); user-select: text; -webkit-user-select: text; }
+      .bubble { max-width: 88%; padding: var(--df-space-2) var(--df-space-3); border-radius: var(--df-radius-md); user-select: text; -webkit-user-select: text; }
       .message-row { user-select: text; -webkit-user-select: text; }
-      .user-bubble { background: var(--mat-sys-primary-container); color: var(--mat-sys-on-primary-container); white-space: pre-wrap; overflow-wrap: anywhere; }
-      .assistant-bubble { background: var(--mat-sys-primary-container); color: var(--mat-sys-on-primary-container); align-self: flex-start; }
-      .assistant-bubble.error { background: color-mix(in srgb, var(--mat-sys-error-container) 60%, var(--mat-sys-primary-container)); display: flex; flex-direction: column; gap: 4px; }
+      .user-bubble { background: var(--mat-sys-primary-container); color: var(--mat-sys-on-primary-container); white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--df-radius-lg) var(--df-radius-lg) var(--df-space-1) var(--df-radius-lg); }
+      .assistant-bubble { background: transparent; color: var(--mat-sys-on-surface); align-self: stretch; max-width: 100%; padding: 0; }
+      .assistant-bubble.error { background: color-mix(in srgb, var(--mat-sys-error-container) 65%, var(--mat-sys-surface)); color: var(--mat-sys-on-error-container); border: 1px solid color-mix(in srgb, var(--mat-sys-error) 30%, var(--mat-sys-outline-variant)); padding: var(--df-space-2) var(--df-space-3); border-radius: var(--df-radius-md); display: flex; flex-direction: column; gap: 4px; }
       .error-detail { font: var(--mat-sys-body-small); opacity: 0.85; overflow-wrap: anywhere; }
       .summary-turn { align-items: stretch; }
       .summary-mark { display: flex; align-items: center; gap: 6px; font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }

@@ -7,6 +7,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/adrs/adr-list/adr-list.component').then(m => m.AdrListComponent),
   },
   {
+    path: 'chat-window',
+    loadComponent: () => import('./features/chat/chat-window.component').then(m => m.ChatWindowComponent),
+  },
+  {
     path: 'adrs/new',
     loadComponent: () => import('./features/adrs/adr-form/adr-form.component').then(m => m.AdrFormComponent),
     canDeactivate: [unsavedChangesGuard],

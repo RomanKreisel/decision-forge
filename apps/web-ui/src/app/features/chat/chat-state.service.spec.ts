@@ -112,7 +112,7 @@ function chatServiceProviders(config: ReturnType<typeof chatConfigMock>, mocks: 
       useValue: { markReachable: vi.fn(), markUnreachable: vi.fn() } as unknown as NetworkStatusService,
     },
     { provide: LogService, useValue: { getInstance: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }) } as unknown as LogService },
-    { provide: Router, useValue: { navigate: vi.fn().mockResolvedValue(true), navigateByUrl: vi.fn().mockResolvedValue(true), url: '/' } as unknown as Router },
+    { provide: Router, useValue: { navigateByUrl: vi.fn().mockResolvedValue(true), url: '/' } as unknown as Router },
     { provide: ConfigService, useValue: { config: config.resource, currentConfigResource: config.currentConfigResource, currentConfig: config.currentConfig, updateConfig: config.updateConfig, listAiModels: config.listAiModels } as unknown as ConfigService },
     { provide: ChangesService, useValue: mocks.changesStore as unknown as ChangesService },
     { provide: EditorStateService, useValue: mocks.editorState as unknown as EditorStateService },
@@ -329,15 +329,14 @@ describe('ChatStateService run context', () => {
     vi.restoreAllMocks();
   });
 
-  it('openAdr restores the drawer size and navigates to the reader', () => {
-    const router = TestBed.inject(Router) as unknown as { navigate: ReturnType<typeof vi.fn> };
+  it('openAdr opens the drawer and navigates to the reader', () => {
+    const router = TestBed.inject(Router) as unknown as { navigateByUrl: ReturnType<typeof vi.fn> };
     const service = TestBed.inject(ChatStateService);
-    service.maximized.set(true);
 
     service.openAdr('11111111-1111-4111-8111-111111111111');
 
-    expect(service.maximized()).toBe(false);
-    expect(router.navigate).toHaveBeenCalledWith(['/adrs', '11111111-1111-4111-8111-111111111111']);
+    expect(service.drawerOpen()).toBe(true);
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/adrs/11111111-1111-4111-8111-111111111111');
   });
 
   it('sends mode and the dirty ADR id with every run', async () => {
@@ -755,17 +754,19 @@ describe('ChatStateService navigation', () => {
     expect(router.navigateByUrl).toHaveBeenCalledTimes(1);
   });
 
-  it('un-maximizes the drawer for a single-ADR view and keeps it for a page', async () => {
+  it('keeps the chat open when ui.open navigates to an ADR', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseResponse([
       { event: 'ui.open', data: { type: 'ui.open', url: '/adrs/abc' } },
       { event: 'run.finished', data: { type: 'run.finished' } },
     ]));
+    const router = TestBed.inject(Router) as unknown as { navigateByUrl: ReturnType<typeof vi.fn> };
     const service = TestBed.inject(ChatStateService);
-    service.maximized.set(true);
+    service.open();
 
     await service.send('open the adr');
 
-    expect(service.maximized()).toBe(false);
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/adrs/abc');
+    expect(service.drawerOpen()).toBe(true);
   });
 });
 

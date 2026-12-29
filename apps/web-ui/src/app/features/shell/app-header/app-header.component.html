@@ -120,14 +120,14 @@
         mat-icon-button
         type="button"
         class="chat-toggle"
-        [class.active]="chat.drawerOpen()"
+        [class.active]="chat.drawerOpen() || chatWindow.poppedOut()"
         data-testid="header-chat"
-        [attr.aria-pressed]="chat.drawerOpen()"
-        [attr.aria-label]="'nav.chat' | transloco"
-        [matTooltip]="'nav.chat' | transloco"
-        (click)="chat.toggle()"
+        [attr.aria-pressed]="chat.drawerOpen() || chatWindow.poppedOut()"
+        [attr.aria-label]="(chatWindow.poppedOut() ? 'nav.chatWindow' : 'nav.chat') | transloco"
+        [matTooltip]="(chatWindow.poppedOut() ? 'nav.chatWindow' : 'nav.chat') | transloco"
+        (click)="toggleChat()"
       >
-        <df-forge-mark />
+        <mat-icon aria-hidden="true">auto_awesome</mat-icon>
       </button>
     }
     <button

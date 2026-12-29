@@ -8,6 +8,7 @@ import { LintPageComponent } from './features/lint/lint-page.component';
 import { ChangesPageComponent } from './features/changes/changes-page.component';
 import { ExportPageComponent } from './features/export/export-page.component';
 import { AppSettingsComponent } from './features/settings/app-settings.component';
+import { ChatWindowComponent } from './features/chat/chat-window.component';
 
 function routeFor(path: string) {
   const route = routes.find((candidate) => candidate.path === path);
@@ -18,6 +19,7 @@ function routeFor(path: string) {
 describe('application routes', () => {
   it.each([
     ['', AdrListComponent],
+    ['chat-window', ChatWindowComponent],
     ['adrs/new', AdrFormComponent],
     ['adrs/:idSlug/edit', AdrFormComponent],
     ['adrs/:idSlug', AdrDetailComponent],
@@ -42,7 +44,7 @@ describe('application routes', () => {
   );
 
   it('does not guard read-only routes', () => {
-    for (const path of ['', 'adrs/:idSlug', 'lint', 'changes', 'export']) {
+    for (const path of ['', 'chat-window', 'adrs/:idSlug', 'lint', 'changes', 'export']) {
       expect(routeFor(path).canDeactivate).toBeUndefined();
     }
   });
