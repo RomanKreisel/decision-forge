@@ -7,8 +7,7 @@ decision-makers:
   - name: Roman Kreisel
     email: mail@romankreisel.de
     stance: agree
-notes: |-
-  This record replaces the legacy authentication strategy and the OIDC/BFF record. v1 has no user directory and no login. The threat is a local process or a browser tab, not an anonymous internet user.
+notes: This record replaces the legacy authentication strategy and the OIDC/BFF record. v1 has no user directory and no login. The threat is a local process or a browser tab, not an anonymous internet user.
 labels:
   - Security
   - Technology
@@ -32,6 +31,27 @@ The local service uses a **one-time bootstrap token delivered in the URL fragmen
 3. The SPA reads the fragment, calls `POST /api/auth/bootstrap` with the token, and clears the fragment from the address bar with `history.replaceState`.
 4. The backend validates the token, atomically invalidates it on first successful use, creates an authenticated session, and sets a session cookie.
 5. A successful bootstrap automatically generates a fresh bootstrap token and the CLI prints a new invitation link together with the active session count.
+
+```mermaid
+sequenceDiagram
+    participant Operator
+    participant CLI
+    participant Browser
+    participant API
+
+    Operator->>CLI: Start web server
+    CLI->>CLI: Generate one-time bootstrap token
+    CLI-->>Operator: Print invitation link with bootstrap token
+    CLI->>Browser: Optionally open invitation link
+    Browser->>Browser: Read token from fragment and clear fragment
+    Browser->>API: POST bootstrap request with token
+    API->>API: Validate and invalidate token
+    API->>API: Create authenticated session
+    API-->>Browser: Set session cookie
+    API->>CLI: Generate fresh invitation token
+    CLI-->>Operator: Print new link and active session count
+    Browser->>API: Send session cookie with later API requests
+```
 
 ### Session cookie
 
