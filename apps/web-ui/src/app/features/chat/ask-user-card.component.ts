@@ -93,8 +93,8 @@ import type { AskUserAnswer, AskUserDraft, AskUserQuestion } from './chat-state.
   styles: [
     `
       :host { display: flex; align-self: stretch; min-width: 0; }
-      .ask-card { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 35%, var(--mat-sys-outline-variant)); border-radius: var(--df-radius-md); background: color-mix(in srgb, var(--mat-sys-primary-container) 35%, var(--mat-sys-surface-container-lowest)); box-shadow: var(--mat-sys-level1); }
-      .ask-heading { display: flex; align-items: center; gap: 8px; font: var(--mat-sys-title-small); color: var(--mat-sys-primary); }
+      .ask-card { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 14px 16px; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-lg); background: var(--mat-sys-surface-container-low); }
+      .ask-heading { display: flex; align-items: center; gap: 8px; font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface-variant); }
       .ask-heading mat-icon { font-size: 20px; width: 20px; height: 20px; }
       .ask-question { margin: 0; font: var(--mat-sys-body-large); color: var(--mat-sys-on-surface); overflow-wrap: anywhere; }
       .ask-options { display: flex; flex-direction: column; gap: 6px; }

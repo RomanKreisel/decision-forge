@@ -9,6 +9,7 @@ import { AppComponent } from './app';
 import { NetworkStatusService } from './core/network-status.service';
 import { WebLifecycleService } from './core/web-lifecycle.service';
 import { ChatStateService } from './features/chat/chat-state.service';
+import { ChatWindowService } from './features/chat/chat-window.service';
 import { translocoProviders } from './core/transloco.config';
 
 @Component({ selector: 'df-app-header', standalone: true, template: '' })
@@ -28,8 +29,10 @@ describe('AppComponent', () => {
   const unreachable: WritableSignal<boolean> = signal(false);
   const shutdown: WritableSignal<boolean> = signal(false);
   const authRequired: WritableSignal<boolean> = signal(false);
+  let isPopoutWindow = false;
 
   beforeEach(() => {
+    isPopoutWindow = false;
     unreachable.set(false);
     shutdown.set(false);
     authRequired.set(false);
@@ -39,7 +42,16 @@ describe('AppComponent', () => {
         { provide: Router, useValue: { url: '/', events: EMPTY } },
         {
           provide: ChatStateService,
-          useValue: { drawerOpen: signal(false), maximized: signal(false) },
+          useValue: { drawerOpen: signal(false) },
+        },
+        {
+          provide: ChatWindowService,
+          useValue: {
+            get isPopoutWindow() {
+              return isPopoutWindow;
+            },
+            poppedOut: signal(false),
+          },
         },
         {
           provide: NetworkStatusService,
@@ -64,10 +76,10 @@ describe('AppComponent', () => {
       },
     });
     fixture = TestBed.createComponent(AppComponent);
-    fixture.detectChanges();
   });
 
   it('does not render the network banner while the backend is reachable', () => {
+    fixture.detectChanges();
     expect(fixture.debugElement.query(By.css('.network-banner'))).toBeNull();
   });
 
@@ -91,5 +103,14 @@ describe('AppComponent', () => {
     const banner = fixture.debugElement.query(By.css('[data-testid="shutdown-banner"]'));
     expect(banner).not.toBeNull();
     expect(shell.nativeElement.contains(banner.nativeElement)).toBe(false);
+  });
+
+  it('renders only the routed chat surface in the detached chat window', () => {
+    isPopoutWindow = true;
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.query(By.css('.df-app-shell'))).toBeNull();
+    expect(fixture.debugElement.query(By.css('.df-chat-window-shell'))).not.toBeNull();
+    expect(fixture.debugElement.query(By.css('[data-testid="shutdown-banner"]'))).toBeNull();
   });
 });

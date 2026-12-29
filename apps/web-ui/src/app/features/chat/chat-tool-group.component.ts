@@ -137,20 +137,22 @@ function formatElapsedMs(milliseconds: number): string {
     `
       :host { display: contents; }
       .tool-group { display: flex; flex-direction: column; gap: 4px; align-self: stretch; min-width: 0; }
-      .tool-group-toggle { display: flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; padding: 4px 10px 4px 6px; border: 1px solid var(--mat-sys-outline-variant); border-radius: 999px; background: var(--mat-sys-surface-container-lowest); color: var(--mat-sys-on-surface-variant); cursor: pointer; }
-      .tool-group-toggle:hover { background: var(--mat-sys-surface-container-low); }
+      .tool-group-toggle { display: flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; padding: 4px 10px 4px 6px; border: 1px solid var(--mat-sys-outline-variant); border-radius: 999px; background: var(--mat-sys-surface-container-low); color: var(--mat-sys-on-surface-variant); cursor: pointer; }
+      .tool-group-toggle:hover { background: var(--mat-sys-surface-container-high); }
       .tool-group-toggle:focus-visible { outline: var(--df-focus-ring); }
       .tool-group-toggle mat-icon { flex: 0 0 auto; font-size: 18px; width: 18px; height: 18px; }
-      .tool-group-label { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface); white-space: nowrap; }
+      .tool-group-label { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); white-space: nowrap; }
       .tool-group-timer { font: var(--mat-sys-label-small); color: var(--mat-sys-on-surface-variant); white-space: nowrap; font-variant-numeric: tabular-nums; }
       .tool-group.failed .tool-group-toggle { border-color: color-mix(in srgb, var(--mat-sys-error) 45%, var(--mat-sys-outline-variant)); }
       .tool-group-failure { color: var(--mat-sys-error); }
       .tool-group-body { display: flex; flex-direction: column; gap: 4px; margin-left: 8px; padding-left: 10px; border-left: 2px solid var(--mat-sys-outline-variant); }
       .tool-call { display: flex; flex-direction: column; gap: 4px; align-self: flex-start; max-width: 100%; min-width: 0; }
-      .tool-chip { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 4px 8px; border: 1px solid var(--mat-sys-outline-variant); border-radius: 999px; background: var(--mat-sys-surface-container-lowest); max-width: 100%; }
+      .tool-chip { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 4px 8px; border: 0; border-radius: var(--df-radius-sm); background: var(--mat-sys-surface-container-low); max-width: 100%; }
+      .tool-chip.failed { border: 1px solid color-mix(in srgb, var(--mat-sys-error) 40%, transparent); background: color-mix(in srgb, var(--mat-sys-error-container) 45%, transparent); }
       .tool-chip mat-icon { flex: 0 0 auto; font-size: 16px; width: 16px; height: 16px; color: var(--mat-sys-on-surface-variant); }
       .tool-chip.failed mat-icon { color: var(--mat-sys-error); }
       .chip-button { display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent; padding: 0; cursor: pointer; font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface); min-width: 0; text-align: left; }
+      .tool-chip.failed .chip-button { color: var(--mat-sys-on-error-container); }
       .chip-caret { color: var(--mat-sys-on-surface-variant); }
       .chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .tool-chip-timer { flex: 0 0 auto; margin-left: 2px; font: var(--mat-sys-label-small); color: var(--mat-sys-on-surface-variant); font-variant-numeric: tabular-nums; }

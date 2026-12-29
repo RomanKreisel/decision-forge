@@ -7,18 +7,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MatDialog } from '@angular/material/dialog';
 import { ChatDrawerComponent } from './chat-drawer.component';
 import { ChatStateService } from './chat-state.service';
+import { ChatWindowService } from './chat-window.service';
 import { DirtyTargetDialogComponent } from './dirty-target-dialog.component';
 import { translocoProviders } from '../../core/transloco.config';
 
 describe('ChatDrawerComponent', () => {
   let chat: Record<string, unknown>;
+  let chatWindow: Record<string, unknown>;
   let dialogOpen: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    chatWindow = {
+      openPopout: vi.fn(() => true),
+      dockBackToHost: vi.fn(async () => undefined),
+      closePopout: vi.fn(),
+    };
     chat = {
       available: signal(true),
       drawerOpen: signal(true),
-      maximized: signal(false),
       headerModel: () => 'fake-model',
       modelOptions: signal([]),
       modelSaving: signal(false),
@@ -53,6 +59,7 @@ describe('ChatDrawerComponent', () => {
       setChatMode: vi.fn(),
       send: vi.fn(),
       cancel: vi.fn(),
+      close: vi.fn(),
       clear: vi.fn(async () => undefined),
       resolveDirtyTarget: vi.fn(),
       openAdr: vi.fn(),
@@ -71,6 +78,7 @@ describe('ChatDrawerComponent', () => {
         provideNoopAnimations(),
         provideRouter([]),
         { provide: ChatStateService, useValue: chat as unknown as ChatStateService },
+        { provide: ChatWindowService, useValue: chatWindow as unknown as ChatWindowService },
         { provide: MatDialog, useValue: { open: dialogOpen, openDialogs: [] } },
       ],
     });
@@ -196,5 +204,52 @@ describe('ChatDrawerComponent', () => {
     TestBed.flushEffects();
 
     await vi.waitFor(() => expect(chat['resolveDirtyTarget']).toHaveBeenCalledWith('decline'));
+  });
+
+  it('pops the chat out when idle and closes the docked drawer', () => {
+    const fixture = create();
+    (fixture.nativeElement.querySelector('[data-testid="chat-popout"]') as HTMLButtonElement).click();
+
+    expect(chatWindow['openPopout']).toHaveBeenCalledTimes(1);
+    expect(chat['close']).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables pop-out while a response is running', () => {
+    (chat['running'] as WritableSignal<boolean>).set(true);
+    const fixture = create();
+    const button = fixture.nativeElement.querySelector('[data-testid="chat-popout"]') as HTMLButtonElement;
+
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    button.click();
+    expect(chatWindow['openPopout']).not.toHaveBeenCalled();
+    expect(chat['close']).not.toHaveBeenCalled();
+  });
+
+  it('renders dock-back and close in the detached window', async () => {
+    const fixture = TestBed.createComponent(ChatDrawerComponent);
+    fixture.componentRef.setInput('windowMode', true);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="chat-popout"]')).toBeNull();
+    (fixture.nativeElement.querySelector('[data-testid="chat-dock"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(chatWindow['dockBackToHost']).toHaveBeenCalledTimes(1));
+    (fixture.nativeElement.querySelector('.close-drawer') as HTMLButtonElement).click();
+    expect(chatWindow['closePopout']).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables dock-back and close in the detached window while running', () => {
+    (chat['running'] as WritableSignal<boolean>).set(true);
+    const fixture = TestBed.createComponent(ChatDrawerComponent);
+    fixture.componentRef.setInput('windowMode', true);
+    fixture.detectChanges();
+    const dock = fixture.nativeElement.querySelector('[data-testid="chat-dock"]') as HTMLButtonElement;
+    const close = fixture.nativeElement.querySelector('.close-drawer') as HTMLButtonElement;
+
+    expect(dock.getAttribute('aria-disabled')).toBe('true');
+    expect(close.getAttribute('aria-disabled')).toBe('true');
+    dock.click();
+    close.click();
+    expect(chatWindow['dockBackToHost']).not.toHaveBeenCalled();
+    expect(chatWindow['closePopout']).not.toHaveBeenCalled();
   });
 });

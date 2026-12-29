@@ -117,12 +117,11 @@ test.describe.serial('web chat', () => {
     const drawer = page.locator('[data-testid="chat-drawer"]');
     await expect(toggle).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await expect(toggle.locator('df-forge-mark svg')).toBeVisible();
+    await expect(toggle.locator('mat-icon')).toHaveText('auto_awesome');
 
     await toggle.click();
     await expect(drawer).toBeVisible();
-    // The mark lives only in the top bar; the drawer names the assistant in its heading.
-    await expect(drawer.locator('.drawer-header df-forge-mark')).toHaveCount(0);
+    // The top bar owns the toggle; the drawer names the assistant in its heading.
     await expect(drawer.locator('.drawer-header h2')).toHaveText(t('chat.title'));
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 
@@ -131,8 +130,9 @@ test.describe.serial('web chat', () => {
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('the drawer can be maximized and restored', async ({ page }) => {
+  test('the drawer can be popped out into a window and docked back', async ({ page }) => {
     await enableFakeChat();
+    await clearChatHistory();
     await gotoApp(page, '/');
     await expect(page.locator('[data-testid="header-chat"]')).toBeVisible();
     await openDrawer(page);
@@ -153,32 +153,101 @@ test.describe.serial('web chat', () => {
         scrim: document.querySelector('.scrim') !== null,
         drawerLeft: drawerRect.left,
         drawerTop: drawerRect.top,
+        drawerRight: drawerRect.right,
+        drawerBottom: drawerRect.bottom,
         mainRight: mainRect.right,
         headerBottom: headerRect.bottom,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
       };
     });
     expect(docked).not.toBeNull();
     expect(docked?.scrim).toBe(false);
-    expect(docked?.drawerTop ?? 0).toBeGreaterThanOrEqual((docked?.headerBottom ?? 0) - 1);
-    expect(docked?.mainRight ?? 0).toBeLessThanOrEqual((docked?.drawerLeft ?? 0) + 1);
+    expect(docked?.drawerTop ?? 0).toBeGreaterThanOrEqual((docked?.headerBottom ?? 0) + 4);
+    expect(docked?.drawerLeft ?? 0).toBeGreaterThanOrEqual((docked?.mainRight ?? 0) + 4);
+    expect(docked?.drawerRight ?? 0).toBeLessThanOrEqual((docked?.viewportWidth ?? 0) - 4);
+    expect(docked?.drawerBottom ?? 0).toBeLessThanOrEqual((docked?.viewportHeight ?? 0) - 4);
 
-    // Top-bar actions remain reachable while the drawer is open.
-    await page.locator('a.settings-button').click();
-    await expect(page).toHaveURL(/\/settings/);
+    // Top-bar actions remain reachable while the drawer is open; leave the
+    // main window on Settings so the popup has a non-list host context.
     await page.locator('.brand').click();
     await expect(page).toHaveURL(new RegExp('/$'));
     await expect(page.locator('[data-testid="chat-drawer"]')).toBeVisible();
+    await page.locator('a.settings-button').click();
+    await expect(page).toHaveURL(/\/settings/);
+    await expect(page.locator('[data-testid="chat-drawer"]')).toBeVisible();
 
-    await page.locator('[data-testid="chat-maximize"]').click();
-    const viewportWidth = page.viewportSize()?.width ?? 0;
-    const drawerWidth = () =>
-      page.locator('[data-testid="chat-drawer"]').evaluate((element) => parseFloat(getComputedStyle(element).width));
-    await expect.poll(drawerWidth).toBeCloseTo(viewportWidth, 0);
-    await expect(page.locator('[data-testid="chat-drawer"]')).toHaveClass(/maximized/);
+    const toggle = page.locator('[data-testid="header-chat"]');
+    const popupPromise = page.waitForEvent('popup');
+    await page.locator('[data-testid="chat-popout"]').click();
+    const popup = await popupPromise;
+    await popup.waitForLoadState('load');
+    await expect(popup).toHaveURL(/\/chat-window\?host=/);
+    const popupDrawer = popup.locator('[data-testid="chat-drawer"]');
+    await expect(popupDrawer).toBeVisible();
+    await expect(popup.locator('[data-testid="chat-popout"]')).toHaveCount(0);
+    await expect(popup.locator('[data-testid="chat-dock"]')).toBeVisible();
+    await expect(popup.locator('.df-app-header')).toHaveCount(0);
+    await expect(page.locator('[data-testid="chat-drawer"]')).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggle).toHaveAttribute('aria-label', t('nav.chatWindow'));
 
-    await page.locator('[data-testid="chat-maximize"]').click();
-    await expect.poll(drawerWidth).toBeLessThan(viewportWidth);
-    await expect(page.locator('[data-testid="chat-drawer"]')).not.toHaveClass(/maximized/);
+    const capturedContexts: unknown[] = [];
+    await popup.route('**/api/ai/chat', async route => {
+      const body = route.request().postDataJSON() as { context?: unknown };
+      capturedContexts.push(body.context);
+      await route.fallback();
+    });
+
+    // Chat links still open the ADR in the main window while the popup stays.
+    await popup.locator('[data-testid="chat-input"]').fill('adrlink');
+    await popup.locator('[data-testid="chat-send"]').click();
+    const answer = popup.locator('[data-testid="chat-turn-assistant"]');
+    await expect(answer).toBeVisible({ timeout: 20_000 });
+    expect(capturedContexts.at(-1)).toEqual({ view: 'settings' });
+    await answer.locator(`a[href="/adrs/${EDIT_TARGET_ID}"]`).first().click();
+    await expect(page).toHaveURL(new RegExp(`/adrs/${EDIT_TARGET_ID}`));
+    await expect(popupDrawer).toBeVisible();
+
+    // Docking is blocked while the popup has a run in flight, with a tooltip
+    // explaining why; once the run settles the dock button works again.
+    await popup.locator('[data-testid="chat-input"]').fill('slow: wait before docking');
+    await popup.locator('[data-testid="chat-send"]').click();
+    await expect(popup.locator('[data-testid="chat-streaming"]')).toBeVisible({ timeout: 20_000 });
+    const dock = popup.locator('[data-testid="chat-dock"]');
+    const close = popup.locator('.close-drawer');
+    await expect(dock).toHaveAttribute('aria-disabled', 'true');
+    await expect(dock).toHaveAttribute('aria-label', t('chat.dockBusy'));
+    await expect(close).toHaveAttribute('aria-disabled', 'true');
+    await expect(close).toHaveAttribute('aria-label', t('chat.closeBusy'));
+    await expect(popup.locator('[data-testid="chat-streaming"]')).toHaveCount(0, { timeout: 20_000 });
+    await expect(dock).not.toHaveAttribute('aria-disabled', 'true');
+    const closed = popup.waitForEvent('close');
+    await dock.click();
+    await closed;
+
+    await expect(page.locator('[data-testid="chat-drawer"]')).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggle).toHaveAttribute('aria-label', t('nav.chat'));
+    await expect(page.locator('[data-testid="chat-turn-assistant"]').last()).toContainText('The slow run finished');
+    await clearChatHistory();
+  });
+
+  test('blocks popping out while a response is running', async ({ page }) => {
+    await enableFakeChat();
+    await clearChatHistory();
+    await gotoApp(page, '/');
+    await openDrawer(page);
+
+    await send(page, 'slow: keep the drawer docked while running');
+    await expect(page.locator('[data-testid="chat-streaming"]')).toBeVisible({ timeout: 20_000 });
+    const popout = page.locator('[data-testid="chat-popout"]');
+    await expect(popout).toHaveAttribute('aria-disabled', 'true');
+    await expect(popout).toHaveAttribute('aria-label', t('chat.popoutBusy'));
+    await expect(page.locator('[data-testid="chat-streaming"]')).toHaveCount(0, { timeout: 20_000 });
+    await expect(popout).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(popout).toHaveAttribute('aria-label', t('chat.popout'));
+    await clearChatHistory();
   });
 
   test('lets the user change the chat model from the drawer and persists it project-wide', async ({ page }) => {
@@ -230,17 +299,13 @@ test.describe.serial('web chat', () => {
     }
   });
 
-  test('an adr:// link in an answer opens the ADR read view and restores the drawer size', async ({ page }) => {
+  test('an adr:// link in an answer opens the ADR read view', async ({ page }) => {
     // The scripted answer links the fixed edit-target UUID (both as markdown
-    // link and bare reference); clicking it must navigate to the read view and,
-    // when the drawer was maximized, restore the normal sidebar width so the
-    // document stays readable next to the conversation.
+    // link and bare reference); clicking it must navigate to the read view
+    // while the drawer stays open.
     await enableFakeChat();
     await gotoApp(page, '/');
     await openDrawer(page);
-
-    await page.locator('[data-testid="chat-maximize"]').click();
-    await expect(page.locator('[data-testid="chat-drawer"]')).toHaveClass(/maximized/);
 
     await send(page, 'adrlink');
     const answer = page.locator('[data-testid="chat-turn-assistant"]');
@@ -267,7 +332,6 @@ test.describe.serial('web chat', () => {
 
     await markdownLink.click();
     await expect(page).toHaveURL(new RegExp(`/adrs/${EDIT_TARGET_ID}`));
-    await expect(page.locator('[data-testid="chat-drawer"]')).not.toHaveClass(/maximized/);
     await expect(page.locator('[data-testid="chat-drawer"]')).toBeVisible();
 
     // The bare reference opens the same ADR (shared click handling).

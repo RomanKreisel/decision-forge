@@ -8,6 +8,7 @@ import { ChatDrawerComponent } from './features/chat/chat-drawer.component';
 import { NetworkStatusService } from './core/network-status.service';
 import { WebLifecycleService } from './core/web-lifecycle.service';
 import { ChatStateService } from './features/chat/chat-state.service';
+import { ChatWindowService } from './features/chat/chat-window.service';
 import { ListReturnService } from './core/list-return.service';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { focusMainContent } from './core/route-focus';
@@ -24,6 +25,11 @@ import { focusMainContent } from './core/route-focus';
         height: 100vh;
         height: 100dvh;
         overflow: hidden;
+      }
+      .df-chat-window-shell {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
       }
       .df-shell-header {
         position: sticky;
@@ -66,12 +72,9 @@ import { focusMainContent } from './core/route-focus';
         overflow: hidden;
       }
       @media (min-width: 721px) {
-        .df-shell-body.chat-open:not(.chat-maximized) {
-          --df-chat-drawer-width: min(460px, 100vw);
+        .df-shell-body.chat-open {
+          --df-chat-drawer-width: min(calc(460px + 2 * var(--df-space-2)), 100vw);
         }
-      }
-      .df-shell-body:has(df-chat-drawer.maximized) .df-content {
-        display: none;
       }
       .df-content {
         flex: 1 1 auto;
@@ -107,6 +110,7 @@ export class AppComponent {
   private readonly networkStatus = inject(NetworkStatusService);
   private readonly lifecycle = inject(WebLifecycleService);
   protected readonly chat = inject(ChatStateService);
+  protected readonly chatWindow = inject(ChatWindowService);
   private readonly router = inject(Router);
   // Keep the return-state subscription alive for the app lifetime; the service
   // also seeds itself from the current URL when the first route is the list.
