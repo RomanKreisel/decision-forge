@@ -711,7 +711,7 @@ SOFTWARE.
 
 ### github.com/zalando/go-keyring/internal/shellescape
 License: MIT
-Source: https://github.com/zalando/go-keyring/blob/v0.2.9/internal\shellescape\LICENSE
+Source: https://github.com/zalando/go-keyring/blob/v0.2.9/internal/shellescape/LICENSE
 
 The MIT License (MIT)
 

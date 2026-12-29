@@ -193,7 +193,9 @@ function collectGoComponents() {
         continue;
       }
       if (!rowsByPkg.has(pkg)) {
-        rowsByPkg.set(pkg, { pkg, source: row[1], license: row[2] });
+        // go-licenses builds the source URL with filepath.Join; normalize the
+        // separators so Windows and POSIX generate the same notices.
+        rowsByPkg.set(pkg, { pkg, source: row[1].replaceAll('\\', '/'), license: row[2] });
       }
     }
 
@@ -403,6 +405,15 @@ function main() {
   }
   if (current !== notices) {
     console.error('[licenses] pkg/licenses/NOTICES.txt is out of date; run `npm run licenses:generate`');
+    const currentLines = current.split('\n');
+    const expectedLines = notices.split('\n');
+    let line = 0;
+    while (line < currentLines.length && line < expectedLines.length && currentLines[line] === expectedLines[line]) {
+      line++;
+    }
+    console.error(`[licenses] first difference at line ${line + 1}:`);
+    console.error(`  committed: ${JSON.stringify(currentLines[line] ?? '<missing>')}`);
+    console.error(`  generated: ${JSON.stringify(expectedLines[line] ?? '<missing>')}`);
     process.exit(1);
   }
   console.log(`[licenses] ok (${components.length} third-party components allowed, notices current)`);
