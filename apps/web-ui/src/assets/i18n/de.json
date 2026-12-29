@@ -2,6 +2,26 @@
   "brand": {
     "name": "Decision Forge"
   },
+  "about": {
+    "title": "Über DecisionForge",
+    "tabsLabel": "Bereiche der Info",
+    "tabs": {
+      "about": "Über",
+      "thirdParty": "Drittanbieter-Lizenzen"
+    },
+    "loading": "Lizenzinformationen werden geladen…",
+    "loadError": "Lizenzinformationen sind nicht verfügbar.",
+    "version": "Version",
+    "license": "Lizenz",
+    "source": "Quellcode",
+    "ownLicense": "DecisionForge steht unter der MIT-Lizenz:",
+    "thirdPartyHint": "Lizenzen der in DecisionForge enthaltenen Drittanbieter-Software.",
+    "searchLabel": "Komponenten suchen",
+    "searchPlaceholder": "Nach Name, Lizenz oder Text filtern…",
+    "searchEmpty": "Keine Komponenten passen zu „{{query}}“.",
+    "count": "{{shown}} von {{total}} Komponenten",
+    "close": "Schließen"
+  },
   "nav": {
     "refresh": "Aktualisieren",
     "settings": "Einstellungen",
@@ -14,7 +34,8 @@
     "changesWithCount": "Änderungen, {{count}} ausstehend",
     "lint": "Prüfung",
     "lintWithCount": "Prüfung: {{errors}} Fehler, {{warnings}} Warnung(en)",
-    "export": "Export"
+    "export": "Export",
+    "about": "Über DecisionForge"
   },
   "settings": {
     "title": "Einstellungen",
@@ -95,6 +116,7 @@
     "modelCatalogEmpty": "Der Modellkatalog des gewählten Anbieters enthält keine Modelle. Prüfe die Verbindung und lade neu.",
     "modelCatalogReload": "Modelle neu laden",
     "versionLabel": "Version",
+    "about": "Über",
     "themeLabel": "Design",
     "languageLabel": "Sprache",
     "themeSystem": "System",

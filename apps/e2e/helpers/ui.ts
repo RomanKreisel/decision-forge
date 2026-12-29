@@ -88,6 +88,7 @@ export async function gotoServer(page: Page, server: ScratchServer, route = '/')
 
 /** Locators for the persistent app header. */
 export const header = {
+  about: (page: Page): Locator => page.getByTestId('header-about'),
   appearance: (page: Page): Locator => page.locator('.appearance-button'),
   settings: (page: Page): Locator => page.locator('a.settings-button'),
   refresh: (page: Page): Locator => page.getByRole('button', { name: t('nav.refresh') }),

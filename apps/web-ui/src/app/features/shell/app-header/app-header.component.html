@@ -168,6 +168,18 @@
       </button>
     </mat-menu>
 
+    <button
+      mat-icon-button
+      type="button"
+      class="about-button"
+      data-testid="header-about"
+      [attr.aria-label]="'nav.about' | transloco"
+      [matTooltip]="'nav.about' | transloco"
+      (click)="openAbout()"
+    >
+      <mat-icon>info</mat-icon>
+    </button>
+
     @if (canRefresh()) {
       <button
         mat-icon-button

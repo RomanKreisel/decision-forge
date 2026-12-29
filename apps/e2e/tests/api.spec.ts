@@ -12,6 +12,7 @@ import {
   deleteAiKey,
   deleteWebSearchKey,
   getAdr,
+  getAbout,
   getAiKeyStatus,
   getChange,
   getChatHistory,
@@ -51,6 +52,7 @@ import {
   type WebSearchKeyStatus,
 } from '../helpers/api';
 import { loadState, userSettingsPath } from '../helpers/runtime';
+import version from '../../../version.json';
 import { startServer } from '../helpers/server';
 
 function linkDirectoryForLinkTest(target: string, link: string): void {
@@ -245,6 +247,18 @@ test.describe('HTTP API contract', () => {
 
     const legacy = await apiFetch<string>('/api/20260101/adrs');
     expect(legacy.status).toBe(404);
+  });
+
+  test('about reports the version and embedded license notices', async () => {
+    const about = await getAbout();
+    expect(about.status).toBe(200);
+    expect(about.body.name).toBe('DecisionForge');
+    expect(about.body.version).toBe(String(version.version));
+    expect(about.body.license).toBe('MIT');
+    expect(about.body.source).toBe('https://github.com/romankreisel/decision-forge');
+    expect(about.body.notices).toContain('DecisionForge third-party notices');
+    expect(about.body.notices).toContain('github.com/spf13/cobra');
+    expect(about.body.notices).toContain('@angular/core');
   });
 
   test('ADR create/get/update/delete with optimistic locking', async () => {

@@ -3,9 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { MatTooltip } from '@angular/material/tooltip';
+import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { EMPTY } from 'rxjs';
 import { signal } from '@angular/core';
+import { AboutDialogComponent } from '../../../shared/about-dialog/about-dialog.component';
 import { AppHeaderComponent } from './app-header.component';
 import { PageHeadlineService } from '../../../core/page-headline.service';
 import { LoadingIndicatorService } from '../../../core/loading-indicator.service';
@@ -78,6 +80,18 @@ describe('AppHeaderComponent', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it('opens the about dialog from the header info button', async () => {
+    const fixture = createFixture();
+    const dialog = (fixture.componentInstance as unknown as { dialog: MatDialog }).dialog;
+    const open = vi.spyOn(dialog, 'open').mockReturnValue({} as ReturnType<MatDialog['open']>);
+    const button = fixture.nativeElement.querySelector('[data-testid="header-about"]') as HTMLButtonElement;
+    expect(button.getAttribute('aria-label')).toBe('About DecisionForge');
+
+    button.click();
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(open.mock.calls[0]?.[0]).toBe(AboutDialogComponent);
+  });
 
   it('renders the wordmark and headline without showing the version', () => {
     TestBed.inject(PageHeadlineService).setHeadline('ADR List');

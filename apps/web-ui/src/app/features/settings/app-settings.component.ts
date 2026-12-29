@@ -149,6 +149,7 @@ function utf8ByteLength(value: string): number {
       .floating-save { position: fixed; left: calc((100% - var(--df-chat-drawer-width, 0px)) / 2); bottom: var(--df-space-4); transform: translateX(-50%); z-index: 10; width: min(calc(100% - var(--df-chat-drawer-width, 0px) - 2 * var(--df-space-6)), var(--df-content-max)); align-items: center; margin: 0; padding: var(--df-space-3) var(--df-space-4); border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-md); background: color-mix(in srgb, var(--mat-sys-surface-container-low) 96%, transparent); box-shadow: 0 8px 24px color-mix(in srgb, var(--mat-sys-shadow, #000) 18%, transparent); backdrop-filter: blur(8px); }
       .floating-save .spacer { flex: 1 1 auto; }
       .app-version { margin: var(--df-space-6) 0 0; text-align: center; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+      .app-about-row { display: flex; justify-content: center; margin-top: var(--df-space-2); }
       .dirty-indicator { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
       .advanced-panel { margin-top: var(--df-space-2); }
       .advanced-panel mat-form-field { margin-bottom: var(--df-space-3); }
@@ -1111,6 +1112,11 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
       maxHeight: '92vh',
       disableClose: true,
     });
+  }
+
+  async openAbout(): Promise<void> {
+    const { AboutDialogComponent } = await import('../../shared/about-dialog/about-dialog.component');
+    this.dialog.open(AboutDialogComponent, { width: '760px', maxWidth: '95vw', maxHeight: '90vh' });
   }
 
   async openServerPrompts(): Promise<void> {

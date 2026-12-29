@@ -954,6 +954,17 @@
     <p class="app-version" aria-label="{{ 'settings.versionLabel' | transloco }}">
       {{ 'settings.versionLabel' | transloco }} {{ version() }}
     </p>
+    <div class="app-about-row">
+      <button
+        type="button"
+        mat-button
+        class="settings-about"
+        data-testid="settings-about"
+        (click)="openAbout()"
+      >
+        {{ 'settings.about' | transloco }}
+      </button>
+    </div>
 
   </form>
 } @else {

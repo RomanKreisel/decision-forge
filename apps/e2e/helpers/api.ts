@@ -170,6 +170,14 @@ export interface AiTestResult {
   message?: string;
 }
 
+export interface AboutBody {
+  name: string;
+  version: string;
+  license: string;
+  source: string;
+  notices: string;
+}
+
 export interface ApiResponse<T> {
   status: number;
   etag: string;
@@ -201,6 +209,10 @@ function withJson(init: RequestInit, method: string, payload: unknown, etag?: st
     headers['If-Match'] = etag;
   }
   return { ...init, method, headers, body: JSON.stringify(payload) };
+}
+
+export async function getAbout(): Promise<ApiResponse<AboutBody>> {
+  return apiFetch<AboutBody>('/api/about');
 }
 
 export async function listAdrs(): Promise<ApiResponse<AdrListBody>> {

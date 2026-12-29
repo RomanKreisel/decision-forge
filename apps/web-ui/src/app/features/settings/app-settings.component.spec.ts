@@ -10,6 +10,7 @@ import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { MatSelect } from '@angular/material/select';
 import { AppSettingsComponent } from './app-settings.component';
+import { AboutDialogComponent } from '../../shared/about-dialog/about-dialog.component';
 // Preload the lazily imported dialog module: `editTemplate()` awaits a dynamic
 // import, and paying that transform inside the test's 5 s budget makes the test
 // fail when the machine is busy.
@@ -326,6 +327,14 @@ describe('AppSettingsComponent', () => {
     const dialog = (component as unknown as { dialog: MatDialog }).dialog;
     return vi.spyOn(dialog, 'open').mockReturnValue({ afterClosed: () => of(result) } as unknown as ReturnType<MatDialog['open']>);
   }
+
+  it('opens the about dialog from the footer button', async () => {
+    const open = stubDialog(true);
+    const aboutButton = query<HTMLButtonElement>('[data-testid="settings-about"]');
+    aboutButton.click();
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(open.mock.calls[0]?.[0]).toBe(AboutDialogComponent);
+  });
 
   it('renders the loaded values and collapses AI details when AI is disabled', () => {
     expect(query<HTMLInputElement>('#adrDir').value).toBe('docs/adr');
