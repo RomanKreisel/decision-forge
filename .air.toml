@@ -8,7 +8,7 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-cmd = "go build -o ./tmp/dfcli-dev ./apps/cli"
+cmd = "go build -tags dfdebug -o ./tmp/dfcli-dev ./apps/cli"
 entrypoint = ["./tmp/dfcli-dev"]
 args_bin = ["web", "--no-browser", "-p", "4300"]
 include_ext = ["go"]
@@ -39,7 +39,7 @@ send_interrupt = true
 kill_delay = 500
 
 [build.windows]
-cmd = "go build -o ./tmp/dfcli-dev.exe ./apps/cli"
+cmd = "go build -tags dfdebug -o ./tmp/dfcli-dev.exe ./apps/cli"
 entrypoint = ["./tmp/dfcli-dev.exe"]
 
 [misc]

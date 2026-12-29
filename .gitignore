@@ -24,6 +24,8 @@ dfcli
 *~
 cli.exe~
 dfcli.exe
+dfcli-debug
+dfcli-debug.exe
 cli.exe
 
 # Windows GUI-subsystem tray launcher (built by tools/build-binaries.mjs)

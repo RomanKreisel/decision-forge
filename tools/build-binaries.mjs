@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compressWebUiAssets } from './compress-web-ui-assets.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const goWinres = 'github.com/tc-hib/go-winres@v0.3.3';
@@ -133,13 +134,23 @@ function main() {
   // `npm run build` already ran build:specgen, so the embedded build skips the
   // second generator pass; a standalone `build:cli` keeps generating.
   const skipGenerate = process.argv.includes('--skip-generate');
+  // Debug builds keep DWARF/symbols and the Swagger UI bundle (`-tags dfdebug`).
+  // Release builds strip symbols and omit Swagger to shrink the binary.
+  const debug = process.argv.includes('--debug');
 
   // 1. Generated Go sources (version, ADR template, swagger assets).
   if (!skipGenerate) {
     run('go', ['generate', './pkg/...']);
   }
 
-  // 2. Windows resources (icon + version information + manifest).
+  // 2. Precompress the built SPA so the binary stores only gzipped assets.
+  const compressed = compressWebUiAssets();
+  if (!compressed.skipped) {
+    // eslint-disable-next-line no-console
+    console.log(`[build] precompressed ${String(compressed.compressed)} web-UI asset(s)`);
+  }
+
+  // 3. Windows resources (icon + version information + manifest).
   if (isWindows) {
     const version = readVersion();
     const hash = hashInputs([
@@ -153,16 +164,24 @@ function main() {
     prepareWinres(version, hash);
   }
 
-  // 3. The console CLI (dfcli / dfcli.exe).
-  const dfcliPath = path.join(repoRoot, `dfcli${exeSuffix}`);
+  // 4. The console CLI (dfcli / dfcli.exe; dfcli-debug for --debug).
+  const dfcliPath = path.join(repoRoot, `${debug ? 'dfcli-debug' : 'dfcli'}${exeSuffix}`);
   rmSync(dfcliPath, { force: true });
-  run('go', ['build', '-o', dfcliPath, './apps/cli']);
+  const buildArgs = ['build'];
+  if (debug) {
+    buildArgs.push('-tags', 'dfdebug');
+  } else {
+    buildArgs.push('-ldflags', '-s -w');
+  }
+  buildArgs.push('-o', dfcliPath, './apps/cli');
+  run('go', buildArgs);
   if (!existsSync(dfcliPath)) {
     throw new Error(`expected the built CLI at ${dfcliPath}`);
   }
 
-  // 4. On Windows only: the GUI-subsystem tray launcher.
-  if (isWindows) {
+  // 5. On Windows only: the GUI-subsystem tray launcher (release only; the
+  // debug binary is a standalone `dfcli-debug` for debugging the service).
+  if (isWindows && !debug) {
     const launcherPath = path.join(repoRoot, 'DecisionForge.exe');
     rmSync(launcherPath, { force: true });
     run('go', ['build', '-ldflags', '-H=windowsgui -s -w', '-o', launcherPath, './apps/launcher']);

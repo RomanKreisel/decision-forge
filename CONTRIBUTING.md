@@ -60,7 +60,9 @@ to enable it again in an existing clone.
   enforced.
 
 - Run `npm run build` as well when you change build inputs, the OpenAPI surface,
-  generated files, embedded assets, or the Angular bundle.
+  generated files, embedded assets, or the Angular bundle. Release builds embed
+  gzipped web-UI assets and omit symbols and Swagger UI; `npm run build:debug`
+  produces `dfcli-debug` with symbols and Swagger UI for debugging.
 - Extend the E2E suite in `apps/e2e` when user-visible behavior changes:
   - CLI command, flag, output, or exit code -> `tests/cli.spec.ts`
   - HTTP API contract -> `tests/api.spec.ts`

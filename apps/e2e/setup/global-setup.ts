@@ -85,6 +85,7 @@ export default async function globalSetup(): Promise<void> {
   runShell(`npm --prefix "${path.join(repoRoot, 'apps', 'web-ui')}" run build`);
   console.log('[e2e setup] building dfcli…');
   runExec('go', ['generate', './pkg/...']);
+  runExec('node', [path.join(repoRoot, 'tools', 'compress-web-ui-assets.mjs')]);
   const dfcliPath = path.join(buildDir, 'dfcli.exe');
   runExec('go', ['build', '-o', dfcliPath, './apps/cli']);
   if (!existsSync(dfcliPath)) {

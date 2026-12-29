@@ -3,13 +3,16 @@ package webui
 
 import (
 	"bytes"
+	"compress/gzip"
 	"embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
 	pathpkg "path"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -87,15 +90,72 @@ func hashedAssetName(name string) bool {
 	return true
 }
 
+type asset struct {
+	content  []byte
+	modTime  time.Time
+	encoding bool // content is gzip-compressed
+}
+
+// readAsset reads name from files, falling back to the build-time precompressed
+// sidecar `name.gz`. The returned encoding reports whether the bytes are gzip.
+func readAsset(files fs.FS, name string) (asset, error) {
+	content, modTime, err := readFile(files, name)
+	if err == nil {
+		return asset{content: content, modTime: modTime}, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return asset{}, err
+	}
+	content, modTime, err = readFile(files, name+".gz")
+	if err != nil {
+		return asset{}, err
+	}
+	return asset{content: content, modTime: modTime, encoding: true}, nil
+}
+
+// acceptsGzip reports whether the request accepts a gzip content encoding.
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		fields := strings.Split(strings.TrimSpace(part), ";")
+		encoding := strings.ToLower(strings.TrimSpace(fields[0]))
+		if encoding != "gzip" && encoding != "x-gzip" && encoding != "*" {
+			continue
+		}
+		rejected := false
+		for _, param := range fields[1:] {
+			key, value, ok := strings.Cut(strings.TrimSpace(param), "=")
+			if !ok || !strings.EqualFold(strings.TrimSpace(key), "q") {
+				continue
+			}
+			if q, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && q <= 0 {
+				rejected = true
+			}
+		}
+		if !rejected {
+			return true
+		}
+	}
+	return false
+}
+
+func gunzip(content []byte) ([]byte, error) {
+	reader, err := gzip.NewReader(bytes.NewReader(content))
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	return io.ReadAll(reader)
+}
+
 // Handler returns an http.Handler that serves the embedded web UI assets,
 // falling back to index.html for unknown paths to support client-side routing.
 func Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := cleanRequestPath(r.URL.Path)
-		content, modTime, err := readFile(embeddedFiles, name)
+		content, err := readAsset(embeddedFiles, name)
 		if errors.Is(err, fs.ErrNotExist) {
 			name = "index.html"
-			content, modTime, err = readFile(embeddedFiles, name)
+			content, err = readAsset(embeddedFiles, name)
 		}
 		if err != nil {
 			http.NotFound(w, r)
@@ -112,7 +172,21 @@ func Handler() http.Handler {
 		} else {
 			w.Header().Set("Cache-Control", hashlessAssetCacheControl)
 		}
-		http.ServeContent(w, r, name, modTime, bytes.NewReader(content))
+		body := content.content
+		if content.encoding {
+			w.Header().Set("Vary", "Accept-Encoding")
+			if acceptsGzip(r) {
+				w.Header().Set("Content-Encoding", "gzip")
+			} else {
+				decoded, err := gunzip(content.content)
+				if err != nil {
+					http.Error(w, "embedded asset is corrupt", http.StatusInternalServerError)
+					return
+				}
+				body = decoded
+			}
+		}
+		http.ServeContent(w, r, name, content.modTime, bytes.NewReader(body))
 	})
 }
 

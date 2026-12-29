@@ -19,7 +19,7 @@ labels:
 
 ## Context
 
-DecisionForge is published under the MIT license, but the shipped artifacts contain third-party code under other permissive licenses. The Go binary embeds the Angular web UI, the Inter and Material Icons fonts (OFL-1.1), and the Swagger UI bundle (Apache-2.0). MIT, BSD, ISC, and Apache-2.0 packages require their copyright and license notices to travel with the distribution, and OFL fonts require the license text and copyright notice as well. Before this decision, release archives and the installer included only the project's own `LICENSE.txt`, and the build stripped third-party license comments (`extractLicenses: false`).
+DecisionForge is published under the MIT license, but the shipped artifacts contain third-party code under other permissive licenses. The Go binary embeds the Angular web UI and the Inter and Material Icons fonts (OFL-1.1); debug builds also embed the Swagger UI bundle (Apache-2.0). MIT, BSD, ISC, and Apache-2.0 packages require their copyright and license notices to travel with the distribution, and OFL fonts require the license text and copyright notice as well. Before this decision, release archives and the installer included only the project's own `LICENSE.txt`, and the build stripped third-party license comments (`extractLicenses: false`).
 
 Dependabot updates Go modules and npm packages every week. A new dependency with a copyleft or unknown license could therefore reach `main` without any person noticing. There was no single list of allowed licenses, no license check in the PR gate, and no SBOM for releases.
 
@@ -29,7 +29,7 @@ Dependabot updates Go modules and npm packages every week. A new dependency with
 - `npm run check:licenses` (`tools/licenses.mjs check`) is the PR gate. It checks:
   - Go packages imported by `./apps/cli/...` and `./apps/launcher/...` through `go-licenses csv`, using the bounded roots only, never `./...`. The scan runs for every shipped target (Windows amd64, Linux amd64, macOS amd64 and arm64) so the generated notices are identical on every host OS; packages such as `wincred` or `dbus` only appear on one platform.
   - The production dependency tree of `apps/web-ui` from `package-lock.json`.
-  - The embedded `swagger-ui-dist` assets.
+  - The vendored `swagger-ui-dist` assets (embedded by debug builds).
   - That `pkg/licenses/NOTICES.txt` matches a fresh generation, so dependency updates must regenerate the notices.
 - `npm run licenses:generate` writes `pkg/licenses/NOTICES.txt`. The file contains the project's MIT license and the license text of every shipped component, grouped as Go packages, Web UI packages, and embedded web assets (Swagger UI `LICENSE`, `NOTICE`, and `swagger-ui-bundle.js.LICENSE.txt`). Components without a license file in the package fall back to their declared license and repository URL. The output is deterministic and checked in.
 - `pkg/licenses` embeds `NOTICES.txt`. The new command `dfcli licenses` prints it, so every binary and installer that contains the third-party code also contains its notices.

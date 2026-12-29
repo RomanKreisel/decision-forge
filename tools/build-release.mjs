@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compressWebUiAssets } from './compress-web-ui-assets.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -28,7 +29,9 @@ const out = path.resolve(repoRoot, readArg('--out'));
 
 mkdirSync(path.dirname(out), { recursive: true });
 
-const result = spawnSync('go', ['build', '-o', out, './apps/cli'], {
+compressWebUiAssets();
+
+const result = spawnSync('go', ['build', '-ldflags', '-s -w', '-o', out, './apps/cli'], {
   cwd: repoRoot,
   stdio: 'inherit',
   env: {

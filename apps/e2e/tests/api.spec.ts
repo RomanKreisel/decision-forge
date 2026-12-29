@@ -225,7 +225,7 @@ test.describe('HTTP API contract', () => {
 
     const docs = await apiFetch<string>('/docs');
     expect(docs.status).toBe(200);
-    expect(docs.text).toContain('swagger-ui');
+    expect(docs.text).toContain('/api/openapi.json');
 
     const index = await apiFetch<string>('/');
     expect(index.status).toBe(200);
