@@ -17,7 +17,15 @@ const lockPath = path.join(webUiRoot, 'package-lock.json');
 const swaggerDir = path.join(repoRoot, 'node_modules', 'swagger-ui-dist');
 const noticesPath = path.join(repoRoot, 'pkg', 'licenses', 'NOTICES.txt');
 const goSaveDir = path.join(repoRoot, '.cache', 'licenses', 'go');
+const goToolDir = path.join(repoRoot, '.cache', 'licenses', 'bin');
 const goRoots = ['./apps/cli/...', './apps/launcher/...'];
+// Notices must match on every host OS: scan the same targets the releases build.
+const goTargets = [
+  { goos: 'windows', goarch: 'amd64' },
+  { goos: 'linux', goarch: 'amd64' },
+  { goos: 'darwin', goarch: 'amd64' },
+  { goos: 'darwin', goarch: 'arm64' },
+];
 const ownModule = 'github.com/romankreisel/decision-forge';
 const policy = JSON.parse(readFileSync(path.join(repoRoot, 'tools', 'license-policy.json'), 'utf8'));
 const allowed = new Set(policy.allowedLicenses.map(value => value.toLowerCase()));
@@ -134,45 +142,87 @@ function licenseFilesIn(dir) {
     .sort();
 }
 
-function runGoLicenses(subcommand, extraArgs = []) {
-  const result = spawnSync('go', ['run', 'github.com/google/go-licenses', subcommand, ...goRoots, ...extraArgs], {
+function buildGoLicensesTool() {
+  const toolPath = path.join(goToolDir, process.platform === 'win32' ? 'go-licenses.exe' : 'go-licenses');
+  rmSync(goToolDir, { recursive: true, force: true });
+  mkdirSync(goToolDir, { recursive: true });
+  const result = spawnSync('go', ['build', '-o', toolPath, 'github.com/google/go-licenses'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  });
+  if (result.error !== undefined) {
+    throw new Error(`could not build go-licenses: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    throw new Error(`go build go-licenses failed:\n${result.stderr}${result.stdout}`);
+  }
+  return toolPath;
+}
+
+function runGoLicenses(toolPath, subcommand, target, extraArgs = []) {
+  // GOOS/GOARCH must be set on the host-built binary, not on `go run` (which
+  // would try to execute the cross-compiled tool).
+  const run = spawnSync(toolPath, [subcommand, ...goRoots, ...extraArgs], {
     cwd: repoRoot,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, GOOS: target.goos, GOARCH: target.goarch, CGO_ENABLED: '0' },
   });
-  if (result.error !== undefined) {
-    throw new Error(`could not run go-licenses: ${result.error.message}`);
+  if (run.error !== undefined) {
+    throw new Error(`could not run go-licenses: ${run.error.message}`);
   }
-  if (result.status !== 0) {
-    throw new Error(`go-licenses ${subcommand} failed:\n${result.stderr}${result.stdout}`);
+  if (run.status !== 0) {
+    throw new Error(`go-licenses ${subcommand} (${target.goos}/${target.goarch}) failed:\n${run.stderr}${run.stdout}`);
   }
-  return result.stdout;
+  return run.stdout;
 }
 
 function collectGoComponents() {
-  const rows = parseCsv(runGoLicenses('csv'))
-    .map(row => ({ pkg: row[0], source: row[1], license: row[2] }))
-    // Skip this repository's own packages; pkg/licenses embeds NOTICES.txt,
-    // which go-licenses would otherwise classify as a license file.
-    .filter(row => row.pkg !== '' && row.pkg !== ownModule && !row.pkg.startsWith(`${ownModule}/`));
-
+  const toolPath = buildGoLicensesTool();
   rmSync(goSaveDir, { recursive: true, force: true });
-  runGoLicenses('save', ['--save_path', goSaveDir]);
+  const rowsByPkg = new Map();
+  const textsByPkg = new Map();
 
-  return rows.map(row => {
-    const dir = path.join(goSaveDir, ...row.pkg.split('/'));
-    const texts = existsSync(dir)
-      ? licenseFilesIn(dir).map(name => readText(path.join(dir, name)))
-      : [];
-    return {
-      group: 'Go packages',
-      name: row.pkg,
-      version: '',
-      license: row.license,
-      source: row.source,
-      text: texts.join('\n\n'),
-    };
-  });
+  for (const target of goTargets) {
+    const csv = runGoLicenses(toolPath, 'csv', target);
+    for (const row of parseCsv(csv)) {
+      const pkg = row[0];
+      // Skip this repository's own packages; pkg/licenses embeds NOTICES.txt,
+      // which go-licenses would otherwise classify as a license file.
+      if (pkg === '' || pkg === ownModule || pkg.startsWith(`${ownModule}/`)) {
+        continue;
+      }
+      if (!rowsByPkg.has(pkg)) {
+        rowsByPkg.set(pkg, { pkg, source: row[1], license: row[2] });
+      }
+    }
+
+    const saveDir = path.join(goSaveDir, `${target.goos}-${target.goarch}`);
+    rmSync(saveDir, { recursive: true, force: true });
+    runGoLicenses(toolPath, 'save', target, ['--save_path', saveDir]);
+  }
+
+  for (const pkg of rowsByPkg.keys()) {
+    const texts = new Set();
+    for (const target of goTargets) {
+      const dir = path.join(goSaveDir, `${target.goos}-${target.goarch}`, ...pkg.split('/'));
+      if (existsSync(dir)) {
+        for (const name of licenseFilesIn(dir)) {
+          texts.add(readText(path.join(dir, name)));
+        }
+      }
+    }
+    textsByPkg.set(pkg, [...texts].sort());
+  }
+
+  return [...rowsByPkg.values()].map(row => ({
+    group: 'Go packages',
+    name: row.pkg,
+    version: '',
+    license: row.license,
+    source: row.source,
+    text: textsByPkg.get(row.pkg).join('\n\n'),
+  }));
 }
 
 function collectNpmComponents() {

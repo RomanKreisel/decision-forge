@@ -27,7 +27,7 @@ Dependabot updates Go modules and npm packages every week. A new dependency with
 
 - `tools/license-policy.json` is the only allowlist. It lists the SPDX ids that shipped code may use. For `OR` expressions, one allowed branch is enough (`dompurify` uses `MPL-2.0 OR Apache-2.0`, so Apache-2.0 is chosen). For `AND` expressions, every branch must be allowed. Missing or unknown licenses fail the check. Dev and E2E-only tools (for example `lightningcss` and `axe-core` under MPL-2.0, or `caniuse-lite` under CC-BY-4.0) are not shipped and are not part of the shipped scope.
 - `npm run check:licenses` (`tools/licenses.mjs check`) is the PR gate. It checks:
-  - Go packages imported by `./apps/cli/...` and `./apps/launcher/...` through `go-licenses csv`, using the bounded roots only, never `./...`.
+  - Go packages imported by `./apps/cli/...` and `./apps/launcher/...` through `go-licenses csv`, using the bounded roots only, never `./...`. The scan runs for every shipped target (Windows amd64, Linux amd64, macOS amd64 and arm64) so the generated notices are identical on every host OS; packages such as `wincred` or `dbus` only appear on one platform.
   - The production dependency tree of `apps/web-ui` from `package-lock.json`.
   - The embedded `swagger-ui-dist` assets.
   - That `pkg/licenses/NOTICES.txt` matches a fresh generation, so dependency updates must regenerate the notices.
