@@ -28,30 +28,17 @@ test.describe('about dialog', () => {
     const total = Number(totalMatch?.[2]);
     expect(total).toBeGreaterThan(100);
 
-    // The custom scrollbar is always visible and tracks the list position.
+    // Every component is reachable through the single scrollable container.
     const list = page.getByTestId('about-components');
     const before = await list.evaluate((el) => ({ scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
     expect(before.scrollHeight).toBeGreaterThan(before.clientHeight);
-    const scrollbar = page.getByTestId('about-scrollbar');
-    const thumb = page.getByTestId('about-scrollbar-thumb');
-    await expect(scrollbar).toBeVisible();
-    const initialThumb = await thumb.evaluate((el) => ({
-      height: el.getBoundingClientRect().height,
-      top: el.getBoundingClientRect().top,
-    }));
-    expect(initialThumb.height).toBeGreaterThanOrEqual(50);
-
     await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(before.scrollTop);
-    await expect
-      .poll(async () => (await thumb.evaluate((el) => el.getBoundingClientRect().top)) - initialThumb.top)
-      .toBeGreaterThan(10);
 
     await page.getByTestId('about-search').fill('danielgtaylor/huma');
     await expect(page.locator('[data-component="github.com/danielgtaylor/huma/v2"]')).toBeVisible();
     await expect(page.locator('[data-component^="@angular/core"]')).toHaveCount(0);
     await expect(page.getByTestId('about-count')).toHaveText('1 of ' + String(total) + ' components');
-    await expect(scrollbar).toHaveCount(0);
 
     await page.getByTestId('about-search').fill('no-such-component');
     await expect(page.getByTestId('about-search-empty')).toBeVisible();
@@ -59,6 +46,41 @@ test.describe('about dialog', () => {
 
     await dialog(page).getByRole('button', { name: t('about.close') }).click();
     await expect(aboutDialog).toBeHidden();
+  });
+
+  test('uses one scrollbar on the About tab at small viewport heights', async ({ page }) => {
+    await page.setViewportSize({ width: 1360, height: 640 });
+    await gotoApp(page, '/');
+
+    await header.about(page).click();
+    await expect(page.locator('df-about-dialog')).toBeVisible();
+    await expect(page.getByTestId('about-version')).toBeVisible();
+
+    const scrollables = await page.evaluate(() => {
+      const root = document.querySelector('mat-dialog-container');
+      const found: string[] = [];
+      if (!root) {
+        return found;
+      }
+      const walk = (el: Element) => {
+        const style = getComputedStyle(el);
+        if (['auto', 'scroll'].includes(style.overflowY) && el.scrollHeight > el.clientHeight + 1) {
+          found.push(el.className);
+        }
+        for (const child of el.children) {
+          walk(child);
+        }
+      };
+      walk(root);
+      return found;
+    });
+    expect(scrollables).toEqual(['about-components']);
+
+    const list = page.getByTestId('about-components');
+    const before = await list.evaluate((el) => ({ scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
+    expect(before.scrollHeight).toBeGreaterThan(before.clientHeight);
+    await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(before.scrollTop);
   });
 
   test('opens from the settings page', async ({ page }) => {

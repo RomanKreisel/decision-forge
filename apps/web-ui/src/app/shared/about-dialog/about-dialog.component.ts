@@ -1,21 +1,14 @@
-import { afterRenderEffect, Component, computed, inject, signal, viewChild, type ElementRef } from '@angular/core';
+import { Component, computed, inject, signal, viewChild, type ElementRef } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialogModule } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { AboutService } from '../../core/about.service';
 import type { AboutBody } from '../../core/api/generated';
 import { parseNotices, type NoticeComponent } from './notices';
 
 type AboutTab = 'about' | 'thirdParty';
-
-const MIN_SCROLLBAR_THUMB_PX = 56;
-const DRAG_OFFSET_RATIO = 0.5;
-
-interface ScrollMetrics {
-  scrollTop: number;
-  scrollHeight: number;
-  clientHeight: number;
-}
 
 function matchesNotice(component: NoticeComponent, query: string): boolean {
   const haystack = `${component.name}\n${component.license}\n${component.source}\n${component.text}`.toLowerCase();
@@ -26,7 +19,7 @@ function matchesNotice(component: NoticeComponent, query: string): boolean {
 @Component({
   selector: 'df-about-dialog',
   standalone: true,
-  imports: [MatButtonModule, MatDialogModule, TranslocoPipe],
+  imports: [MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule, TranslocoPipe],
   template: `
     <h2 mat-dialog-title>{{ 'about.title' | transloco }}</h2>
     <div class="about-tabs" role="tablist" [attr.aria-label]="'about.tabsLabel' | transloco">
@@ -61,7 +54,12 @@ function matchesNotice(component: NoticeComponent, query: string): boolean {
       @if (loading()) {
         <p class="about-status" data-testid="about-loading">{{ 'about.loading' | transloco }}</p>
       } @else if (about(); as info) {
-        @if (tab() === 'about') {
+        <div
+          class="about-components"
+          #components
+          data-testid="about-components"
+        >
+          @if (tab() === 'about') {
           <section
             id="about-panel-about"
             role="tabpanel"
@@ -110,72 +108,49 @@ function matchesNotice(component: NoticeComponent, query: string): boolean {
             data-testid="about-panel-third-party"
             class="about-panel third-party"
           >
-            <p class="about-hint">{{ 'about.thirdPartyHint' | transloco }}</p>
-            <input
-              type="search"
-              class="about-search"
-              data-testid="about-search"
-              [value]="query()"
-              (input)="onSearch($event)"
-              [attr.aria-label]="'about.searchLabel' | transloco"
-              [attr.placeholder]="'about.searchPlaceholder' | transloco"
-            />
-            <p class="about-count" data-testid="about-count" aria-live="polite">
-              {{ 'about.count' | transloco: { shown: shownCount(), total: totalCount() } }}
-            </p>
-            <div class="about-list">
-              <div
-                class="about-components"
-                #components
-                data-testid="about-components"
-                (scroll)="onScroll($event)"
-              >
-                @for (group of filteredGroups(); track group.name) {
-                  <section class="about-group">
-                    <h3>{{ group.name }}</h3>
-                    @for (component of group.components; track $index) {
-                      <details
-                        class="about-component"
-                        [attr.data-component]="component.name"
-                        (toggle)="measureScroll()"
-                      >
-                        <summary>
-                          <span class="component-name">{{ component.name }}</span>
-                          <span class="component-license">{{ component.license }}</span>
-                        </summary>
-                        @if (component.source) {
-                          <p class="component-source">
-                            <a [href]="component.source" target="_blank" rel="noopener noreferrer">{{ component.source }}</a>
-                          </p>
-                        }
-                        <pre>{{ component.text }}</pre>
-                      </details>
-                    }
-                  </section>
-                } @empty {
-                  <p class="about-empty" role="status" data-testid="about-search-empty">
-                    {{ 'about.searchEmpty' | transloco: { query: query().trim() } }}
-                  </p>
-                }
-              </div>
-              @if (scrollable()) {
-                <div
-                  class="about-scrollbar"
-                  data-testid="about-scrollbar"
-                  aria-hidden="true"
-                  (pointerdown)="startScrollbarDrag($event)"
-                >
-                  <div
-                    class="about-scrollbar-thumb"
-                    data-testid="about-scrollbar-thumb"
-                    [style.height.px]="thumb().height"
-                    [style.transform]="'translateY(' + thumb().top + 'px)'"
-                  ></div>
-                </div>
-              }
+            <div class="about-controls">
+              <p class="about-hint">{{ 'about.thirdPartyHint' | transloco }}</p>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="about-search-field">
+                <mat-label>{{ 'about.searchLabel' | transloco }}</mat-label>
+                <input
+                  matInput
+                  type="search"
+                  data-testid="about-search"
+                  [value]="query()"
+                  (input)="onSearch($event)"
+                  [attr.placeholder]="'about.searchPlaceholder' | transloco"
+                />
+              </mat-form-field>
+              <p class="about-count" data-testid="about-count" aria-live="polite">
+                {{ 'about.count' | transloco: { shown: shownCount(), total: totalCount() } }}
+              </p>
             </div>
+            @for (group of filteredGroups(); track group.name) {
+              <section class="about-group">
+                <h3>{{ group.name }}</h3>
+                @for (component of group.components; track $index) {
+                  <details class="about-component" [attr.data-component]="component.name">
+                    <summary>
+                      <span class="component-name">{{ component.name }}</span>
+                      <span class="component-license">{{ component.license }}</span>
+                    </summary>
+                    @if (component.source) {
+                      <p class="component-source">
+                        <a [href]="component.source" target="_blank" rel="noopener noreferrer">{{ component.source }}</a>
+                      </p>
+                    }
+                    <pre>{{ component.text }}</pre>
+                  </details>
+                }
+              </section>
+            } @empty {
+              <p class="about-empty" role="status" data-testid="about-search-empty">
+                {{ 'about.searchEmpty' | transloco: { query: query().trim() } }}
+              </p>
+            }
           </section>
-        }
+          }
+        </div>
       } @else {
         <p class="about-status error" role="alert" data-testid="about-error">{{ 'about.loadError' | transloco }}</p>
       }
@@ -192,8 +167,9 @@ function matchesNotice(component: NoticeComponent, query: string): boolean {
       .about-tab:hover { background: var(--mat-sys-surface-container-high); }
       .about-tab.active { color: var(--mat-sys-primary); border-bottom-color: var(--mat-sys-primary); }
       .about-tab:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: 2px; }
-      .about-content { min-height: 280px; }
+      mat-dialog-content.about-content { display: flex; flex-direction: column; min-height: 0; max-height: none; overflow: hidden; }
       .about-panel { display: flex; flex-direction: column; gap: var(--df-space-3); min-width: 0; }
+      .about-controls { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: var(--df-space-2); padding-bottom: var(--df-space-2); background: var(--mat-sys-surface); }
       .about-name { margin: 0; font: var(--mat-sys-headline-small); }
       .about-meta { display: grid; gap: var(--df-space-2); margin: 0; }
       .about-meta > div { display: flex; gap: var(--df-space-3); align-items: baseline; flex-wrap: wrap; }
@@ -214,13 +190,9 @@ function matchesNotice(component: NoticeComponent, query: string): boolean {
         line-height: 1.5;
       }
       .about-hint { margin: 0; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
-      .about-search { width: 100%; box-sizing: border-box; padding: 8px 10px; font: inherit; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-sm); background: var(--mat-sys-surface); color: var(--mat-sys-on-surface); }
+      .about-search-field { width: 100%; }
       .about-count { margin: 0; font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
-      .about-list { position: relative; min-width: 0; max-height: 45vh; }
-      .about-components { display: flex; flex-direction: column; gap: var(--df-space-3); min-width: 0; max-height: 45vh; overflow-y: auto; padding-right: 20px; scrollbar-width: none; }
-      .about-components::-webkit-scrollbar { display: none; }
-      .about-scrollbar { position: absolute; top: 0; right: 0; bottom: 0; width: 12px; border-radius: 6px; background: var(--mat-sys-surface-container-high); cursor: pointer; touch-action: none; }
-      .about-scrollbar-thumb { position: absolute; top: 0; left: 0; right: 0; border-radius: 6px; background: var(--mat-sys-primary); }
+      .about-components { display: flex; flex-direction: column; gap: var(--df-space-3); min-width: 0; max-height: clamp(120px, calc(90vh - 220px), 500px); overflow-y: auto; }
       .about-group { display: flex; flex-direction: column; gap: var(--df-space-2); min-width: 0; }
       .about-group > h3 { margin: 0; font: var(--mat-sys-title-small); }
       .about-component { border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--df-radius-sm); padding: var(--df-space-2) var(--df-space-3); min-width: 0; }
@@ -244,19 +216,6 @@ export class AboutDialogComponent {
   readonly loading = signal(true);
   readonly query = signal('');
   readonly about = signal<AboutBody | undefined>(undefined);
-  private readonly scrollMetrics = signal<ScrollMetrics>({ scrollTop: 0, scrollHeight: 0, clientHeight: 0 });
-  readonly scrollable = computed(() => this.scrollMetrics().scrollHeight > this.scrollMetrics().clientHeight);
-  readonly thumb = computed(() => {
-    const { scrollTop, scrollHeight, clientHeight } = this.scrollMetrics();
-    if (scrollHeight <= clientHeight || clientHeight <= 0) {
-      return { height: 0, top: 0 };
-    }
-    const height = Math.min(clientHeight, Math.max(MIN_SCROLLBAR_THUMB_PX, (clientHeight / scrollHeight) * clientHeight));
-    const maxTop = clientHeight - height;
-    const maxScroll = scrollHeight - clientHeight;
-    const top = maxScroll > 0 ? (scrollTop / maxScroll) * maxTop : 0;
-    return { height, top };
-  });
 
   private readonly groups = computed(() => {
     const info = this.about();
@@ -291,77 +250,24 @@ export class AboutDialogComponent {
   );
 
   constructor() {
-    afterRenderEffect(() => {
-      this.tab();
-      this.filteredGroups();
-      this.measureScroll();
-    });
     void this.load();
   }
 
   setTab(tab: AboutTab): void {
     this.tab.set(tab);
+    this.resetScroll();
   }
 
   onSearch(event: Event): void {
     this.query.set((event.target as HTMLInputElement).value);
+    this.resetScroll();
   }
 
-  onScroll(event: Event): void {
-    const element = event.target as HTMLElement;
-    this.scrollMetrics.set({
-      scrollTop: element.scrollTop,
-      scrollHeight: element.scrollHeight,
-      clientHeight: element.clientHeight,
-    });
-  }
-
-  measureScroll(): void {
+  private resetScroll(): void {
     const element = this.componentsRef()?.nativeElement;
-    if (!element) {
-      return;
+    if (element) {
+      element.scrollTop = 0;
     }
-    this.scrollMetrics.set({
-      scrollTop: element.scrollTop,
-      scrollHeight: element.scrollHeight,
-      clientHeight: element.clientHeight,
-    });
-  }
-
-  startScrollbarDrag(event: PointerEvent): void {
-    const list = this.componentsRef()?.nativeElement;
-    const track = event.currentTarget as HTMLElement | null;
-    const metrics = this.scrollMetrics();
-    const thumb = this.thumb();
-    const maxScroll = metrics.scrollHeight - metrics.clientHeight;
-    const maxTop = metrics.clientHeight - thumb.height;
-    if (!list || !track || maxScroll <= 0 || maxTop <= 0) {
-      return;
-    }
-    event.preventDefault();
-    const trackTop = track.getBoundingClientRect().top;
-    const clickY = event.clientY - trackTop;
-    let startY = event.clientY;
-    let startScroll = list.scrollTop;
-    if (clickY < thumb.top || clickY > thumb.top + thumb.height) {
-      const targetTop = Math.min(Math.max(clickY - thumb.height * DRAG_OFFSET_RATIO, 0), maxTop);
-      list.scrollTop = (targetTop / maxTop) * maxScroll;
-      startY = event.clientY;
-      startScroll = list.scrollTop;
-    }
-    track.setPointerCapture(event.pointerId);
-    const onMove = (move: PointerEvent) => {
-      const deltaY = move.clientY - startY;
-      list.scrollTop = startScroll + (deltaY / maxTop) * maxScroll;
-    };
-    const onEnd = () => {
-      track.removeEventListener('pointermove', onMove);
-      track.removeEventListener('pointerup', onEnd);
-      track.removeEventListener('pointercancel', onEnd);
-    };
-    track.addEventListener('pointermove', onMove);
-    track.addEventListener('pointerup', onEnd);
-    track.addEventListener('pointercancel', onEnd);
   }
 
   private async load(): Promise<void> {
