@@ -129,6 +129,7 @@ type UIStateHandler interface {
 // only their own slice of the surface.
 type Handler interface {
 	HealthHandler
+	AboutHandler
 	ADRHandler
 	AttachmentHandler
 	ChatHandler

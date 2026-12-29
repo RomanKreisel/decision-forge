@@ -23,6 +23,10 @@ type noopHandler struct{}
 
 func (noopHandler) GetHealth(context.Context) (*api.HealthOutput, error) { return nil, nil }
 
+func (noopHandler) GetAbout(context.Context, *api.GetAboutInput) (*api.GetAboutOutput, error) {
+	return nil, nil
+}
+
 func (noopHandler) ListAdrs(context.Context, *api.ListAdrsInput) (*api.ListAdrsOutput, error) {
 	return nil, nil
 }

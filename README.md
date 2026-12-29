@@ -148,7 +148,7 @@ dfcli adr label apply --all   # assign labels from the project taxonomy
 dfcli ai status               # inspect AI configuration and sidecar coverage
 dfcli ai refresh              # refresh disposable summary/embedding caches
 dfcli cleanup                 # inspect and remove derived local state
-dfcli licenses                # print the embedded third-party license notices
+dfcli licenses                # print the embedded third-party license notices (also shown in the web UI About dialog)
 dfcli llms generate           # write docs/adr/llms.txt for agent navigation
 dfcli llms check              # verify the generated llms.txt is current
 dfcli export site --out public/adr  # publish a static ADR site

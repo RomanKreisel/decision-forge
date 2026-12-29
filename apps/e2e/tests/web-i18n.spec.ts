@@ -98,6 +98,18 @@ test.describe('German locale rendering', () => {
 });
 
 test.describe('German locale rendering', () => {
+  test('the about dialog renders in German', async ({ page }) => {
+    await gotoApp(page, '/');
+    await page.getByTestId('header-about').click();
+    const aboutDialog = page.locator('df-about-dialog');
+    await expect(aboutDialog).toBeVisible();
+    await expect(aboutDialog).toContainText(tDe('about.title'));
+    await expect(page.getByTestId('about-tab-about')).toHaveText(tDe('about.tabs.about'));
+    await expect(page.getByTestId('about-tab-third-party')).toHaveText(tDe('about.tabs.thirdParty'));
+    await expect(page.getByTestId('about-panel-about')).toContainText(tDe('about.ownLicense'));
+    await expect(page.getByTestId('about-license-text')).toContainText('Permission is hereby granted');
+  });
+
   test('the settings local-data section uses the shared German scope labels', async ({ page }) => {
     await gotoApp(page, '/settings');
     await settings.openTab(page, 'local');

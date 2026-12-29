@@ -19,6 +19,10 @@ func (stubHandler) GetHealth(context.Context) (*HealthOutput, error) {
 	return &HealthOutput{Body: HealthBody{Status: "healthy"}}, nil
 }
 
+func (stubHandler) GetAbout(context.Context, *GetAboutInput) (*GetAboutOutput, error) {
+	return &GetAboutOutput{Body: AboutBody{Name: "DecisionForge", Version: "test", License: "MIT"}}, nil
+}
+
 func (stubHandler) ListAdrs(context.Context, *ListAdrsInput) (*ListAdrsOutput, error) {
 	return &ListAdrsOutput{Body: ListAdrsBody{Items: []ADRListItem{}}}, nil
 }
@@ -320,6 +324,7 @@ func TestNewRouter_SingleSpecPaths(t *testing.T) {
 	}
 	want := []string{
 		"/api/health",
+		"/api/about",
 		"/api/adrs",
 		"/api/adrs/validate",
 		"/api/adrs/{adrUuid}",

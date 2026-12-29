@@ -24,6 +24,13 @@ func registerRoutes(api huma.API, mux *http.ServeMux, handler Handler) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "get-about",
+		Method:      http.MethodGet,
+		Path:        "/api/about",
+		Summary:     "Get version, license and third-party notices",
+	}, handler.GetAbout)
+
+	huma.Register(api, huma.Operation{
 		OperationID: "list-adrs",
 		Method:      http.MethodGet,
 		Path:        "/api/adrs",

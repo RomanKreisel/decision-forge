@@ -2,6 +2,26 @@
   "brand": {
     "name": "Decision Forge"
   },
+  "about": {
+    "title": "About DecisionForge",
+    "tabsLabel": "About sections",
+    "tabs": {
+      "about": "About",
+      "thirdParty": "Third-party licenses"
+    },
+    "loading": "Loading license information…",
+    "loadError": "License information is unavailable.",
+    "version": "Version",
+    "license": "License",
+    "source": "Source code",
+    "ownLicense": "DecisionForge is released under the MIT license:",
+    "thirdPartyHint": "Licenses of the third-party software included in DecisionForge.",
+    "searchLabel": "Search components",
+    "searchPlaceholder": "Filter by name, license or text…",
+    "searchEmpty": "No components match “{{query}}”.",
+    "count": "{{shown}} of {{total}} components",
+    "close": "Close"
+  },
   "nav": {
     "refresh": "Refresh",
     "settings": "Settings",
@@ -14,7 +34,8 @@
     "changesWithCount": "Changes, {{count}} pending",
     "lint": "Lint",
     "lintWithCount": "Lint: {{errors}} error(s), {{warnings}} warning(s)",
-    "export": "Export"
+    "export": "Export",
+    "about": "About DecisionForge"
   },
   "settings": {
     "title": "Settings",
@@ -95,6 +116,7 @@
     "modelCatalogEmpty": "The selected provider's model catalog returned no models. Check the connection and reload.",
     "modelCatalogReload": "Reload models",
     "versionLabel": "Version",
+    "about": "About",
     "themeLabel": "Theme",
     "languageLabel": "Language",
     "themeSystem": "System",

@@ -6,6 +6,7 @@ import { filter, map, startWith } from 'rxjs';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -34,6 +35,7 @@ function routePath(url: string | undefined): string {
   imports: [
     MatToolbarModule,
     MatButtonModule,
+    MatDialogModule,
     MatIconModule,
     MatMenuModule,
     MatTooltipModule,
@@ -278,6 +280,7 @@ export class AppHeaderComponent {
   readonly lint = inject(LintService);
   readonly changes = inject(ChangesService);
   readonly chat = inject(ChatStateService);
+  private readonly dialog = inject(MatDialog);
 
   readonly headline = this.pageHeadline.headline;
   readonly canRefresh = this.pageHeadline.canRefresh;
@@ -329,6 +332,11 @@ export class AppHeaderComponent {
 
   openSettings(event: MouseEvent): void {
     this.openTab(event, '/settings');
+  }
+
+  async openAbout(): Promise<void> {
+    const { AboutDialogComponent } = await import('../../../shared/about-dialog/about-dialog.component');
+    this.dialog.open(AboutDialogComponent, { width: '760px', maxWidth: '95vw', maxHeight: '90vh' });
   }
 
   /** Follow a nav tab as an in-app navigation, except for modified clicks. */
