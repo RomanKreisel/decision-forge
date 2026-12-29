@@ -231,6 +231,11 @@ test.describe('HTTP API contract', () => {
     expect(index.status).toBe(200);
     expect(index.text).toContain('<df-root');
 
+    const logo = await fetch(`${loadState().baseUrl}/decision-forge.webp`);
+    expect(logo.status).toBe(200);
+    expect(logo.headers.get('content-type')).toBe('image/webp');
+    await logo.arrayBuffer();
+
     const settings = await apiFetch<{ apiBaseUrl: string }>('/assets/settings.json');
     expect(settings.status).toBe(200);
     expect(settings.body.apiBaseUrl).toBe(loadState().baseUrl);

@@ -104,7 +104,7 @@ describe('AppHeaderComponent', () => {
     const fixture = createFixture();
     const img = fixture.nativeElement.querySelector('img.logo') as HTMLImageElement;
     expect(img).toBeTruthy();
-    expect(img.getAttribute('ngSrc')).toBe('/decision-forge.png');
+    expect(img.getAttribute('ngSrc')).toBe('/decision-forge.webp');
     expect(img.getAttribute('alt')).toBe('');
     expect(img.getAttribute('width')).toBe('40');
   });

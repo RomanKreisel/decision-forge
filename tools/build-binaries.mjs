@@ -48,7 +48,7 @@ function prepareIconSources(hash) {
   run('go', [
     'run',
     './tools/make-ico',
-    '-in', path.join(repoRoot, 'apps', 'web-ui', 'public', 'decision-forge.png'),
+    '-in', path.join(repoRoot, 'assets', 'branding', 'decision-forge.png'),
     '-out', path.join(iconDir, 'dfcli.ico'),
     '-pngdir', iconDir,
   ]);
@@ -154,7 +154,7 @@ function main() {
   if (isWindows) {
     const version = readVersion();
     const hash = hashInputs([
-      'apps/web-ui/public/decision-forge.png',
+      'assets/branding/decision-forge.png',
       'assets/windows/dfcli.ico',
       'version.json',
       'tools/make-ico/main.go',
