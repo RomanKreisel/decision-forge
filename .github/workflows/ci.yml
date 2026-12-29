@@ -114,6 +114,9 @@ jobs:
       - name: Lint and unit-test the web UI
         run: npm run check:web-ui
 
+      - name: Check third-party licenses
+        run: npm run check:licenses
+
       - name: Upload web coverage report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

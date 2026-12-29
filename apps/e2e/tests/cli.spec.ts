@@ -102,6 +102,13 @@ test.describe('dfcli command matrix', () => {
     expect(webHelp.stdout).toContain('human or jsonl');
   });
 
+  test('licenses prints the embedded third-party notices', () => {
+    const result = dfcliOk(['licenses'], { cwd: os.tmpdir() });
+    expect(result.stdout).toContain('Copyright 2026 Roman Kreisel');
+    expect(result.stdout).toContain('swagger-ui-dist');
+    expect(result.stdout).toContain('SIL Open Font License');
+  });
+
   test('ai status reports an unconfigured project and exits 0', () => {
     const dir = initProject();
     const result = dfcliOk(['ai', 'status'], { cwd: dir });

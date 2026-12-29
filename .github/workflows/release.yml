@@ -179,8 +179,49 @@ jobs:
           path: decision-forge-*-macos-*.tar.gz
           if-no-files-found: error
 
+  sbom:
+    needs: verify-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web-ui/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install web UI dependencies
+        run: npm --prefix apps/web-ui ci
+
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+
+      - name: Generate SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.verify-version.outputs.version }}"
+          mkdir -p dist-sbom
+          syft dir:. --exclude './apps/e2e' \
+            -o "spdx-json=dist-sbom/decision-forge-$version.spdx.json" \
+            -o "cyclonedx-json=dist-sbom/decision-forge-$version.cdx.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sbom
+          path: dist-sbom/*
+          if-no-files-found: error
+
   publish:
-    needs: [verify-version, windows, linux-macos]
+    needs: [verify-version, windows, linux-macos, sbom]
     runs-on: ubuntu-latest
     permissions:
       contents: write

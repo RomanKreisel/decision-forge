@@ -14,7 +14,7 @@ func TestCommandNamesAndEnvironmentHelpers(t *testing.T) {
 	for _, name := range names {
 		seen[name] = true
 	}
-	for _, want := range []string{"adr", "init", "web", "export", "ai", "cleanup"} {
+	for _, want := range []string{"adr", "init", "web", "export", "ai", "cleanup", "licenses"} {
 		if !seen[want] {
 			t.Errorf("CommandNames missing %q: %v", want, names)
 		}

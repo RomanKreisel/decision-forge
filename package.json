@@ -33,6 +33,8 @@
     "lint:go-vet": "go vet ./apps/cli/... ./apps/launcher/... ./pkg/... ./tools/...",
     "lint:go-revive": "go run github.com/mgechev/revive -config revive.toml ./apps/cli/... ./apps/launcher/... ./pkg/... ./tools/...",
     "lint:adr": "go run ./apps/cli adr lint --project-root . --strict",
+    "licenses:generate": "node tools/licenses.mjs generate",
+    "check:licenses": "node tools/licenses.mjs check",
     "test": "npm run test:web-ui && npm run test:cli && npm run test:e2e",
     "test:web-ui": "npm --prefix apps/web-ui test && node tools/coverage-web-summary.mjs",
     "test:cli": "node tools/coverage-go.mjs",
