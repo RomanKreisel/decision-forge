@@ -30,7 +30,7 @@ import (
 // in the session log.
 func TestLauncherSessionProtocolAgainstRealChild(t *testing.T) {
 	// Keep every launcher side effect inside the test: no real keychain, no
-	// real recents file, no real per-session log directory.
+	// real launcher state file, no real per-session log directory.
 	t.Setenv("DF_SECRET_STORE", "memory")
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 	t.Setenv("APPDATA", t.TempDir())
@@ -41,6 +41,7 @@ func TestLauncherSessionProtocolAgainstRealChild(t *testing.T) {
 	previousNextID := nextChildID
 	previousDfcliPath := dfcliPath
 	previousRecents := recents
+	previousUIMode := uiMode
 	previousHwnd := mainHwnd
 	children = nil
 	nextChildID = 0
@@ -66,6 +67,7 @@ func TestLauncherSessionProtocolAgainstRealChild(t *testing.T) {
 		nextChildID = previousNextID
 		dfcliPath = previousDfcliPath
 		recents = previousRecents
+		uiMode = previousUIMode
 		mainHwnd = previousHwnd
 	})
 

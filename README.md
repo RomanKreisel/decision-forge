@@ -107,8 +107,13 @@ dfcli web
 
 `dfcli web` picks a free port, opens the UI in your browser, and serves until you
 stop it — press `Q` in the terminal, use Ctrl+C, or close it from the launcher.
-Closing browser tabs does not end the server. On Windows, the `DecisionForge` tray
-launcher opens projects without a console window.
+Closing browser tabs does not end the server.
+
+On Windows, the `DecisionForge` tray launcher opens projects without a console
+window. When Chromium Edge is installed it opens the UI in an Edge app window by
+default; toggle "Open UI in Edge app window" in the tray menu to switch between
+the app window and the default browser. The launcher state, including recent
+projects and this preference, is stored in `%APPDATA%\DecisionForge\launcher.yml`.
 
 ### Try AI with OpenRouter's free models
 
