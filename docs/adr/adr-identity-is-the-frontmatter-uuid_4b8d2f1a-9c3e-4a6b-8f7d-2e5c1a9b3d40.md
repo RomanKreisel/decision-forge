@@ -23,7 +23,7 @@ An ADR lives in a Markdown file named `<kebab-case-title>_<uuid>.md`. Both parts
 
 - **The frontmatter `id` is the only identity.** Reads, updates, reverts, and reference resolution all target the UUID. If two files claim one UUID, that is an ambiguity error, never a silent pick.
 - **The filename slug and reference slugs are derived caches.** They exist for humans and plain Markdown viewers. They may be stale without breaking an identity lookup. They are never part of a write's compare-and-swap.
-- **Every write path writes content in place.** Create, update, apply, and revert never rename a file. An update finds the target by UUID at its current path and replaces the bytes there.
+- **Every write path writes content in place.** Create, update, apply, and revert never rename a file. An update finds the target by UUID at its current path and replaces the bytes there. Normalizing `adr://` links inside the saved ADR to their stored relative form is part of that write; it is not corpus-wide reference repair.
 - **`adr lint --fix` is the only rename path.** The corpus fixer renames every file whose slug no longer matches its title. In the same run, it rewrites inbound body links and `supersededBy` values by UUID. A rename is therefore an explicit maintenance action, not a side effect of editing a title.
 - **A filename UUID mismatch is never auto-fixed.** The UUID in the filename may contradict the frontmatter `id`, and either value could be the intended identity. Rewriting one would be a guess. The corpus is refused for writes with an `ErrIdentityDamaged` conflict. The conflict names both values and the manual resolutions. Lint reports it as an error until a human resolves it.
 - **A stale title slug is a normal, repairable state.** Lint reports it. The UI shows a filename banner, and the fixer owns the repair. It never blocks a save.
@@ -39,7 +39,7 @@ An ADR lives in a Markdown file named `<kebab-case-title>_<uuid>.md`. Both parts
 ### Negative
 
 - A retitled ADR keeps its old filename until the fixer runs. The corpus can show a filename finding in the meantime.
-- Reference repair is an explicit second step, not automatic on save.
+- Corpus-wide reference repair is an explicit second step, not automatic on save.
 
 ## Alternatives Considered
 

@@ -33,7 +33,7 @@ The CLI is a **bootstrap, service, and thin authoring surface**.
 | `dfcli init` | Creates `.decision-forge/config.yml`, the ADR directory with an `attachments/` subdirectory, a starter ADR, and the ignore entries for `.decision-forge/cache/`. Refuses to overwrite an existing workspace. |
 | `dfcli web` | Starts the local service on loopback and opens the SPA at a URL containing the one-time bootstrap token in the fragment. The port is ephemeral by default; the server runs until `Q`, Ctrl+C/SIGTERM, or an error (no tab-based shutdown). `--stdio=jsonl` turns stdout into the versioned launcher protocol while stderr stays diagnostic. |
 | `dfcli adr create` | Creates an ADR from a configured template and opens `$EDITOR`. The rendered result is validated before it is written. |
-| `dfcli adr edit <uuid-prefix>` | Opens an existing ADR in `$EDITOR`, validates the result, and writes it through the same domain operations. It writes content in place and never renames or rewrites references; `adr lint --fix` owns those. |
+| `dfcli adr edit <uuid-prefix>` | Opens an existing ADR in `$EDITOR`, validates the result, and writes it through the same domain operations. It writes content in place and normalizes `adr://` links in that ADR to their stored relative form. It never renames the file or rewrites references in other ADRs; `adr lint --fix` owns filename renames and corpus-wide reference repair. |
 | `dfcli adr list` | Lists ADRs with status, date, and title. Supports `--json` for scripts. Stable column order and exit codes. |
 | `dfcli adr lint` | Runs the domain invariants and prints findings. Exits non-zero on errors and diagnostics; warnings fail only with `--strict`. `--fix` renames stale filenames and rewrites references before linting. Supports `--json`. |
 | `dfcli adr view <uuid-prefix>` | Renders one ADR in the terminal, optionally with its AI preview. Read-only; `--raw` and `--format json` support scripting. |
@@ -100,7 +100,7 @@ sequenceDiagram
 
 ### Why create and edit stay in the CLI
 
-The template system exists and `adr create` uses it. Removing the command would leave the templates unused. `adr edit` opens the user's own editor. That is useful over SSH and for bulk edits, and it still runs the same validation and link rewriting as the SPA. Neither command renders a preview or resolves `adr://` links inline, so the browser stays the better authoring surface. Still, the CLI path is complete enough to create a valid ADR without the browser.
+The template system exists and `adr create` uses it. Removing the command would leave the templates unused. `adr edit` opens the user's own editor. That is useful over SSH and for bulk edits, and it still runs the same validation and stored-form link normalization as the SPA. Neither command renders a preview or resolves `adr://` links inline, so the browser stays the better authoring surface. Still, the CLI path is complete enough to create a valid ADR without the browser.
 
 ## Alternatives Considered
 

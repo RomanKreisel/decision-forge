@@ -40,7 +40,7 @@ State is therefore invisible to the corpus: it is not listed, searched, linted, 
 
 ### Not part of the repository
 
-App-owned state is never tracked by Git. `.decision-forge/.gitignore` ignores project-local runtime state (chat transcript, undo journal). The writing app makes sure this rule exists, so nobody commits it by accident.
+App-owned state is never tracked by Git. The project `.gitignore` ignores `.decision-forge/chat/` (chat transcript, undo journal). The writing app makes sure this rule exists, so nobody commits it by accident.
 
 Personal preferences and AI/runtime settings are not project-local state. They live outside every repository in the OS user config directory, keyed by the project's stable `project_id` (`ui-state.yml`, `ai-settings.yml`). Clones and worktrees with the same project ID share them on that machine. They are never committed, and no project `.gitignore` rule protects them because there is nothing in the repository to ignore.
 
