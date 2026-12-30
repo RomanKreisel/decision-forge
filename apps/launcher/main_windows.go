@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -25,6 +26,8 @@ import (
 	"github.com/romankreisel/decision-forge/pkg/fsutil"
 	"github.com/romankreisel/decision-forge/pkg/webprotocol"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+	"gopkg.in/yaml.v3"
 )
 
 // ----------------------------------------------------------------------------
@@ -102,6 +105,7 @@ const (
 	tpmNoNotify    = 0x0080
 
 	mfString    = 0x00000000
+	mfChecked   = 0x00000008
 	mfSeparator = 0x00000800
 
 	mbYesNo       = 0x00000004
@@ -132,6 +136,7 @@ const (
 	idOpenProject      = 9001
 	idInitProject      = 9002
 	idQuit             = 9003
+	idToggleEdgeApp    = 9004
 
 	swShownormal = 1
 )
@@ -147,6 +152,9 @@ const (
 	mutexName       = `Local\DecisionForge.Launcher`
 	showMenuMsgName = "DecisionForge.Launcher.ShowMenu"
 	maxRecents      = 10
+
+	uiModeBrowser = "browser"
+	uiModeEdgeApp = "edge-app"
 
 	// The startup balloon is the first-instance launch's visible cue. Windows
 	// hides new tray icons in the overflow area by default and offers no API
@@ -244,6 +252,9 @@ type browseInfoW struct {
 var (
 	dfcliPath string
 	recents   []string
+	// uiMode is the stored preference: "" (availability default), browser, or
+	// edge-app.
+	uiMode string
 
 	showMenuMsg       uint32
 	taskbarCreatedMsg uint32
@@ -308,8 +319,8 @@ func run() error {
 		return fmt.Errorf("dfcli.exe not found next to %s (%w): install the launcher and the CLI in the same directory", exe, err)
 	}
 
-	if err := loadRecents(); err != nil {
-		return fmt.Errorf("load recents: %w", err)
+	if err := loadLauncherState(); err != nil {
+		return fmt.Errorf("load launcher state: %w", err)
 	}
 
 	// The Job Object is the crash backstop: Windows terminates every child
@@ -688,7 +699,7 @@ func wndProcImpl(hwnd, msg, wParam, lParam uintptr) uintptr {
 		// link arrived after a click. Open it on the UI thread.
 		if child := findSessionByID(uint32(wParam)); child != nil {
 			if url := child.pendingOpenURL(); url != "" {
-				openInBrowser(url)
+				openURLInConfiguredUI(url)
 			}
 		}
 		return 0
@@ -736,6 +747,15 @@ func showTrayMenu() {
 	}
 	appendMenu(menu, mfString, idOpenProject, "Open project…")
 	appendMenu(menu, mfString, idInitProject, "Init new project…")
+	edgePath := findEdgeExecutable()
+	if edgePath != "" {
+		flags := uintptr(mfString)
+		if effectiveUIMode(uiMode, edgePath) == uiModeEdgeApp {
+			flags |= mfChecked
+		}
+		appendMenu(menu, mfSeparator, 0, "")
+		appendMenu(menu, flags, idToggleEdgeApp, "Open UI in Edge app window")
+	}
 	appendMenu(menu, mfSeparator, 0, "")
 	appendMenu(menu, mfString, idQuit, "Quit")
 
@@ -768,7 +788,7 @@ func appendMenu(menu uintptr, flags uintptr, id uintptr, text string) {
 // even when a child exits while the popup is open.
 func handleCommand(id uint32, sessionSnapshot []*childSession) {
 	if id >= idFirstSession && id < idFirstSession+uint32(len(sessionSnapshot)) {
-		openSessionInBrowser(sessionSnapshot[id-idFirstSession])
+		openSessionUI(sessionSnapshot[id-idFirstSession])
 		return
 	}
 	if id >= idFirstRecent && id < idFirstRecent+uint32(len(recents)) {
@@ -792,6 +812,13 @@ func handleCommand(id uint32, sessionSnapshot []*childSession) {
 		startSession(dir)
 	case idCloseAllSessions:
 		stopAllChildren()
+	case idToggleEdgeApp:
+		edgePath := findEdgeExecutable()
+		uiMode = toggledUIMode(uiMode, edgePath)
+		if err := writeLauncherState(); err != nil {
+			logLauncherEvent("saving launcher state failed: %v", err)
+		}
+		logLauncherEvent("ui mode set to %s", effectiveUIMode(uiMode, edgePath))
 	case idQuit:
 		// Stop gracefully first; the message loop keeps pumping until WM_QUIT
 		// is retrieved so the child-end cleanups still run.
@@ -851,9 +878,9 @@ func runInit(dir string) error {
 // sends a shutdown command (or the Job Object terminates it), because `web` no
 // longer shuts itself down when the last browser tab disappears. Exactly one
 // child runs per canonical project path; clicking the same project again reuses
-// it and opens a browser tab through openSessionInBrowser. Because the child
-// runs with --no-browser, the launcher opens the first tab from the ready event
-// and every later click asks for a fresh single-use link.
+// it and opens the UI through openSessionUI. Because the child runs with
+// --no-browser, the launcher opens the first UI window from the ready event and
+// every later click asks for a fresh single-use link.
 func startSession(dir string) {
 	canonical, err := canonicalDir(dir)
 	if err != nil {
@@ -861,7 +888,7 @@ func startSession(dir string) {
 		return
 	}
 	if existing := findSessionByDir(canonical); existing != nil {
-		openSessionInBrowser(existing)
+		openSessionUI(existing)
 		return
 	}
 
@@ -909,7 +936,7 @@ func startSession(dir string) {
 		},
 	})
 
-	// --no-browser makes the launcher the sole browser opener: the startup tab
+	// --no-browser makes the launcher the sole UI opener: the startup window
 	// opens when ready arrives, so the startup token is still live.
 	cmd := exec.Command(dfcliPath, "web", "--stdio=jsonl", "--no-browser")
 	cmd.Dir = canonical
@@ -957,48 +984,137 @@ func startSession(dir string) {
 	}()
 }
 
-// openSessionInBrowser opens a browser tab on a running session. When the
-// session is already serving it sends an open command and waits up to two
-// seconds for the token.minted event, falling back to the plain UI URL. While
-// the child is still booting it sends no command: the ready event fulfils the
-// pending open with the startup link, which is still live because the child
-// runs with --no-browser.
-func openSessionInBrowser(child *childSession) {
+// openSessionUI opens the UI window on a running session. When the session is
+// already serving it sends an open command and waits up to two seconds for the
+// token.minted event, falling back to the plain UI URL. While the child is
+// still booting it sends no command: the ready event fulfils the pending open
+// with the startup link, which is still live because the child runs with
+// --no-browser.
+func openSessionUI(child *childSession) {
 	if child == nil {
 		return
 	}
+	// Snapshot the preference on the message-loop thread; Edge detection and
+	// process start run in a goroutine so they never block the tray.
+	launcher := uiLauncher{preference: uiMode}
 	if !child.beginOpen() {
 		// The stdout scanner posts wmAppOpenSession when ready arrives.
 		return
 	}
 	if err := child.sendCommand(webprotocol.Command{Type: webprotocol.CommandOpen}); err != nil {
 		if url := child.uiURLValue(); url != "" {
-			openInBrowser(url)
+			launcher.open(url)
 		}
 		return
 	}
 	go func() {
 		select {
 		case link := <-child.links:
-			shellOpen(link)
+			launcher.open(link)
 		case <-time.After(2 * time.Second):
 			if url := child.uiURLValue(); url != "" {
-				shellOpen(url)
+				launcher.open(url)
 			}
 		}
 	}()
 }
 
-// openInBrowser hands a URL to the default browser via ShellExecuteW without
-// blocking the caller. ShellExecuteW can stall for seconds when the shell is
-// busy (association lookup, DDE to a starting browser), so it must never run on
-// the message-loop thread — a stuck shell would freeze the tray exactly like a
-// wedged message loop.
-func openInBrowser(url string) {
+// openURLInConfiguredUI snapshots the preference on the caller's (UI) thread
+// and opens the URL off-thread.
+func openURLInConfiguredUI(url string) {
+	uiLauncher{preference: uiMode}.open(url)
+}
+
+// uiLauncher captures the stored UI preference before it leaves the message
+// loop. Edge detection and process start are deliberately lazy and run off the
+// message-loop thread, because a stuck shell or browser must never freeze the
+// tray.
+type uiLauncher struct {
+	preference string
+}
+
+func (l uiLauncher) open(url string) {
 	if url == "" {
 		return
 	}
-	go shellOpen(url)
+	go l.openSync(url)
+}
+
+func (l uiLauncher) openSync(url string) {
+	edgePath := findEdgeExecutable()
+	if effectiveUIMode(l.preference, edgePath) == uiModeEdgeApp {
+		err := launchEdgeApp(edgePath, url)
+		if err == nil {
+			return
+		}
+		logLauncherEvent("edge app window failed; opening browser: %v", err)
+	}
+	shellOpen(url)
+}
+
+// launchEdgeApp opens the URL in a standalone Edge app window using the user's
+// normal Edge profile. Edge may hand the URL to an existing browser process and
+// exit; Wait reaps the launcher process in the background.
+func launchEdgeApp(edgePath, url string) error {
+	cmd := exec.Command(edgePath, "--app="+url, "--no-first-run", "--no-default-browser-check")
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
+
+const edgeAppPathsKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe`
+
+// findEdgeExecutable returns the Chromium Edge executable or "" when Edge is
+// not installed. It checks the per-user and machine App Paths entries first,
+// then the standard installation locations. The WebView2 runtime and the old
+// EdgeHTML executable are deliberately not treated as Edge.
+func findEdgeExecutable() string {
+	for _, root := range []registry.Key{registry.CURRENT_USER, registry.LOCAL_MACHINE} {
+		for _, access := range []uint32{
+			registry.QUERY_VALUE,
+			registry.QUERY_VALUE | registry.WOW64_32KEY,
+			registry.QUERY_VALUE | registry.WOW64_64KEY,
+		} {
+			key, err := registry.OpenKey(root, edgeAppPathsKey, access)
+			if err != nil {
+				continue
+			}
+			value, _, err := key.GetStringValue("")
+			_ = key.Close()
+			value = strings.Trim(strings.TrimSpace(value), `"`)
+			if err == nil && isRegularFile(value) {
+				return value
+			}
+		}
+	}
+	for _, candidate := range edgeExecutableCandidates() {
+		if isRegularFile(candidate) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// edgeExecutableCandidates lists the standard per-machine and per-user Edge
+// install locations in preference order.
+func edgeExecutableCandidates() []string {
+	var candidates []string
+	for _, env := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
+		if base := os.Getenv(env); base != "" {
+			candidates = append(candidates, filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe"))
+		}
+	}
+	return candidates
+}
+
+func isRegularFile(path string) bool {
+	if path == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 func shellOpen(url string) {
@@ -1210,7 +1326,18 @@ func openSessionLog(id uint32) (*os.File, error) {
 	return os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 }
 
-func recentsPath() (string, error) {
+const launcherStateHeader = `# DecisionForge launcher state. ui_mode is "browser" or "edge-app";
+# leave it out for the default (Edge app window when available, otherwise browser).
+`
+
+// launcherState is the launcher's per-user state. Only launcher.yml is written
+// now; older launchers stored recents alone in launcher.json.
+type launcherState struct {
+	Recents []string `yaml:"recents,omitempty"`
+	UIMode  string   `yaml:"ui_mode,omitempty"`
+}
+
+func launcherStatePath() (string, error) {
 	dir, err := configDir()
 	if err != nil {
 		return "", err
@@ -1218,18 +1345,81 @@ func recentsPath() (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
+	return filepath.Join(dir, "launcher.yml"), nil
+}
+
+func legacyLauncherStatePath() (string, error) {
+	dir, err := configDir()
+	if err != nil {
+		return "", err
+	}
 	return filepath.Join(dir, "launcher.json"), nil
 }
 
-func loadRecents() error {
-	path, err := recentsPath()
+func normalizeUIMode(raw string) string {
+	switch strings.TrimSpace(raw) {
+	case uiModeBrowser:
+		return uiModeBrowser
+	case uiModeEdgeApp:
+		return uiModeEdgeApp
+	default:
+		return ""
+	}
+}
+
+// effectiveUIMode resolves the stored preference against the detected Edge
+// executable. A missing or invalid preference and a missing Edge fall back to
+// what is available: the Edge app window when Edge is present, else the browser.
+func effectiveUIMode(preference, edgePath string) string {
+	if normalizeUIMode(preference) == uiModeBrowser {
+		return uiModeBrowser
+	}
+	if edgePath != "" {
+		return uiModeEdgeApp
+	}
+	return uiModeBrowser
+}
+
+// toggledUIMode returns the opposite of the effective mode. Without Edge there
+// is nothing to enable, so the browser is the only outcome.
+func toggledUIMode(preference, edgePath string) string {
+	if edgePath == "" {
+		return uiModeBrowser
+	}
+	if effectiveUIMode(preference, edgePath) == uiModeEdgeApp {
+		return uiModeBrowser
+	}
+	return uiModeEdgeApp
+}
+
+func loadLauncherState() error {
+	recents = nil
+	uiMode = ""
+	path, err := launcherStatePath()
 	if err != nil {
 		return err
 	}
 	data, err := os.ReadFile(path)
+	if err == nil {
+		var parsed launcherState
+		if yaml.Unmarshal(data, &parsed) != nil {
+			// A corrupt state file must not break the launcher.
+			return nil
+		}
+		recents = parsed.Recents
+		uiMode = normalizeUIMode(parsed.UIMode)
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return err
+	}
+	legacyPath, err := legacyLauncherStatePath()
+	if err != nil {
+		return err
+	}
+	legacy, err := os.ReadFile(legacyPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			recents = nil
 			return nil
 		}
 		return err
@@ -1237,13 +1427,25 @@ func loadRecents() error {
 	var parsed struct {
 		Recents []string `json:"recents"`
 	}
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		// A corrupt recents file must not break the launcher.
-		recents = nil
-		return nil
+	if json.Unmarshal(legacy, &parsed) == nil {
+		recents = parsed.Recents
 	}
-	recents = parsed.Recents
+	// Migrate once; a write failure must not block the tray.
+	_ = writeLauncherState()
 	return nil
+}
+
+func writeLauncherState() error {
+	path, err := launcherStatePath()
+	if err != nil {
+		return err
+	}
+	data, err := yaml.Marshal(launcherState{Recents: recents, UIMode: uiMode})
+	if err != nil {
+		return err
+	}
+	data = append([]byte(launcherStateHeader), data...)
+	return fsutil.WriteFileAtomic(path, data, 0o600)
 }
 
 // saveRecents remembers the chosen directory as the most recent project.
@@ -1258,18 +1460,7 @@ func saveRecents(dir string) {
 		next = next[:maxRecents]
 	}
 	recents = next
-
-	path, err := recentsPath()
-	if err != nil {
-		return
-	}
-	data, err := json.MarshalIndent(struct {
-		Recents []string `json:"recents"`
-	}{Recents: recents}, "", "  ")
-	if err != nil {
-		return
-	}
-	_ = fsutil.WriteFileAtomic(path, data, 0o600)
+	_ = writeLauncherState()
 }
 
 func messageBox(title, text string, flags uintptr) uintptr {
