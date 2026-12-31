@@ -23,6 +23,7 @@ node apps/e2e/demo/tts.cjs        # generate Sarah's per-line audio + timeline
 node apps/e2e/demo/record.cjs     # seed a project, record each shot
 node apps/e2e/demo/assemble.cjs   # trim, mix music/voice, mux, write SRT + poster
 node apps/e2e/demo/screenshots.cjs # refresh the committed README/marketing stills
+node apps/e2e/demo/slideshow.cjs   # refresh the committed README slideshow (APNG)
 ```
 
 `smoke.cjs` is a slower end-to-end sanity check of the same UI flow without
@@ -39,6 +40,14 @@ Kokoro-82M voice `af_sarah` (Apache 2.0), generated locally at speed 0.95.
 same seeded demo project and fake AI provider. It writes to `docs/assets` by
 default; pass an output directory to review the captures elsewhere first:
 `node apps/e2e/demo/screenshots.cjs tmp/screenshots-check`.
+
+`slideshow.cjs` builds the README slideshow from the same seeded project: five
+1200x675 scenes (CLI terminal card, ADR list, Mermaid ADR, AI search, chat with
+change review) with caption strips. It writes an APNG to
+`docs/assets/decision-forge-demo.png` (pass a file path to write elsewhere). The
+`.png` extension is intentional: browsers detect APNG by content, and GitHub
+only serves repository images by extension. The script checks the frame count,
+size, and that the output stays under 2.5 MB.
 
 ## How amendments work
 

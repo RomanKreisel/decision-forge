@@ -10,6 +10,10 @@ versioned by Git. A single Go binary (`dfcli`) and an embedded Angular web UI ad
 search, validation, a reviewable AI assistant, and static/print export without a
 database or hosted service.
 
+<p align="center">
+  <img src="docs/assets/decision-forge-demo.png" width="1200" alt="DecisionForge in motion: dfcli list and search in the terminal, the ADR list, a Mermaid diagram inside an ADR, an AI semantic search answer, and an AI edit reviewed next to the chat">
+</p>
+
 ## Status
 
 Pre-1.0 and under active development. All project decisions are recorded in
