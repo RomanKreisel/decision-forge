@@ -1,11 +1,28 @@
 package export
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
 
 const testAttachmentOwner = "11111111-1111-4111-8111-111111111111"
+
+// assertMermaidMarker asserts that the SVG contains a namespaced marker id
+// under prefix and a marker-end reference pointing at the same id. The
+// renderer may insert its own name between the prefix and the -arrow suffix.
+func assertMermaidMarker(t *testing.T, html, prefix string) {
+	t.Helper()
+	pattern := regexp.MustCompile(`id="(` + regexp.QuoteMeta(prefix) + `-[^"]*-arrow)"`)
+	match := pattern.FindStringSubmatch(html)
+	if match == nil {
+		t.Fatalf("missing SVG marker id for %q in: %s", prefix, html)
+	}
+	wantRef := `marker-end="url(#` + match[1] + `)"`
+	if !strings.Contains(html, wantRef) {
+		t.Fatalf("missing SVG marker reference %q in: %s", wantRef, html)
+	}
+}
 
 func TestRenderMarkdownSanitizesAndKeepsExternalLinks(t *testing.T) {
 	got, err := RenderMarkdown("# Body\n\n[Wikipedia](https://example.com) [bad](javascript:alert(1))\n\n<script>alert(1)</script>\n\n## Section\n", RenderContext{CurrentID: "self"})
@@ -65,11 +82,8 @@ func TestRenderMarkdownRendersMermaidToSVG(t *testing.T) {
 	if strings.Contains(got.HTML, `language-mermaid`) {
 		t.Fatalf("mermaid fence survived rendering: %s", got.HTML)
 	}
-	if !strings.Contains(got.HTML, `id="df-mermaid-1-arrow"`) ||
-		!strings.Contains(got.HTML, `marker-end="url(#df-mermaid-1-arrow)"`) {
-		t.Fatalf("SVG marker id and reference do not match: %s", got.HTML)
-	}
-	if strings.Contains(got.HTML, `id="user-arrow"`) {
+	assertMermaidMarker(t, got.HTML, "df-mermaid-1")
+	if strings.Contains(got.HTML, `id="user-`) {
 		t.Fatalf("SVG id was namespaced as author content: %s", got.HTML)
 	}
 	if len(warnings) != 0 {
@@ -82,16 +96,8 @@ func TestRenderMarkdownKeepsMermaidMarkerReferencesPerDiagram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{
-		`id="df-mermaid-1-arrow"`,
-		`marker-end="url(#df-mermaid-1-arrow)"`,
-		`id="df-mermaid-2-arrow"`,
-		`marker-end="url(#df-mermaid-2-arrow)"`,
-	} {
-		if !strings.Contains(got.HTML, want) {
-			t.Fatalf("missing %q in: %s", want, got.HTML)
-		}
-	}
+	assertMermaidMarker(t, got.HTML, "df-mermaid-1")
+	assertMermaidMarker(t, got.HTML, "df-mermaid-2")
 }
 
 func TestRenderMarkdownKeepsInvalidMermaidAndWarns(t *testing.T) {
@@ -170,22 +176,14 @@ func TestRenderMarkdownPrintIDsAreUniqueAcrossADRs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{
-		`id="print-one-adr-section"`,
-		`id="print-one-df-mermaid-1-arrow"`,
-	} {
-		if !strings.Contains(one.HTML, want) {
-			t.Fatalf("one missing %q: %s", want, one.HTML)
-		}
+	if !strings.Contains(one.HTML, `id="print-one-adr-section"`) {
+		t.Fatalf("one missing section id: %s", one.HTML)
 	}
-	for _, want := range []string{
-		`id="print-two-adr-section"`,
-		`id="print-two-df-mermaid-1-arrow"`,
-	} {
-		if !strings.Contains(two.HTML, want) {
-			t.Fatalf("two missing %q: %s", want, two.HTML)
-		}
+	if !strings.Contains(two.HTML, `id="print-two-adr-section"`) {
+		t.Fatalf("two missing section id: %s", two.HTML)
 	}
+	assertMermaidMarker(t, one.HTML, "print-one-df-mermaid-1")
+	assertMermaidMarker(t, two.HTML, "print-two-df-mermaid-1")
 	if strings.Contains(one.HTML, "print-two-") || strings.Contains(two.HTML, "print-one-") {
 		t.Fatal("print prefixes leaked across ADRs")
 	}

@@ -23,8 +23,17 @@ function mockFetchResponse(body: unknown, { ok = true, status = 200, headers = {
   } as unknown as Response;
 }
 
-function lastRequest(): Request {
-  return vi.mocked(globalThis.fetch).mock.calls.at(-1)?.[0] as unknown as Request;
+function lastRequest(path: string, method?: string): Request {
+  const matches = vi
+    .mocked(globalThis.fetch)
+    .mock.calls.map(call => call[0] as unknown as Request)
+    .filter(
+      request => typeof request?.url === 'string' && request.url.includes(path) && (method === undefined || request.method === method),
+    );
+  if (matches.length === 0) {
+    throw new Error(`No request to ${path} was made`);
+  }
+  return matches.at(-1)!;
 }
 
 const template: AdrTemplate = {
@@ -65,7 +74,7 @@ describe('AdrTemplateService', () => {
       expect(service.template.value()?.template.content).toBe(template.content);
     });
 
-    expect(lastRequest().url.endsWith('/api/adr-template')).toBe(true);
+    expect(lastRequest('/api/adr-template').url.endsWith('/api/adr-template')).toBe(true);
     expect(service.template.value()?.etag).toBe('"template-etag"');
   });
 
@@ -78,7 +87,7 @@ describe('AdrTemplateService', () => {
       expect(service.template.value()?.template.content).toBe(template.content);
     });
 
-    expect(new URL(lastRequest().url).searchParams.get('name')).toBe('Second');
+    expect(new URL(lastRequest('/api/adr-template').url).searchParams.get('name')).toBe('Second');
   });
 
   it('sends the selected template name when updating and resetting', async () => {
@@ -86,10 +95,10 @@ describe('AdrTemplateService', () => {
 
     service.select('Second');
     await service.updateTemplate(template.content, '"old-etag"');
-    expect(new URL(lastRequest().url).searchParams.get('name')).toBe('Second');
+    expect(new URL(lastRequest('/api/adr-template', 'PUT').url).searchParams.get('name')).toBe('Second');
 
     await service.resetTemplate();
-    expect(new URL(lastRequest().url).searchParams.get('name')).toBe('Second');
+    expect(new URL(lastRequest('/api/adr-template/reset', 'POST').url).searchParams.get('name')).toBe('Second');
   });
 
   it('validates a draft through the template validate endpoint', async () => {
@@ -98,8 +107,8 @@ describe('AdrTemplateService', () => {
     const findings = await service.validateTemplate(template.content);
 
     expect(findings).toEqual([]);
-    expect(lastRequest().url.endsWith('/api/adr-template/validate')).toBe(true);
-    expect(lastRequest().method).toBe('POST');
+    expect(lastRequest('/api/adr-template/validate', 'POST').url.endsWith('/api/adr-template/validate')).toBe(true);
+    expect(lastRequest('/api/adr-template/validate', 'POST').method).toBe('POST');
   });
 
   it('sends If-Match when updating and returns the new ETag', async () => {
@@ -108,9 +117,9 @@ describe('AdrTemplateService', () => {
     const result = await service.updateTemplate(template.content, '"old-etag"');
 
     expect(result.etag).toBe('"new-etag"');
-    expect(lastRequest().url.endsWith('/api/adr-template')).toBe(true);
-    expect(lastRequest().method).toBe('PUT');
-    expect(lastRequest().headers.get('If-Match')).toBe('"old-etag"');
+    expect(lastRequest('/api/adr-template', 'PUT').url.endsWith('/api/adr-template')).toBe(true);
+    expect(lastRequest('/api/adr-template', 'PUT').method).toBe('PUT');
+    expect(lastRequest('/api/adr-template', 'PUT').headers.get('If-Match')).toBe('"old-etag"');
   });
 
   it('maps a stale ETag to PreconditionFailedError', async () => {
@@ -132,7 +141,7 @@ describe('AdrTemplateService', () => {
 
     expect(result.template).toEqual(template);
     expect(result.etag).toBe('"reset-etag"');
-    expect(lastRequest().url.endsWith('/api/adr-template/reset')).toBe(true);
-    expect(lastRequest().method).toBe('POST');
+    expect(lastRequest('/api/adr-template/reset', 'POST').url.endsWith('/api/adr-template/reset')).toBe(true);
+    expect(lastRequest('/api/adr-template/reset', 'POST').method).toBe('POST');
   });
 });

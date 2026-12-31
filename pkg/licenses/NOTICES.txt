@@ -737,7 +737,7 @@ SOFTWARE.
 
 ### github.com/zkrebbekx/go-mermaid
 License: MIT
-Source: https://github.com/zkrebbekx/go-mermaid/blob/v0.3.0/LICENSE
+Source: https://github.com/zkrebbekx/go-mermaid/blob/v0.4.3/LICENSE
 
 MIT License
 
