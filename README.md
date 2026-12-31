@@ -12,7 +12,7 @@ database or hosted service.
 
 <p align="center">
   <a href="https://romankreisel.github.io/decision-forge/">
-    <img src="docs/assets/decision-forge-demo.png" width="1200" alt="DecisionForge in motion: dfcli list and search in the terminal, the ADR list, a Mermaid diagram inside an ADR, an AI semantic search answer, and an AI edit reviewed next to the chat">
+    <img src="docs/assets/decision-forge-demo.png" width="1200" alt="DecisionForge in motion: the ADR list, an AI semantic search answer, dfcli in the terminal, the Markdown editor with live preview, an AI edit reviewed next to the chat, and a Mermaid diagram inside an ADR">
   </a>
 </p>
 

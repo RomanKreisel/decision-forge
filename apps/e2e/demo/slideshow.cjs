@@ -18,6 +18,8 @@ const demoModel = 'openai/gpt-6-luna';
 const demoModelHash = crypto.createHash('sha256').update(demoModel).digest('hex').slice(0, 8);
 const mermaidId = 'cf9f0b90-b4bc-407c-af6d-fa9c275c8a1c';
 const mermaidSlug = 'mermaid-diagrams-in-adr-markdown';
+const markdownId = 'def41877-6837-4d16-b345-efc909742307';
+const markdownSlug = 'markdown-source-with-live-preview';
 const filesystemId = '5c8fcb7a-17bb-4aae-9ea2-7152e636a28f';
 const filesystemSlug = 'filesystem-as-the-only-storage-and-configuration-source';
 const WIDTH = 1200;
@@ -468,6 +470,13 @@ async function main() {
     await page.waitForTimeout(500);
     await shot(page, 'mermaid');
 
+    await goto(page, baseUrl, `/adrs/${markdownId}_${markdownSlug}/edit`);
+    await page.locator('[data-testid="editor-markdown"][data-editor-ready="true"]').waitFor({ state: 'visible', timeout: 30_000 });
+    await page.getByTestId('editor-preview').waitFor({ state: 'visible', timeout: 30_000 });
+    await page.locator('[data-testid="editor-preview"] h2').first().waitFor({ state: 'visible', timeout: 30_000 });
+    await page.waitForTimeout(600);
+    await shot(page, 'editor');
+
     await goto(page, baseUrl, '/');
     await page.locator('.adr-row').first().waitFor({ state: 'visible', timeout: 30_000 });
     await page.getByTestId('search-input').fill('Why does DecisionForge use the filesystem as the only source of truth?');
@@ -526,11 +535,12 @@ async function main() {
     await reviewContext.close();
 
     const scenes = [
-      { raw: 'cli', caption: 'dfcli — list and search from your terminal', durationMs: 8400 },
       { raw: 'adr-list', caption: 'Browse and filter decisions', durationMs: 8400 },
-      { raw: 'mermaid', caption: 'Mermaid diagrams stay in Markdown', durationMs: 8400 },
       { raw: 'ai-search', caption: 'Ask in your own words — grounded answers with citations', durationMs: 8400 },
-      { raw: 'ai-changes-chat', caption: 'Review every AI edit, next to the chat that made it', durationMs: 9600 },
+      { raw: 'cli', caption: 'dfcli — list and search from your terminal', durationMs: 8400 },
+      { raw: 'editor', caption: 'Edit by hand — or ask the agent to do it', durationMs: 8400 },
+      { raw: 'ai-changes-chat', caption: 'Review every AI edit, next to the chat that made it', durationMs: 8400 },
+      { raw: 'mermaid', caption: 'Mermaid diagrams stay in Markdown', durationMs: 9600 },
     ];
 
     const captionPage = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });

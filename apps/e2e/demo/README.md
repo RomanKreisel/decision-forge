@@ -41,9 +41,9 @@ same seeded demo project and fake AI provider. It writes to `docs/assets` by
 default; pass an output directory to review the captures elsewhere first:
 `node apps/e2e/demo/screenshots.cjs tmp/screenshots-check`.
 
-`slideshow.cjs` builds the README slideshow from the same seeded project: five
-1200x675 scenes (CLI terminal card, ADR list, Mermaid ADR, AI search, chat with
-change review) with caption strips and a progress bar along the bottom edge that fills from 0
+`slideshow.cjs` builds the README slideshow from the same seeded project: six
+1200x675 scenes (ADR list, AI search, CLI terminal card, Markdown editor with
+live preview, chat with change review, Mermaid ADR) with caption strips and a progress bar along the bottom edge that fills from 0
 to 100% during each slide; the bar updates in tiny APNG sub-frames, so the file
 stays small. It writes an APNG to
 `docs/assets/decision-forge-demo.png` (pass a file path to write elsewhere). The
