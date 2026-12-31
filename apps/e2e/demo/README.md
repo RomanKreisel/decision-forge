@@ -43,9 +43,9 @@ default; pass an output directory to review the captures elsewhere first:
 
 `slideshow.cjs` builds the README slideshow from the same seeded project: five
 1200x675 scenes (CLI terminal card, ADR list, Mermaid ADR, AI search, chat with
-change review) with caption strips and a segmented progress bar along the bottom
-edge; the bar updates in tiny APNG sub-frames, so the file stays small. It
-writes an APNG to
+change review) with caption strips and a progress bar along the bottom edge that fills from 0
+to 100% during each slide; the bar updates in tiny APNG sub-frames, so the file
+stays small. It writes an APNG to
 `docs/assets/decision-forge-demo.png` (pass a file path to write elsewhere). The
 `.png` extension is intentional: browsers detect APNG by content, and GitHub
 only serves repository images by extension. The script checks the frame count,

@@ -202,19 +202,17 @@ function terminalHtml(blocks) {
   </style></head><body><div class="card"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">dfcli — decision-forge</span></div><div class="term">${lines.join('')}</div></div></body></html>`;
 }
 
-function captionHtml(imageFile, caption, segments) {
+function captionHtml(imageFile, caption) {
   const image = `data:image/png;base64,${fs.readFileSync(imageFile).toString('base64')}`;
-  const segmentHtml = Array.from({ length: segments }, () => '<span class="seg"><i></i></span>').join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #121719; }
     .shot { display: block; width: 100%; height: 100%; object-fit: cover; }
     .caption { position: absolute; left: 24px; bottom: 22px; max-width: calc(100% - 48px); padding: 10px 18px; border-radius: 10px; background: #e8a87c; color: #121719; font: 600 20px/1.25 "Segoe UI", system-ui, sans-serif; letter-spacing: .01em; box-shadow: 0 10px 24px rgba(0, 0, 0, .35), 0 0 0 1px rgba(18, 23, 25, .25); }
-    .progress { position: absolute; left: 0; right: 0; bottom: 0; height: ${BAR_HEIGHT}px; display: flex; gap: 2px; padding: 0 2px; background: rgba(18, 23, 25, .6); }
-    .seg { flex: 1; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, .22); }
-    .seg i { display: block; width: 0; height: 100%; background: #e8a87c; }
-  </style></head><body><img class="shot" src="${image}" alt=""><div class="caption">${escapeHtml(caption)}</div><div class="progress">${segmentHtml}</div></body></html>`;
+    .progress { position: absolute; left: 0; right: 0; bottom: 0; height: ${BAR_HEIGHT}px; background: rgba(18, 23, 25, .6); }
+    .progress i { display: block; width: 0; height: 100%; background: #e8a87c; }
+  </style></head><body><img class="shot" src="${image}" alt=""><div class="caption">${escapeHtml(caption)}</div><div class="progress"><i></i></div></body></html>`;
 }
 
 const CRC_TABLE = (() => {
@@ -537,23 +535,21 @@ async function main() {
 
     const captionPage = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
     const frames = [];
-    const setProgress = (index, fraction) => captionPage.evaluate(({ index, fraction }) => {
-      document.querySelectorAll('.seg i').forEach((fill, i) => {
-        fill.style.width = i < index ? '100%' : i === index ? `${Math.round(fraction * 100)}%` : '0%';
-      });
-    }, { index, fraction });
-    for (let index = 0; index < scenes.length; index++) {
-      const scene = scenes[index];
-      await captionPage.setContent(captionHtml(raw[scene.raw], scene.caption, scenes.length));
+    const setProgress = fraction => captionPage.evaluate(value => {
+      document.querySelector('.progress i').style.width = `${Math.round(value * 100)}%`;
+    }, fraction);
+    for (const scene of scenes) {
+      await captionPage.setContent(captionHtml(raw[scene.raw], scene.caption));
       await captionPage.evaluate(() => document.fonts.ready).catch(() => {});
       const steps = Math.round(scene.durationMs / STEP_MS) - 1;
       const stepMs = Math.round(scene.durationMs / (steps + 1));
-      await setProgress(index, 0);
+      // Each slide's bar starts empty and fills to 100% over its own duration.
+      await setProgress(0);
       const file = path.join(framesDir, `${scene.raw}-frame.png`);
       await captionPage.screenshot({ path: file });
       frames.push({ file, delayMs: stepMs });
       for (let step = 1; step <= steps; step++) {
-        await setProgress(index, step / steps);
+        await setProgress(step / steps);
         const barFile = path.join(framesDir, `${scene.raw}-bar-${step}.png`);
         await captionPage.screenshot({ path: barFile, clip: { x: 0, y: HEIGHT - BAR_HEIGHT, width: WIDTH, height: BAR_HEIGHT } });
         frames.push({ file: barFile, delayMs: stepMs, x: 0, y: HEIGHT - BAR_HEIGHT });
