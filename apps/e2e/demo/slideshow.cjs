@@ -210,7 +210,7 @@ function captionHtml(imageFile, caption, segments) {
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #121719; }
     .shot { display: block; width: 100%; height: 100%; object-fit: cover; }
-    .caption { position: absolute; left: 24px; bottom: 22px; max-width: calc(100% - 48px); padding: 10px 16px; border-radius: 10px; background: rgba(18, 23, 25, .88); color: #f4f1ea; font: 500 20px/1.25 "Segoe UI", system-ui, sans-serif; letter-spacing: .01em; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+    .caption { position: absolute; left: 24px; bottom: 22px; max-width: calc(100% - 48px); padding: 10px 18px; border-radius: 10px; background: #e8a87c; color: #121719; font: 600 20px/1.25 "Segoe UI", system-ui, sans-serif; letter-spacing: .01em; box-shadow: 0 10px 24px rgba(0, 0, 0, .35), 0 0 0 1px rgba(18, 23, 25, .25); }
     .progress { position: absolute; left: 0; right: 0; bottom: 0; height: ${BAR_HEIGHT}px; display: flex; gap: 2px; padding: 0 2px; background: rgba(18, 23, 25, .6); }
     .seg { flex: 1; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, .22); }
     .seg i { display: block; width: 0; height: 100%; background: #e8a87c; }
