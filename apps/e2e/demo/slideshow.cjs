@@ -22,6 +22,8 @@ const filesystemId = '5c8fcb7a-17bb-4aae-9ea2-7152e636a28f';
 const filesystemSlug = 'filesystem-as-the-only-storage-and-configuration-source';
 const WIDTH = 1200;
 const HEIGHT = 675;
+const BAR_HEIGHT = 8;
+const STEP_MS = 400;
 const MAX_BYTES = 2_500_000;
 
 const corpus = [
@@ -200,15 +202,19 @@ function terminalHtml(blocks) {
   </style></head><body><div class="card"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">dfcli — decision-forge</span></div><div class="term">${lines.join('')}</div></div></body></html>`;
 }
 
-function captionHtml(imageFile, caption) {
+function captionHtml(imageFile, caption, segments) {
   const image = `data:image/png;base64,${fs.readFileSync(imageFile).toString('base64')}`;
+  const segmentHtml = Array.from({ length: segments }, () => '<span class="seg"><i></i></span>').join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #121719; }
     .shot { display: block; width: 100%; height: 100%; object-fit: cover; }
-    .caption { position: absolute; left: 24px; bottom: 20px; max-width: calc(100% - 48px); padding: 10px 16px; border-radius: 10px; background: rgba(18, 23, 25, .88); color: #f4f1ea; font: 500 20px/1.25 "Segoe UI", system-ui, sans-serif; letter-spacing: .01em; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
-  </style></head><body><img class="shot" src="${image}" alt=""><div class="caption">${escapeHtml(caption)}</div></body></html>`;
+    .caption { position: absolute; left: 24px; bottom: 22px; max-width: calc(100% - 48px); padding: 10px 16px; border-radius: 10px; background: rgba(18, 23, 25, .88); color: #f4f1ea; font: 500 20px/1.25 "Segoe UI", system-ui, sans-serif; letter-spacing: .01em; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+    .progress { position: absolute; left: 0; right: 0; bottom: 0; height: ${BAR_HEIGHT}px; display: flex; gap: 2px; padding: 0 2px; background: rgba(18, 23, 25, .6); }
+    .seg { flex: 1; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, .22); }
+    .seg i { display: block; width: 0; height: 100%; background: #e8a87c; }
+  </style></head><body><img class="shot" src="${image}" alt=""><div class="caption">${escapeHtml(caption)}</div><div class="progress">${segmentHtml}</div></body></html>`;
 }
 
 const CRC_TABLE = (() => {
@@ -255,11 +261,15 @@ function parsePng(file) {
   throw new Error(`${file} has no IEND chunk`);
 }
 
-// APNG frames reuse each screenshot's PNG IDAT stream as-is: same canvas size and
-// color type, no pixel decoding or re-encoding needed.
+// APNG frames reuse each screenshot's PNG IDAT stream as-is: same bit depth
+// and color type, no pixel decoding or re-encoding needed. Frames after the
+// first may cover a sub-rectangle (x, y) for cheap progress-bar updates.
 function encodeApng(frames) {
   if (frames.length === 0) throw new Error('no frames');
   const first = parsePng(frames[0].file);
+  if (first.width !== WIDTH || first.height !== HEIGHT) {
+    throw new Error(`${frames[0].file} is ${first.width}x${first.height}, expected ${WIDTH}x${HEIGHT}`);
+  }
   const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const parts = [signature, chunk('IHDR', first.ihdr)];
   const actl = Buffer.alloc(8);
@@ -267,13 +277,13 @@ function encodeApng(frames) {
   actl.writeUInt32BE(0, 4);
   parts.push(chunk('acTL', actl));
   let sequence = 0;
-  const fctl = (delayMs) => {
+  const fctl = (width, height, x, y, delayMs) => {
     const data = Buffer.alloc(26);
     data.writeUInt32BE(sequence++, 0);
-    data.writeUInt32BE(first.width, 4);
-    data.writeUInt32BE(first.height, 8);
-    data.writeUInt32BE(0, 12);
-    data.writeUInt32BE(0, 16);
+    data.writeUInt32BE(width, 4);
+    data.writeUInt32BE(height, 8);
+    data.writeUInt32BE(x, 12);
+    data.writeUInt32BE(y, 16);
     data.writeUInt16BE(delayMs, 20);
     data.writeUInt16BE(1000, 22);
     data[24] = 0; // dispose_op: none
@@ -282,11 +292,15 @@ function encodeApng(frames) {
   };
   frames.forEach((frame, index) => {
     const png = parsePng(frame.file);
-    if (!png.ihdr.equals(first.ihdr)) throw new Error(`${frame.file} does not match the first frame's IHDR`);
-    if (png.width !== WIDTH || png.height !== HEIGHT) {
-      throw new Error(`${frame.file} is ${png.width}x${png.height}, expected ${WIDTH}x${HEIGHT}`);
+    if (!png.ihdr.subarray(8, 13).equals(first.ihdr.subarray(8, 13))) {
+      throw new Error(`${frame.file} does not match the first frame's bit depth or color type`);
     }
-    parts.push(chunk('fcTL', fctl(frame.delayMs)));
+    const x = frame.x ?? 0;
+    const y = frame.y ?? 0;
+    if (x + png.width > first.width || y + png.height > first.height) {
+      throw new Error(`${frame.file} at ${x},${y} (${png.width}x${png.height}) exceeds the ${first.width}x${first.height} canvas`);
+    }
+    parts.push(chunk('fcTL', fctl(png.width, png.height, x, y, Math.round(frame.delayMs))));
     for (const data of png.idat) {
       if (index === 0) {
         parts.push(chunk('IDAT', data));
@@ -514,20 +528,36 @@ async function main() {
     await reviewContext.close();
 
     const scenes = [
-      { raw: 'cli', caption: 'dfcli — list and search from your terminal', delayMs: 2800 },
-      { raw: 'adr-list', caption: 'Browse and filter decisions', delayMs: 2800 },
-      { raw: 'mermaid', caption: 'Mermaid diagrams stay in Markdown', delayMs: 2800 },
-      { raw: 'ai-search', caption: 'Ask in your own words — grounded answers with citations', delayMs: 2800 },
-      { raw: 'ai-changes-chat', caption: 'Review every AI edit, next to the chat that made it', delayMs: 3200 },
+      { raw: 'cli', caption: 'dfcli — list and search from your terminal', durationMs: 5600 },
+      { raw: 'adr-list', caption: 'Browse and filter decisions', durationMs: 5600 },
+      { raw: 'mermaid', caption: 'Mermaid diagrams stay in Markdown', durationMs: 5600 },
+      { raw: 'ai-search', caption: 'Ask in your own words — grounded answers with citations', durationMs: 5600 },
+      { raw: 'ai-changes-chat', caption: 'Review every AI edit, next to the chat that made it', durationMs: 6400 },
     ];
 
     const captionPage = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
     const frames = [];
-    for (const scene of scenes) {
+    const setProgress = (index, fraction) => captionPage.evaluate(({ index, fraction }) => {
+      document.querySelectorAll('.seg i').forEach((fill, i) => {
+        fill.style.width = i < index ? '100%' : i === index ? `${Math.round(fraction * 100)}%` : '0%';
+      });
+    }, { index, fraction });
+    for (let index = 0; index < scenes.length; index++) {
+      const scene = scenes[index];
+      await captionPage.setContent(captionHtml(raw[scene.raw], scene.caption, scenes.length));
+      await captionPage.evaluate(() => document.fonts.ready).catch(() => {});
+      const steps = Math.round(scene.durationMs / STEP_MS) - 1;
+      const stepMs = Math.round(scene.durationMs / (steps + 1));
+      await setProgress(index, 0);
       const file = path.join(framesDir, `${scene.raw}-frame.png`);
-      await captionPage.setContent(captionHtml(raw[scene.raw], scene.caption));
       await captionPage.screenshot({ path: file });
-      frames.push({ file, delayMs: scene.delayMs });
+      frames.push({ file, delayMs: stepMs });
+      for (let step = 1; step <= steps; step++) {
+        await setProgress(index, step / steps);
+        const barFile = path.join(framesDir, `${scene.raw}-bar-${step}.png`);
+        await captionPage.screenshot({ path: barFile, clip: { x: 0, y: HEIGHT - BAR_HEIGHT, width: WIDTH, height: BAR_HEIGHT } });
+        frames.push({ file: barFile, delayMs: stepMs, x: 0, y: HEIGHT - BAR_HEIGHT });
+      }
     }
     await captionPage.close();
 
