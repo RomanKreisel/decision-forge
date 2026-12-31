@@ -236,7 +236,7 @@ test.describe('ADR read view and editor layout', () => {
       '',
       '```mermaid',
       'flowchart LR',
-      '  Start --> Finish',
+      '  Start[A long descriptive start label in the flow] --> Finish',
       '```',
     ].join('\n');
     const created = await createAdr(adrPayload({ title, status: 'accepted', body }));
@@ -249,6 +249,36 @@ test.describe('ADR read view and editor layout', () => {
       const diagram = viewer.locator('.df-mermaid svg');
       await expect(diagram).toBeVisible({ timeout: 15_000 });
       await expect(viewer.locator('pre code.language-mermaid')).toHaveCount(0);
+
+      // Mermaid measures label text with the configured font; every node box
+      // must contain its rendered label. `fontFamily: 'inherit'` measured at
+      // the canvas default size and clipped long labels.
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const root = document.querySelector<HTMLElement>('[data-testid="markdown-viewer"]');
+            const nodes = [...(root?.querySelectorAll('.df-mermaid svg g.node') ?? [])];
+            const tolerance = 0.5;
+            return (
+              nodes.length > 0 &&
+              nodes.every(node => {
+                const box = node.querySelector('rect')?.getBoundingClientRect();
+                const labels = [...node.querySelectorAll('text')].map(label => label.getBoundingClientRect());
+                if (box === undefined || labels.length === 0) {
+                  return false;
+                }
+                return labels.every(
+                  label =>
+                    label.left >= box.left - tolerance &&
+                    label.right <= box.right + tolerance &&
+                    label.top >= box.top - tolerance &&
+                    label.bottom <= box.bottom + tolerance,
+                );
+              })
+            );
+          }),
+        )
+        .toBe(true);
 
       // The SVG scales up to the diagram card's content width instead of
       // staying at Mermaid's intrinsic width. Poll current DOM because a late

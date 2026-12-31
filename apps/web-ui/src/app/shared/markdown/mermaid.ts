@@ -20,6 +20,10 @@ interface MermaidBlock {
 }
 
 const MERMAID_SELECTOR = 'pre > code.language-mermaid';
+// Matches the app typography (theme.scss). Mermaid measures labels with the
+// font shorthand, where `inherit` is invalid and silently measures at the
+// canvas default, so node boxes came out too small for the rendered text.
+const MERMAID_FONT_FAMILY = '"Inter Variable", system-ui, sans-serif';
 
 let mermaidPromise: Promise<{ default: Mermaid }> | null = null;
 let configuredTheme: MermaidTheme | null = null;
@@ -123,11 +127,15 @@ async function renderWithMermaid(source: string, theme: MermaidTheme): Promise<s
       securityLevel: 'strict',
       theme,
       suppressErrorRendering: true,
-      fontFamily: 'inherit',
+      fontFamily: MERMAID_FONT_FAMILY,
+      // Mermaid wraps labels at 120px by default; wider keeps nodes short and readable.
+      flowchart: { wrappingWidth: 220 },
     };
     mermaid.initialize(config);
     configuredTheme = theme;
   }
+  // Measure with the real font metrics, not a fallback that swaps after render.
+  await document.fonts.ready;
   const id = `df-mermaid-${++nextRenderID}`;
   const { svg } = await mermaid.render(id, source);
   return svg;
