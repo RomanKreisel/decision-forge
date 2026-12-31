@@ -526,11 +526,11 @@ async function main() {
     await reviewContext.close();
 
     const scenes = [
-      { raw: 'cli', caption: 'dfcli — list and search from your terminal', durationMs: 5600 },
-      { raw: 'adr-list', caption: 'Browse and filter decisions', durationMs: 5600 },
-      { raw: 'mermaid', caption: 'Mermaid diagrams stay in Markdown', durationMs: 5600 },
-      { raw: 'ai-search', caption: 'Ask in your own words — grounded answers with citations', durationMs: 5600 },
-      { raw: 'ai-changes-chat', caption: 'Review every AI edit, next to the chat that made it', durationMs: 6400 },
+      { raw: 'cli', caption: 'dfcli — list and search from your terminal', durationMs: 8400 },
+      { raw: 'adr-list', caption: 'Browse and filter decisions', durationMs: 8400 },
+      { raw: 'mermaid', caption: 'Mermaid diagrams stay in Markdown', durationMs: 8400 },
+      { raw: 'ai-search', caption: 'Ask in your own words — grounded answers with citations', durationMs: 8400 },
+      { raw: 'ai-changes-chat', caption: 'Review every AI edit, next to the chat that made it', durationMs: 9600 },
     ];
 
     const captionPage = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
