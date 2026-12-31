@@ -7,13 +7,13 @@ require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/google/go-licenses v1.6.0
 	github.com/hexops/gotextdiff v1.0.3
-	github.com/mgechev/revive v1.17.1
+	github.com/mgechev/revive v1.18.0
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/spf13/cobra v1.10.2
 	github.com/yuin/goldmark/v2 v2.2.1
 	github.com/zalando/go-keyring v0.2.9
-	github.com/zkrebbekx/go-mermaid v0.3.0
+	github.com/zkrebbekx/go-mermaid v0.4.3
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -48,7 +48,6 @@ require (
 	github.com/pelletier/go-toml v1.9.5 // indirect
 	github.com/revive-lint/dots v1.1.1 // indirect
 	github.com/sergi/go-diff v1.2.0 // indirect
-	github.com/spf13/afero v1.16.1 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/src-d/gcfg v1.4.0 // indirect
 	github.com/xanzy/ssh-agent v0.2.1 // indirect
