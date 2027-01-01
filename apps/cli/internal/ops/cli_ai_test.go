@@ -169,6 +169,9 @@ func TestRunSearchKeywordAndSemantic(t *testing.T) {
 	if keyword.Mode != "keyword" || len(keyword.Hits) != 1 || keyword.Hits[0].Title != "Alpha Decision" {
 		t.Fatalf("keyword = %+v", keyword)
 	}
+	if keyword.Hits[0].ShortID != "1" {
+		t.Fatalf("keyword short id = %q, want shortest unique prefix 1", keyword.Hits[0].ShortID)
+	}
 
 	stdout.Reset()
 	if err := RunSearch(env, SearchOptions{
@@ -180,6 +183,24 @@ func TestRunSearchKeywordAndSemantic(t *testing.T) {
 	out := stdout.String()
 	if !strings.Contains(out, "Use Alpha") || !strings.Contains(out, "Alpha Decision") {
 		t.Fatalf("semantic search output = %q", out)
+	}
+	if !strings.Contains(out, "\n1  1   Alpha Decision") {
+		t.Fatalf("semantic search table did not use shortest unique prefix: %q", out)
+	}
+
+	stdout.Reset()
+	if err := RunSearch(env, SearchOptions{
+		Query: "Why do we own the agent loop?", Semantic: true, Limit: 10, Format: "json",
+		Store: secrets.NewMemoryStore(), runtimeFactory: aiTestOptions(t, root),
+	}); err != nil {
+		t.Fatalf("semantic search json: %v", err)
+	}
+	var semantic searchJSON
+	if err := json.Unmarshal(stdout.Bytes(), &semantic); err != nil {
+		t.Fatalf("decode semantic json: %v", err)
+	}
+	if len(semantic.Hits) == 0 || semantic.Hits[0].ShortID != "1" {
+		t.Fatalf("semantic short id = %+v, want shortest unique prefix 1", semantic.Hits)
 	}
 }
 
@@ -304,5 +325,23 @@ func TestRunAIAskForcesAnswerForNonQuestion(t *testing.T) {
 	}
 	if !strings.Contains(out, "Alpha Decision") {
 		t.Fatalf("ai ask did not list ranked source ADRs: %q", out)
+	}
+	if !strings.Contains(out, "\n1  1   Alpha Decision") {
+		t.Fatalf("ai ask table did not use shortest unique prefix: %q", out)
+	}
+
+	stdout.Reset()
+	if err := RunAIAsk(env, AIAskOptions{
+		Query: "agent loop", Limit: 10, Format: "json",
+		Store: secrets.NewMemoryStore(), runtimeFactory: aiTestOptions(t, root),
+	}); err != nil {
+		t.Fatalf("RunAIAsk json: %v", err)
+	}
+	var answer searchJSON
+	if err := json.Unmarshal(stdout.Bytes(), &answer); err != nil {
+		t.Fatalf("decode ai ask json: %v", err)
+	}
+	if len(answer.Hits) == 0 || answer.Hits[0].ShortID != "1" {
+		t.Fatalf("ai ask short id = %+v, want shortest unique prefix 1", answer.Hits)
 	}
 }
