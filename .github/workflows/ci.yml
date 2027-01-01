@@ -162,6 +162,9 @@ jobs:
       - name: Lint the ADR corpus
         run: npm run lint:adr
 
+      - name: Lint shell scripts
+        run: shellcheck install.sh tools/smoke-release-binary.sh
+
       - name: Check the project llms.txt index
         run: go run ./apps/cli llms check --project-root .
 
