@@ -42,18 +42,30 @@ winget install --id RomanKreisel.DecisionForge -e
 ```
 -->
 
-### macOS (Homebrew)
+### macOS
+
+With Homebrew:
 
 ```bash
 brew install RomanKreisel/tap/decision-forge
 ```
 
-This installs `dfcli` for Apple Silicon (`arm64`) and Intel (`x64`); upgrade with
+Without Homebrew, use the install script:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RomanKreisel/decision-forge/main/install.sh | bash
+```
+
+Both install `dfcli` for Apple Silicon (`arm64`) and Intel (`x64`). The script
+downloads the latest release, checks it against `SHA256SUMS`, and installs
+`dfcli` into `/usr/local/bin` (using `sudo` only when that directory is not
+writable). Run it again to upgrade, or keep using Homebrew and upgrade with
 `brew upgrade decision-forge`.
 
 ### Linux and macOS archives
 
-If you prefer a manual download, the release archives are:
+The install script above also works on Linux x64. If you prefer a manual
+download, the release archives are:
 
 | Platform | Archive |
 | --- | --- |
@@ -63,7 +75,7 @@ If you prefer a manual download, the release archives are:
 
 Extract the archive, put `dfcli` on your `PATH` (`chmod +x dfcli`), and verify the download against the release's `SHA256SUMS`. Then run `dfcli init` in your project and `dfcli web` to open the local UI.
 
-The release binaries are currently unsigned: Windows SmartScreen may warn when the installer is downloaded directly from a browser, and macOS may require allowing the downloaded binary in System Settings.
+The release binaries are currently unsigned: Windows SmartScreen may warn when the installer is downloaded directly from a browser, and macOS may require allowing a browser-downloaded binary in System Settings. Homebrew and the install script avoid the macOS prompt because they download with `curl`, which does not set the quarantine flag.
 
 ## Quickstart
 

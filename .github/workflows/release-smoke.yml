@@ -62,6 +62,16 @@ jobs:
           grep -E "decision-forge-${VERSION}-macos-(arm64|x64)\.tar\.gz$" SHA256SUMS > macos-sums
           shasum -a 256 -c macos-sums
 
+      - name: Smoke the macOS install script
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          install_dir="$(mktemp -d)"
+          INSTALL_DIR="$install_dir" VERSION="$VERSION" bash ./install.sh
+          bash tools/smoke-release-binary.sh "$VERSION" "$install_dir/dfcli"
+
       - name: Smoke native macOS release binary
         shell: bash
         env:
