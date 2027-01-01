@@ -1,11 +1,9 @@
 name: WinGet
 
 on:
-  # Temporarily disabled while the package awaits approval in microsoft/winget-pkgs.
-  # Re-enable the workflow_run trigger after the package is approved.
-  # workflow_run:
-  #   workflows: [Release]
-  #   types: [completed]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tag:

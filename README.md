@@ -36,11 +36,9 @@ Windows 10/11 x64 builds are available from
 - `decision-forge-<version>-windows-x64.zip` is the portable archive
   (`dfcli.exe` and `DecisionForge.exe`).
 
-<!-- WinGet install is temporarily disabled while the package awaits approval.
 ```powershell
 winget install --id RomanKreisel.DecisionForge -e
 ```
--->
 
 ### macOS
 
