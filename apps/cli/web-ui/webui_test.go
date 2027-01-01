@@ -99,7 +99,14 @@ func TestHandler_ServesExistingFile(t *testing.T) {
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
 
-	resp, err := http.Get(srv.URL + "/index.html")
+	// Ask for the uncompressed representation so the client does not hide the
+	// length by transparently decompressing a precompressed embedded asset.
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/index.html", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET /index.html: %v", err)
 	}
@@ -118,7 +125,12 @@ func TestHandler_FallbackToIndex(t *testing.T) {
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
 
-	resp, err := http.Get(srv.URL + "/some/unknown/route")
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/some/unknown/route", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET /some/unknown/route: %v", err)
 	}

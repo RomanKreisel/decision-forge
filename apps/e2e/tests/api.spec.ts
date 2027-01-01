@@ -1475,8 +1475,19 @@ test.describe('HTTP API contract', () => {
     );
 
     try {
-      const pending = postChatTurn('slow: take your time so the run stays active');
-      await new Promise(resolve => setTimeout(resolve, 500));
+      let markStarted: () => void = () => {};
+      const started = new Promise<void>(resolve => {
+        markStarted = resolve;
+      });
+      const pending = postChatStream(
+        'slow-lock: take your time so the run stays active',
+        event => {
+          if (event.type === 'run.started') {
+            markStarted();
+          }
+        },
+      );
+      await started;
       const activeCleanup = await apiFetch('/api/maintenance/cleanup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1499,8 +1510,7 @@ test.describe('HTTP API contract', () => {
       expect((conflict.body as { code?: string }).code).toBe('run_active');
 
       const done = await pending;
-      expect(done.status).toBe(200);
-      expect((done.body ?? []).at(-1)?.type).toBe('run.finished');
+      expect(done.at(-1)?.type).toBe('run.finished');
     } finally {
       const restore = await getConfig();
       await updateConfig(
