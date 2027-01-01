@@ -1,0 +1,11 @@
+{
+  "trigger": "slow-lock",
+  "stepDelayMs": 3000,
+  "steps": [
+    { "text": "Keeping the run active while the test probes concurrent requests." },
+    { "text": "Still active." },
+    { "text": "Finishing the active run." }
+  ],
+  "finalText": "The slow-lock run finished; overlapping requests were rejected with run_active.",
+  "usage": { "promptTokens": 10, "completionTokens": 5, "totalTokens": 15 }
+}
