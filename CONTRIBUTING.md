@@ -100,8 +100,7 @@ the test refuses to run when DecisionForge is already installed.
 
 ### WinGet
 
-WinGet updates are automated for every stable release after the initial package
-exists in `microsoft/winget-pkgs`:
+WinGet updates are automated for every stable release:
 
 - Initial submission (one time): publish a stable release, then run
   `wingetcreate new <installer-url>` and submit the resulting manifest PR for
