@@ -27,7 +27,13 @@ Prebuilt binaries are published on [GitHub Releases](https://github.com/RomanKre
 
 ### Windows x64
 
-Windows 10/11 x64 builds are available from
+With WinGet:
+
+```powershell
+winget install --id RomanKreisel.DecisionForge -e
+```
+
+Alternatively, Windows 10/11 x64 builds are available from
 [GitHub Releases](https://github.com/RomanKreisel/decision-forge/releases):
 
 - `decision-forge-<version>-windows-x64-setup.exe` installs DecisionForge and
@@ -35,10 +41,6 @@ Windows 10/11 x64 builds are available from
   shortcut, and optionally adds `dfcli` to your `PATH`.
 - `decision-forge-<version>-windows-x64.zip` is the portable archive
   (`dfcli.exe` and `DecisionForge.exe`).
-
-```powershell
-winget install --id RomanKreisel.DecisionForge -e
-```
 
 ### macOS
 
