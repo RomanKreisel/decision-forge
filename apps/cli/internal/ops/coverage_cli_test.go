@@ -254,6 +254,79 @@ func TestRunExportCLIDryRunValidationAndForce(t *testing.T) {
 	}
 }
 
+// TestShortestUniquePrefixAcceptedByCLIInputs guards every CLI input that
+// takes an ADR identifier. The shortest unique prefix (one character here) is
+// what list/view/search print, so it must work wherever a UUID is accepted.
+func TestShortestUniquePrefixAcceptedByCLIInputs(t *testing.T) {
+	root, orgDir := setupProject(t)
+	const alphaID = "11111111-1111-4111-8111-111111111111"
+	const betaID = "22222222-2222-4222-8222-222222222222"
+	writeManualADR(t, orgDir, "alpha", alphaID, "Alpha Input", "accepted", "2026-06-01")
+	writeManualADR(t, orgDir, "beta", betaID, "Beta Input", "accepted", "2026-06-02")
+	env, stdout, _ := fakeEnv(t, root)
+
+	stdout.Reset()
+	if err := RunList(env, ListOptions{Format: "json"}); err != nil {
+		t.Fatalf("RunList: %v", err)
+	}
+	var summaries []adr.ADRSummary
+	if err := json.Unmarshal(stdout.Bytes(), &summaries); err != nil {
+		t.Fatalf("decode list json: %v", err)
+	}
+	short := map[string]string{}
+	for _, s := range summaries {
+		short[s.UUID] = s.ShortID
+	}
+	if short[alphaID] != "1" || short[betaID] != "2" {
+		t.Fatalf("short IDs = %v, want 1 and 2", short)
+	}
+
+	if err := RunView(env, ViewOptions{Prefix: "1", Summary: "never", Raw: true}); err != nil {
+		t.Fatalf("RunView short id: %v", err)
+	}
+	if err := RunLint(env, LintOptions{Prefix: "1"}); err != nil {
+		t.Fatalf("RunLint short id: %v", err)
+	}
+
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "true")
+	if err := RunEdit(env, EditOptions{Prefix: "1", NoLint: true}); err != nil {
+		t.Fatalf("RunEdit short id: %v", err)
+	}
+
+	stdout.Reset()
+	if err := RunLabelSet(env, LabelSetOptions{Prefix: "1", Labels: []string{"Data"}}); err != nil {
+		t.Fatalf("RunLabelSet short id: %v", err)
+	}
+	stdout.Reset()
+	if err := RunLabelApply(env, LabelApplyOptions{Prefix: "1", Heuristic: true, DryRun: true, JSON: true}); err != nil {
+		t.Fatalf("RunLabelApply short id: %v", err)
+	}
+	if err := RunLabelSuggest(env, LabelSuggestOptions{Prefix: "1"}); err == nil || !strings.Contains(err.Error(), "AI is unavailable") {
+		t.Fatalf("RunLabelSuggest short id = %v, want target resolved then AI unavailable", err)
+	}
+
+	outDir := filepath.Join(t.TempDir(), "site")
+	stdout.Reset()
+	if err := RunExport(context.Background(), env, ExportOptions{
+		Out: outDir, Summaries: "off", DryRun: true, Only: true, Include: []string{"1"},
+	}); err != nil {
+		t.Fatalf("RunExport --include short id: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "Alpha Input") || strings.Contains(stdout.String(), "Beta Input") {
+		t.Fatalf("RunExport --include output = %q", stdout.String())
+	}
+	stdout.Reset()
+	if err := RunExport(context.Background(), env, ExportOptions{
+		Out: outDir, Summaries: "off", DryRun: true, Exclude: []string{"2"},
+	}); err != nil {
+		t.Fatalf("RunExport --exclude short id: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "Alpha Input") || strings.Contains(stdout.String(), "Beta Input") {
+		t.Fatalf("RunExport --exclude output = %q", stdout.String())
+	}
+}
+
 func TestExportSummaryHelpers(t *testing.T) {
 	if summaryUsedLabel(true) != "AI-generated" || summaryUsedLabel(false) != "off" {
 		t.Fatal("summaryUsedLabel values are wrong")

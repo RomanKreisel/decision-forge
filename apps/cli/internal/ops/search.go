@@ -97,6 +97,10 @@ func runSemanticSearchCommand(env Env, proj *Project, opts SearchOptions, format
 	if len(hits) > opts.Limit {
 		hits = hits[:opts.Limit]
 	}
+	c, err := adr.NewCorpus(proj.Repo)
+	if err != nil {
+		return err
+	}
 	useColor := env.colorEnabled(opts.NoColor)
 	if format == "json" {
 		body := searchJSON{
@@ -106,7 +110,7 @@ func runSemanticSearchCommand(env Env, proj *Project, opts SearchOptions, format
 			Hits: make([]searchHitJSON, 0, len(hits)),
 		}
 		for _, hit := range hits {
-			body.Hits = append(body.Hits, semanticHitJSON(hit))
+			body.Hits = append(body.Hits, semanticHitJSON(hit, c.ShortID))
 		}
 		return writeJSON(env, body)
 	}
@@ -120,7 +124,7 @@ func runSemanticSearchCommand(env Env, proj *Project, opts SearchOptions, format
 		return nil
 	}
 	fmt.Fprintf(env.Stdout, "Found %d matches (semantic, %d eligible)\n", len(hits), result.EligibleCount)
-	printSearchTable(env, hits, useColor, true)
+	printSearchTable(env, hits, c.ShortID, useColor, true)
 	return nil
 }
 
@@ -179,18 +183,18 @@ func runKeywordSearch(env Env, proj *Project, opts SearchOptions, format string)
 		})
 	}
 	useColor := env.colorEnabled(opts.NoColor)
-	printSearchTable(env, hits, useColor, false)
+	printSearchTable(env, hits, c.ShortID, useColor, false)
 	return nil
 }
 
-func semanticHitJSON(hit aisearch.Hit) searchHitJSON {
+func semanticHitJSON(hit aisearch.Hit, short func(string) string) searchHitJSON {
 	return searchHitJSON{
-		ID: hit.ID, ShortID: shortID(hit.ID), Reference: hit.Reference, Title: hit.Title,
+		ID: hit.ID, ShortID: short(hit.ID), Reference: hit.Reference, Title: hit.Title,
 		Status: hit.Status, Date: hit.Date, Score: hit.Score, Rating: hit.Rating, Path: hit.Path,
 	}
 }
 
-func printSearchTable(env Env, hits []aisearch.Hit, color, semantic bool) {
+func printSearchTable(env Env, hits []aisearch.Hit, short func(string) string, color, semantic bool) {
 	if len(hits) == 0 {
 		fmt.Fprintln(env.Stdout, "No ADRs found")
 		return
@@ -203,17 +207,10 @@ func printSearchTable(env Env, hits []aisearch.Hit, color, semantic bool) {
 	for i, hit := range hits {
 		title := hit.Title
 		if semantic {
-			rows = append(rows, []string{fmt.Sprintf("%d", i+1), shortID(hit.ID), title, hit.Status, hit.Rating})
+			rows = append(rows, []string{fmt.Sprintf("%d", i+1), short(hit.ID), title, hit.Status, hit.Rating})
 		} else {
-			rows = append(rows, []string{fmt.Sprintf("%d", i+1), shortID(hit.ID), title, hit.Status, hit.Date})
+			rows = append(rows, []string{fmt.Sprintf("%d", i+1), short(hit.ID), title, hit.Status, hit.Date})
 		}
 	}
 	printTable(env.Stdout, headers, rows, map[int]func(string) string{3: colorizeStatus}, colorizeHeader, color)
-}
-
-func shortID(id string) string {
-	if len(id) > 8 {
-		return id[:8]
-	}
-	return id
 }

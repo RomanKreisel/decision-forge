@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/romankreisel/decision-forge/apps/cli/internal/terminalmd"
+	"github.com/romankreisel/decision-forge/pkg/adr"
 	"github.com/romankreisel/decision-forge/pkg/secrets"
 )
 
@@ -59,6 +60,10 @@ func RunAIAsk(env Env, opts AIAskOptions) error {
 	if len(hits) > opts.Limit {
 		hits = hits[:opts.Limit]
 	}
+	c, err := adr.NewCorpus(proj.Repo)
+	if err != nil {
+		return err
+	}
 	useColor := env.colorEnabled(opts.NoColor)
 	if format == "json" {
 		body := searchJSON{
@@ -68,7 +73,7 @@ func RunAIAsk(env Env, opts AIAskOptions) error {
 			Hits: make([]searchHitJSON, 0, len(hits)),
 		}
 		for _, hit := range hits {
-			body.Hits = append(body.Hits, semanticHitJSON(hit))
+			body.Hits = append(body.Hits, semanticHitJSON(hit, c.ShortID))
 		}
 		return writeJSON(env, body)
 	}
@@ -80,6 +85,6 @@ func RunAIAsk(env Env, opts AIAskOptions) error {
 		fmt.Fprintln(env.Stderr, "the search model returned no answer; showing ranked ADRs")
 	}
 	fmt.Fprintln(env.Stdout, "Ranked sources:")
-	printSearchTable(env, hits, useColor, true)
+	printSearchTable(env, hits, c.ShortID, useColor, true)
 	return nil
 }

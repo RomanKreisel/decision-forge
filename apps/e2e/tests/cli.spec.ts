@@ -218,18 +218,27 @@ test.describe('dfcli command matrix', () => {
     const keyword = dfcliOk(['adr', 'search', 'agent'], { cwd: dir });
     expect(keyword.stdout).toContain('Alpha Decision');
 
+    const keywordJson = dfcliOk(['adr', 'search', 'agent', '--format', 'json'], { cwd: dir });
+    const keywordBody = JSON.parse(keywordJson.stdout) as { hits?: Array<{ shortId?: string }> };
+    expect(keywordBody.hits?.[0]?.shortId).toBe('1');
+
     const semantic = dfcliOk(['adr', 'search', '--semantic', 'how does the agent loop work?'], { cwd: dir, env });
     expect(semantic.stdout).toContain('Use an owned agent loop');
     expect(semantic.stdout).toContain('Alpha Decision');
+
+    const semanticJson = dfcliOk(['adr', 'search', '--semantic', 'how does the agent loop work?', '--format', 'json'], { cwd: dir, env });
+    const semanticBody = JSON.parse(semanticJson.stdout) as { hits?: Array<{ shortId?: string }> };
+    expect(semanticBody.hits?.[0]?.shortId).toBe('1');
 
     const ask = dfcliOk(['ai', 'ask', 'agent loop'], { cwd: dir, env });
     expect(ask.stdout).toContain('Use an owned agent loop');
     expect(ask.stdout).toContain('Alpha Decision');
 
     const json = dfcliOk(['ai', 'ask', 'agent loop', '--format', 'json'], { cwd: dir, env });
-    const body = JSON.parse(json.stdout) as { answer?: string; hits?: unknown[] };
+    const body = JSON.parse(json.stdout) as { answer?: string; hits?: Array<{ shortId?: string }> };
     expect(body.answer).toContain('Use an owned agent loop');
     expect(body.hits?.length).toBeGreaterThan(0);
+    expect(body.hits?.[0]?.shortId).toBe('1');
   });
 
   test('adr search and ai ask fall back to summaries when embeddings fail', () => {
@@ -253,10 +262,11 @@ test.describe('dfcli command matrix', () => {
     expect(fallback.stdout).toContain('Alpha Decision');
 
     const json = dfcliOk(['ai', 'ask', 'embed-outage-agent storage decision?', '--format', 'json'], { cwd: dir, env });
-    const body = JSON.parse(json.stdout) as { fallbackKind?: string; fallbackReason?: string; hits?: unknown[] };
+    const body = JSON.parse(json.stdout) as { fallbackKind?: string; fallbackReason?: string; hits?: Array<{ shortId?: string }> };
     expect(body.fallbackKind).toBe('embeddings');
     expect(body.fallbackReason).toContain('fake embedding model failed on purpose');
     expect(body.hits?.length).toBe(1);
+    expect(body.hits?.[0]?.shortId).toBe('1');
 
     const summaries = readdirSync(path.join(adrDir, '.summaries'));
     expect(summaries).toHaveLength(1);
