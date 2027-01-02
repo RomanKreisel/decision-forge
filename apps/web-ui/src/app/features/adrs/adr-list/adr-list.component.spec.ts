@@ -51,6 +51,11 @@ describe('AdrListComponent', () => {
   const aiSearch = { search: vi.fn() };
   let aiEnabled = false;
   let aiKeyConfigured = false;
+  let aiProvider = 'openrouter';
+  const providerDescriptors = [
+    { id: 'openrouter', selectable: true, defaults: { chatModel: '', summaryModel: '', searchModel: '', embeddingModel: '' } },
+    { id: 'ollama', selectable: true, keyless: true, hasCatalog: true, defaults: { chatModel: '', summaryModel: '', searchModel: '', embeddingModel: '' } },
+  ];
 
   beforeEach(() => {
     queryParamMap.next(convertToParamMap({}));
@@ -62,6 +67,7 @@ describe('AdrListComponent', () => {
     aiSearch.search.mockReset();
     aiEnabled = false;
     aiKeyConfigured = false;
+    aiProvider = 'openrouter';
 
     const adrService = {
       adrs: { value: rows, isLoading: loading, error: loadError, hasValue: () => loadError() === undefined, reload },
@@ -77,7 +83,7 @@ describe('AdrListComponent', () => {
           useValue: {
             config: { value: () => ({ config: { aiEnabled } }) },
             keyStatus: { value: () => (aiKeyConfigured ? { configured: true } : undefined) },
-            currentConfig: () => ({ aiEnabled, labels: ['Process', 'Technology'] }),
+            currentConfig: () => ({ aiEnabled, aiProvider, aiProviderDescriptors: providerDescriptors, labels: ['Process', 'Technology'] }),
             currentKeyStatus: () => (aiKeyConfigured ? { configured: true } : undefined),
           },
         },
@@ -235,6 +241,14 @@ describe('AdrListComponent', () => {
 
     component.clearSearch();
     expect(component.rows()).toHaveLength(2);
+  });
+
+  it('offers AI search for a keyless provider without a stored key', () => {
+    aiEnabled = true;
+    aiKeyConfigured = false;
+    aiProvider = 'ollama';
+    const { element } = create();
+    expect(element.querySelector('[data-testid="list-search-mode-ai"]')).toBeTruthy();
   });
 
   it('runs AI search in place and renders ranked results', async () => {

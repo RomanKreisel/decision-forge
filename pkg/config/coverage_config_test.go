@@ -19,7 +19,7 @@ func TestProviderDescriptorHelpers(t *testing.T) {
 	if got := ProviderKeyURL("missing"); got != "" {
 		t.Errorf("ProviderKeyURL(missing) = %q, want empty", got)
 	}
-	if !ProviderKeyless(ProviderFake) || ProviderKeyless(ProviderOpenRouter) || ProviderKeyless("missing") {
+	if !ProviderKeyless(ProviderFake) || !ProviderKeyless(ProviderOllama) || !ProviderKeyless(ProviderOpenAICompatible) || ProviderKeyless(ProviderOpenRouter) || ProviderKeyless("missing") {
 		t.Error("ProviderKeyless results are wrong")
 	}
 	if got := ProviderDefaultPlan(ProviderOpenCode); got != "go" {
@@ -44,8 +44,8 @@ func TestProviderDescriptorHelpers(t *testing.T) {
 	if len(plans) != 2 || plans[0] != "go" || plans[1] != "payg" {
 		t.Errorf("ProviderPlans() = %v, want [go payg]", plans)
 	}
-	if descriptors := AIProviderDescriptors(); len(descriptors) != 3 {
-		t.Errorf("AIProviderDescriptors() = %d, want 3", len(descriptors))
+	if descriptors := AIProviderDescriptors(); len(descriptors) != 5 {
+		t.Errorf("AIProviderDescriptors() = %d, want 5", len(descriptors))
 	}
 	if descriptor, ok := ProviderDescriptorFor(ProviderFake); !ok || descriptor.ID != ProviderFake {
 		t.Errorf("ProviderDescriptorFor(fake) = %+v, %v", descriptor, ok)

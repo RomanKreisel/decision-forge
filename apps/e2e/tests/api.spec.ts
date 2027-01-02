@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -45,6 +46,8 @@ import {
   updateConfig,
   updateTemplate,
   validateAdr,
+  type AiModel,
+  type AiTestResult,
   type ChangeGroupBody,
   type ChangeRecordBody,
   type ConfigBody,
@@ -985,6 +988,210 @@ test.describe('HTTP API contract', () => {
       cleared.etag,
     );
     expect(restored.status).toBe(200);
+  });
+
+  test('ollama provider uses the local catalog and completes without a key', async () => {
+    const seen: string[] = [];
+    const stub = createServer((req, res) => {
+      seen.push(req.url ?? '');
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/api/tags') {
+        res.end(JSON.stringify({
+          models: [
+            { name: 'llama3.2:1b', capabilities: ['completion', 'tools'], details: { parameter_size: '1.2B', context_length: 131072 } },
+            { name: 'nomic-embed-text:latest', capabilities: ['embedding'], details: { context_length: 2048 } },
+          ],
+        }));
+        return;
+      }
+      if (req.url === '/api/chat') {
+        res.end(JSON.stringify({
+          message: { role: 'assistant', content: 'OK' },
+          done: true,
+          done_reason: 'stop',
+          prompt_eval_count: 5,
+          eval_count: 1,
+        }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end('{}');
+    });
+    await new Promise<void>(resolve => stub.listen(0, '127.0.0.1', resolve));
+    const address = stub.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const server = await startServer({ env: { OLLAMA_HOST: `127.0.0.1:${port}` } });
+    try {
+      const config = await server.api<ConfigBody>('/api/config');
+      const ollama = config.body.aiProviderDescriptors?.find(entry => entry.id === 'ollama');
+      expect(ollama).toMatchObject({ selectable: true, keyless: true, hasCatalog: true });
+      expect(config.body.aiProviderDefaults?.ollama).toMatchObject({
+        chatModel: 'llama3.2:1b',
+        embeddingModel: 'nomic-embed-text',
+      });
+
+      const chat = await server.api<AiModel[]>('/api/ai/models?role=chat&provider=ollama');
+      expect(chat.status).toBe(200);
+      expect(chat.body.map(model => model.id)).toEqual(['llama3.2:1b']);
+      const embedding = await server.api<AiModel[]>('/api/ai/models?role=embedding&provider=ollama');
+      expect(embedding.body.map(model => model.id)).toEqual(['nomic-embed-text']);
+
+      const saved = await server.api<ConfigBody>('/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'If-Match': config.etag },
+        body: JSON.stringify({
+          adrDir: config.body.adrDir,
+          labels: config.body.labels,
+          templates: config.body.templates ?? [],
+          aiProvider: 'ollama',
+          aiEnabled: true,
+          aiEmbeddingModel: 'nomic-embed-text',
+          aiChatModel: 'llama3.2:1b',
+          aiSummaryModel: 'llama3.2:1b',
+          aiSearchModel: 'llama3.2:1b',
+          aiChatSystemPrompt: config.body.aiChatSystemPrompt,
+          aiSearchPrompt: config.body.aiSearchPrompt,
+          aiSearchAnswerPrompt: config.body.aiSearchAnswerPrompt,
+          aiCostCapUsd: config.body.aiCostCapUsd,
+          aiRunTimeoutSeconds: config.body.aiRunTimeoutSeconds,
+          aiWebSearchProvider: config.body.aiWebSearchProvider,
+        }),
+      });
+      expect(saved.status).toBe(200);
+      expect(saved.body.aiProvider).toBe('ollama');
+
+      const credentials = await server.api<AiTestResult>('/api/ai/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'credentials' }),
+      });
+      expect(credentials.body.ok).toBe(true);
+      const completion = await server.api<AiTestResult>('/api/ai/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'completion' }),
+      });
+      expect(completion.body.ok).toBe(true);
+      expect(seen).toContain('/api/tags');
+      expect(seen).toContain('/api/chat');
+    } finally {
+      await server.stop();
+      stub.closeAllConnections();
+      await new Promise<void>(resolve => stub.close(() => resolve()));
+    }
+  });
+
+  test('openai-compatible provider uses the configured base URL and optional key', async () => {
+    const seen: { path: string; authorization: string }[] = [];
+    const stub = createServer((req, res) => {
+      seen.push({ path: req.url ?? '', authorization: req.headers.authorization ?? '' });
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/v1/models') {
+        res.end(JSON.stringify({ data: [{ id: 'local-chat' }, { id: 'local-embed' }] }));
+        return;
+      }
+      if (req.url === '/v1/chat/completions') {
+        res.end(JSON.stringify({ choices: [{ message: { content: 'OK' } }], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end('{}');
+    });
+    await new Promise<void>(resolve => stub.listen(0, '127.0.0.1', resolve));
+    const address = stub.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}/v1`;
+    const server = await startServer();
+    try {
+      const config = await server.api<ConfigBody>('/api/config');
+      const descriptor = config.body.aiProviderDescriptors?.find(entry => entry.id === 'openai-compatible');
+      expect(descriptor).toMatchObject({ selectable: true, keyless: true, hasCatalog: true, requiresBaseUrl: true });
+
+      const missingBase = await server.api('/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'If-Match': config.etag },
+        body: JSON.stringify({
+          adrDir: config.body.adrDir,
+          templates: config.body.templates ?? [],
+          aiProvider: 'openai-compatible',
+          aiBaseUrl: '',
+          aiEnabled: true,
+          aiChatModel: 'local-chat',
+          aiSummaryModel: 'local-chat',
+          aiSearchModel: 'local-chat',
+          aiEmbeddingModel: 'local-embed',
+          aiChatSystemPrompt: config.body.aiChatSystemPrompt,
+          aiSearchPrompt: config.body.aiSearchPrompt,
+          aiSearchAnswerPrompt: config.body.aiSearchAnswerPrompt,
+          aiCostCapUsd: config.body.aiCostCapUsd,
+          aiRunTimeoutSeconds: config.body.aiRunTimeoutSeconds,
+          aiWebSearchProvider: config.body.aiWebSearchProvider,
+        }),
+      });
+      expect(missingBase.status).toBe(422);
+      expect(missingBase.text).toContain('ai_base_url');
+
+      const storedKey = await server.api<{ configured: boolean }>('/api/config/ai-key', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: 'compat-secret', provider: 'openai-compatible', scope: 'global' }),
+      });
+      expect(storedKey.status).toBe(200);
+      expect(storedKey.body.configured).toBe(true);
+
+      const staged = await server.api<AiModel[]>(
+        `/api/ai/models?role=chat&provider=openai-compatible&baseUrl=${encodeURIComponent(baseUrl)}`,
+      );
+      expect(staged.status).toBe(200);
+      expect(staged.body.map(model => model.id)).toEqual(['local-chat']);
+
+      const saved = await server.api<ConfigBody>('/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'If-Match': config.etag },
+        body: JSON.stringify({
+          adrDir: config.body.adrDir,
+          labels: config.body.labels,
+          templates: config.body.templates ?? [],
+          aiProvider: 'openai-compatible',
+          aiBaseUrl: baseUrl,
+          aiEnabled: true,
+          aiEmbeddingModel: 'local-embed',
+          aiChatModel: 'local-chat',
+          aiSummaryModel: 'local-chat',
+          aiSearchModel: 'local-chat',
+          aiChatSystemPrompt: config.body.aiChatSystemPrompt,
+          aiSearchPrompt: config.body.aiSearchPrompt,
+          aiSearchAnswerPrompt: config.body.aiSearchAnswerPrompt,
+          aiCostCapUsd: config.body.aiCostCapUsd,
+          aiRunTimeoutSeconds: config.body.aiRunTimeoutSeconds,
+          aiWebSearchProvider: config.body.aiWebSearchProvider,
+        }),
+      });
+      expect(saved.status).toBe(200);
+      expect(saved.body.aiProvider).toBe('openai-compatible');
+      expect(saved.body.aiBaseUrl).toBe(baseUrl);
+
+      const credentials = await server.api<AiTestResult>('/api/ai/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'credentials' }),
+      });
+      expect(credentials.body.ok).toBe(true);
+      const completion = await server.api<AiTestResult>('/api/ai/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'completion' }),
+      });
+      expect(completion.body.ok).toBe(true);
+      const modelRequests = seen.filter(entry => entry.path === '/v1/models');
+      expect(modelRequests.length).toBeGreaterThan(0);
+      expect(modelRequests.every(entry => entry.authorization === 'Bearer compat-secret')).toBe(true);
+      expect(seen.some(entry => entry.path === '/v1/chat/completions')).toBe(true);
+    } finally {
+      await server.stop();
+      stub.closeAllConnections();
+      await new Promise<void>(resolve => stub.close(() => resolve()));
+    }
   });
 
   test('config accepts OpenCode plans and rejects invalid provider or plan', async () => {

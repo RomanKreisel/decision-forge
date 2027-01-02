@@ -6,6 +6,7 @@
 
 ## accepted
 
+- [Ollama and OpenAI-Compatible Local AI Providers](ollama-and-openai-compatible-local-ai-providers_71c57940-aa25-4d54-a60f-3a74078c4c83.md) — 2027-01-01 · Technology, Data, AI
 - [Third-party License Compliance and Release SBOM](third-party-license-compliance-and-release-sbom_2d16694e-7aec-4642-9352-0ee60f625c3a.md) — 2026-12-29 · Process, Technology, Operations
 - [In-Memory Corpus Metadata and Vector Caches](in-memory-corpus-metadata-and-vector-caches_1c2b5d13-406b-4efb-9a88-5ef224b570a3.md) — 2026-12-26 · Data, Performance, AI
 - [Project-Level llms.txt for Agent Navigation](project-level-llms-txt-for-agent-navigation_6ec1b99a-61ef-404f-82b8-d60cd0d0109f.md) — 2026-12-26 · Process, Technology, AI

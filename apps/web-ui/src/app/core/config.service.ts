@@ -180,12 +180,13 @@ export class ConfigService {
    * Lists role-compatible models. Settings passes the staged provider/plan so
    * the picker shows the new provider's catalog before the change is saved.
    */
-  async listAiModels(role: AIModelRole, options?: { provider?: string; plan?: string }): Promise<AIModelOption[]> {
+  async listAiModels(role: AIModelRole, options?: { provider?: string; plan?: string; baseUrl?: string }): Promise<AIModelOption[]> {
     const result = await listAiModels({
       query: {
         role,
         provider: options?.provider,
         plan: options?.plan,
+        baseUrl: options?.baseUrl,
       },
     });
     if (result.error || result.data === undefined) {

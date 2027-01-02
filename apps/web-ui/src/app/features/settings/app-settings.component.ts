@@ -243,10 +243,10 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     return status?.provider === this.aiProvider() && status?.scope === this.aiKeyScope() ? status : undefined;
   });
   readonly projectKeyMissing = computed(() =>
-    this.aiKeyScope() === 'project' && this.keyStatus()?.configured === false);
-  /** Model and prompt controls need both the AI switch and a stored key. */
+    !this.activeProviderKeyless() && this.aiKeyScope() === 'project' && this.keyStatus()?.configured === false);
+  /** Model and prompt controls need the AI switch and either a stored key or a keyless provider. */
   readonly aiControlsEnabled = computed(() =>
-    this.aiEnabled() && this.keyStatus()?.configured === true);
+    this.aiEnabled() && (this.activeProviderKeyless() || this.keyStatus()?.configured === true));
   readonly errorCode = computed<string | null>(() => this.errorMessage(this.configRes.error()));
   readonly loadErrorMessage = computed<string | null>(() => {
     const error = this.configRes.error();
@@ -284,6 +284,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   readonly aiProvider = signal('');
   readonly aiKeyScope = signal<'global' | 'project'>('global');
   readonly aiOpencodePlan = signal('go');
+  readonly aiBaseUrl = signal('');
   readonly aiEnabled = signal(false);
   /** Provider metadata comes from the server descriptor registry. */
   private readonly providerDescriptors = computed(() =>
@@ -303,7 +304,19 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   readonly activeProviderDescriptor = computed(() => this.providerDescriptors().get(this.aiProvider()));
   readonly activeProviderPlans = computed(() => this.activeProviderDescriptor()?.plans ?? []);
   readonly activeProviderKeyless = computed(() => this.activeProviderDescriptor()?.keyless === true);
+  readonly savedProviderKeyless = computed(() => this.providerDescriptors().get(this.savedProvider())?.keyless === true);
+  /** Descriptors without the flag predate keyless catalogs; only keyless ones lack a catalog. */
+  readonly activeProviderHasCatalog = computed(() => {
+    const descriptor = this.activeProviderDescriptor();
+    return descriptor?.hasCatalog ?? descriptor?.keyless !== true;
+  });
   readonly activeProviderKeyURL = computed(() => this.activeProviderDescriptor()?.keyURL ?? '');
+  readonly activeProviderDefaultBaseUrl = computed(() => this.activeProviderDescriptor()?.defaultBaseUrl ?? '');
+  readonly activeProviderBaseURLRequired = computed(() => this.activeProviderDescriptor()?.requiresBaseUrl === true);
+  readonly activeProviderSupportsBaseURL = computed(() => {
+    const descriptor = this.activeProviderDescriptor();
+    return descriptor?.requiresBaseUrl === true || (descriptor?.defaultBaseUrl ?? '') !== '';
+  });
   readonly activeWebSearchProviderKeyURL = computed(() =>
     this.webSearchProviderDescriptors().get(this.aiWebSearchProvider())?.keyURL ?? '');
   /** A staged provider differs from the saved one until Save. */
@@ -315,7 +328,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   readonly canTestConnection = computed(() =>
     this.aiEnabled() &&
     this.savedProvider() !== '' &&
-    this.keyStatus()?.configured === true &&
+    (this.savedProviderKeyless() || this.keyStatus()?.configured === true) &&
     !this.dirty() &&
     !this.providerChangeUnsaved(),
   );
@@ -324,7 +337,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     this.config()?.aiEnabled === true &&
     this.savedProvider() !== '' &&
     this.keyStatusRes.hasValue() &&
-    this.keyStatusRes.value()?.configured === true,
+    (this.savedProviderKeyless() || this.keyStatusRes.value()?.configured === true),
   );
   readonly sidecarAutoUpdateActive = computed(() => this.config()?.sidecarAutoUpdate ?? true);
   readonly sidecarRecalculationDisabled = computed(() =>
@@ -411,7 +424,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     && this.aiProvider() !== ''
     && this.catalogLoaded()
     && !this.modelCatalogError()
-    && !this.activeProviderKeyless()
+    && this.activeProviderHasCatalog()
     && (this.chatModelState() !== 'ok'
       || this.embeddingModelState() !== 'ok'
       || this.summaryModelState() !== 'ok'
@@ -493,6 +506,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
       this.aiProvider.set(loaded.config.aiProvider);
       this.aiKeyScope.set(loaded.config.aiKeyScope ?? 'global');
       this.aiOpencodePlan.set(this.resolvedPlan(loaded.config.aiProvider, loaded.config.aiOpencodePlan));
+      this.aiBaseUrl.set(loaded.config.aiBaseUrl ?? '');
       this.aiEnabled.set(loaded.config.aiEnabled);
       this.watcherEnabled.set(loaded.config.watcherEnabled ?? true);
       this.sidecarAutoUpdate.set(loaded.config.sidecarAutoUpdate ?? true);
@@ -529,6 +543,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     effect(() => {
       this.aiProvider();
       this.aiOpencodePlan();
+      this.aiBaseUrl();
       this.aiChatModel();
       this.aiEmbeddingModel();
       this.keyStatus();
@@ -757,10 +772,17 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     }
     const previous = this.aiProvider();
     this.rewriteProviderModels(previous, next);
+    this.rewriteProviderBaseUrl(previous, next);
     this.aiProvider.set(next);
     this.ensureValidPlan(next);
     this.connectionTestResult.set(null);
     this.reloadModelCatalogs();
+  }
+
+  setBaseUrl(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.aiBaseUrl.set(value);
+    this.connectionTestResult.set(null);
   }
 
   setOpencodePlan(plan: string): void {
@@ -787,6 +809,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
   private applyProviderChoice(choice: ProviderPickerResult, enable: boolean): void {
     const previous = this.aiProvider();
     this.rewriteProviderModels(previous, choice.provider);
+    this.rewriteProviderBaseUrl(previous, choice.provider);
     this.aiProvider.set(choice.provider);
     const descriptor = this.providerDescriptors().get(choice.provider);
     const plans = descriptor?.plans ?? [];
@@ -834,6 +857,16 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     }
     if (!plans.includes(this.aiOpencodePlan())) {
       this.aiOpencodePlan.set(this.defaultPlanFor(provider));
+    }
+  }
+
+  /** On a provider switch, replace only a default or empty connection address. */
+  private rewriteProviderBaseUrl(previous: string, next: string): void {
+    const previousDefault = this.providerDescriptors().get(previous)?.defaultBaseUrl ?? '';
+    const nextDefault = this.providerDescriptors().get(next)?.defaultBaseUrl ?? '';
+    const current = this.aiBaseUrl().trim();
+    if (current === '' || current === previousDefault) {
+      this.aiBaseUrl.set(nextDefault);
     }
   }
 
@@ -1155,6 +1188,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
         templates: this.templates(),
         aiProvider: this.aiProvider(),
         aiOpencodePlan: this.aiOpencodePlan(),
+        aiBaseUrl: this.aiBaseUrl().trim(),
         aiKeyScope: this.aiKeyScope(),
         aiEnabled: this.aiEnabled(),
         watcherEnabled: this.watcherEnabled(),
@@ -1412,6 +1446,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     this.aiProvider.set(updated.config.aiProvider);
     this.aiKeyScope.set(updated.config.aiKeyScope ?? 'global');
     this.aiOpencodePlan.set(this.resolvedPlan(updated.config.aiProvider, updated.config.aiOpencodePlan));
+    this.aiBaseUrl.set(updated.config.aiBaseUrl ?? '');
     this.aiEnabled.set(updated.config.aiEnabled);
     this.watcherEnabled.set(updated.config.watcherEnabled ?? true);
     this.sidecarAutoUpdate.set(updated.config.sidecarAutoUpdate ?? true);
@@ -1455,6 +1490,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
       templates: this.templates(),
       aiProvider: this.aiProvider(),
       aiOpencodePlan: this.aiOpencodePlan(),
+      aiBaseUrl: this.aiBaseUrl().trim(),
       aiKeyScope: this.aiKeyScope(),
       aiEnabled: this.aiEnabled(),
       watcherEnabled: this.watcherEnabled(),
@@ -1529,7 +1565,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
    * empty or failed catalog cannot prove a model is gone, so it stays "ok".
    */
   private modelState(models: AIModelOption[], id: string): 'ok' | 'missing' | 'unavailable' {
-    if (!this.catalogLoaded() || this.modelCatalogError() || this.aiProvider() === '' || this.activeProviderKeyless()) {
+    if (!this.catalogLoaded() || this.modelCatalogError() || this.aiProvider() === '' || !this.activeProviderHasCatalog()) {
       return 'ok';
     }
     const model = models.find(candidate => candidate.id === id);
@@ -1541,7 +1577,7 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
 
   private async loadModelCatalogs(): Promise<void> {
     const token = ++this.catalogRequestToken;
-    if (this.aiProvider() === '' || this.activeProviderKeyless()) {
+    if (this.aiProvider() === '' || !this.activeProviderHasCatalog()) {
       this.embeddingModels.set([]);
       this.chatModels.set([]);
       this.modelCatalogError.set(false);
@@ -1550,9 +1586,11 @@ export class AppSettingsComponent implements OnInit, CanDeactivateComponent {
     }
     const provider = this.aiProvider();
     const plan = this.aiOpencodePlan();
+    const baseUrl = this.activeProviderSupportsBaseURL() ? this.aiBaseUrl().trim() : '';
+    const options = baseUrl === '' ? { provider, plan } : { provider, plan, baseUrl };
     const [embedding, chat] = await Promise.allSettled([
-      this.configService.listAiModels('embedding', { provider, plan }),
-      this.configService.listAiModels('chat', { provider, plan }),
+      this.configService.listAiModels('embedding', options),
+      this.configService.listAiModels('chat', options),
     ]);
     // A later provider switch owns the catalog; never apply a stale response.
     if (token !== this.catalogRequestToken) {

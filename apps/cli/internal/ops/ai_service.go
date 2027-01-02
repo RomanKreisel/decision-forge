@@ -10,11 +10,15 @@ import (
 	"sync"
 
 	"github.com/romankreisel/decision-forge/pkg/ai/chat"
+	aicompatible "github.com/romankreisel/decision-forge/pkg/ai/compatible"
+	aiollama "github.com/romankreisel/decision-forge/pkg/ai/ollama"
 	"github.com/romankreisel/decision-forge/pkg/ai/openaicompat"
 	aiopencode "github.com/romankreisel/decision-forge/pkg/ai/opencode"
 	aiopenrouter "github.com/romankreisel/decision-forge/pkg/ai/openrouter"
 	"github.com/romankreisel/decision-forge/pkg/ai/provider"
+	providercompatible "github.com/romankreisel/decision-forge/pkg/ai/provider/compatible"
 	"github.com/romankreisel/decision-forge/pkg/ai/provider/fake"
+	providerollama "github.com/romankreisel/decision-forge/pkg/ai/provider/ollama"
 	provideropencode "github.com/romankreisel/decision-forge/pkg/ai/provider/opencode"
 	provideropenrouter "github.com/romankreisel/decision-forge/pkg/ai/provider/openrouter"
 	"github.com/romankreisel/decision-forge/pkg/config"
@@ -40,14 +44,22 @@ func resolveAIWithConfig(ctx context.Context, projectRoot string, cfg *config.Co
 		plan = config.ProviderDefaultPlan(name)
 	}
 	key := ""
-	if opts.RequireKey && !config.ProviderKeyless(name) {
-		var err error
-		key, err = providerKeyFromStore(cfg, name, store)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", chat.ErrUnavailable, err)
+	if opts.RequireKey {
+		if config.ProviderKeyless(name) {
+			// Keyless providers may still use an optional stored/env key for an
+			// authenticating proxy or compatible endpoint.
+			key = optionalProviderKeyFromStore(cfg, name, store)
+		} else {
+			var err error
+			key, err = providerKeyFromStore(cfg, name, store)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %v", chat.ErrUnavailable, err)
+			}
 		}
 	}
-	rt, err := buildAIRuntimeWithFactory(ctx, factory, client, aiRuntimeFactoryConfig{Provider: name, Plan: plan, Key: key})
+	rt, err := buildAIRuntimeWithFactory(ctx, factory, client, aiRuntimeFactoryConfig{
+		Provider: name, Plan: plan, Key: key, BaseURL: strings.TrimSpace(cfg.AIBaseURL),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", chat.ErrUnavailable, err)
 	}
@@ -109,6 +121,43 @@ var aiProviderBuilders = map[string]aiProviderBuilder{
 		return &aiRuntime{
 			Provider: adapter, Pricer: adapter, Catalog: adapter, Embedder: adapter,
 			Key: cfg.Key, ProviderName: cfg.Provider, Plan: cfg.Plan,
+			CheckCredentials: client.CheckCredentials,
+			TestCompletion: func(ctx context.Context, model string) (string, error) {
+				return probeCompletion(ctx, func(opts openaicompat.ChatOptions) (openaicompat.CompletionProbe, error) {
+					return client.ProbeChatCompletion(ctx, model,
+						[]openaicompat.ChatMessage{{Role: "user", Content: "Reply with OK"}}, opts)
+				})
+			},
+		}, nil
+	},
+	config.ProviderOllama: func(cfg aiRuntimeFactoryConfig, _ *aiopenrouter.Client) (*aiRuntime, error) {
+		options := []aiollama.ClientOption{aiollama.WithAPIKey(cfg.Key)}
+		if strings.TrimSpace(cfg.BaseURL) != "" {
+			options = append(options, aiollama.WithBaseURL(cfg.BaseURL))
+		}
+		client := aiollama.New(options...)
+		adapter := providerollama.New(client)
+		return &aiRuntime{
+			Provider: adapter, Pricer: adapter, Catalog: adapter, Embedder: adapter,
+			Key: cfg.Key, ProviderName: cfg.Provider,
+			CheckCredentials: client.CheckCredentials,
+			TestCompletion: func(ctx context.Context, model string) (string, error) {
+				return probeCompletion(ctx, func(opts openaicompat.ChatOptions) (openaicompat.CompletionProbe, error) {
+					return client.ProbeChatCompletion(ctx, model,
+						[]openaicompat.ChatMessage{{Role: "user", Content: "Reply with OK"}}, opts)
+				})
+			},
+		}, nil
+	},
+	config.ProviderOpenAICompatible: func(cfg aiRuntimeFactoryConfig, _ *aiopenrouter.Client) (*aiRuntime, error) {
+		if strings.TrimSpace(cfg.BaseURL) == "" {
+			return nil, fmt.Errorf("ai_base_url is required for provider %q", cfg.Provider)
+		}
+		client := aicompatible.New(cfg.BaseURL, aicompatible.WithAPIKey(cfg.Key))
+		adapter := providercompatible.New(client)
+		return &aiRuntime{
+			Provider: adapter, Pricer: adapter, Catalog: adapter, Embedder: adapter,
+			Key: cfg.Key, ProviderName: cfg.Provider,
 			CheckCredentials: client.CheckCredentials,
 			TestCompletion: func(ctx context.Context, model string) (string, error) {
 				return probeCompletion(ctx, func(opts openaicompat.ChatOptions) (openaicompat.CompletionProbe, error) {
@@ -195,6 +244,7 @@ type aiRuntimeFactoryConfig struct {
 	Provider string
 	Plan     string
 	Key      string
+	BaseURL  string
 }
 
 // aiRuntimeFactory builds provider wiring. Tests inject a deterministic version.
@@ -274,6 +324,22 @@ func providerKeyFromStore(cfg *config.Config, provider string, store secrets.Sto
 		return "", errors.New("project provider key is not configured")
 	}
 	return "", errors.New("provider key is not configured")
+}
+
+// optionalProviderKeyFromStore reads a key when one exists for a keyless
+// provider, ignoring missing entries and unreadable stores.
+func optionalProviderKeyFromStore(cfg *config.Config, provider string, store secrets.Store) string {
+	if store != nil {
+		if account, err := aiKeyAccountForConfig(cfg, provider); err == nil {
+			if key, err := store.Get(account); err == nil && strings.TrimSpace(key) != "" {
+				return key
+			}
+		}
+	}
+	if key, ok := providerKeyFromEnv(provider); ok {
+		return key
+	}
+	return ""
 }
 
 // connectionTestSession is a stable, clearly fake session for the completion

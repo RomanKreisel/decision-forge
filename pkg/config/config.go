@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,6 +35,10 @@ const (
 	ProviderOpenRouter = provider.IDOpenRouter
 	// ProviderOpenCode is OpenCode's OpenAI-compatible inference API.
 	ProviderOpenCode = provider.IDOpenCode
+	// ProviderOllama is a local Ollama server's OpenAI-compatible API.
+	ProviderOllama = provider.IDOllama
+	// ProviderOpenAICompatible is a user-configured OpenAI-compatible endpoint.
+	ProviderOpenAICompatible = provider.IDOpenAICompatible
 	// ProviderFake is the offline scripted provider used by tests and demos.
 	ProviderFake = provider.IDFake
 )
@@ -106,7 +111,8 @@ func ProviderKeyURL(providerID string) string {
 	return descriptor.KeyURL
 }
 
-// ProviderKeyless reports whether a provider needs no API key (fake/test mode).
+// ProviderKeyless reports whether a provider needs no API key (local Ollama or
+// the scripted fake provider).
 func ProviderKeyless(providerID string) bool {
 	descriptor, ok := provider.DescriptorFor(providerID)
 	return ok && descriptor.Keyless
@@ -723,6 +729,12 @@ func (c *Config) Validate(projectRoot string) error {
 	if c.AIProvider != "" && !IsSupportedAIProvider(c.AIProvider) {
 		return fmt.Errorf("ai_provider %q is not supported (supported: %s)", c.AIProvider, strings.Join(AIProviders, ", "))
 	}
+	if err := validateAIBaseURL(c.AIBaseURL); err != nil {
+		return err
+	}
+	if descriptor, ok := provider.DescriptorFor(c.AIProvider); ok && descriptor.RequiresBaseURL && strings.TrimSpace(c.AIBaseURL) == "" {
+		return fmt.Errorf("ai_base_url is required for provider %q", c.AIProvider)
+	}
 	if !provider.KnownPlan(c.AIOpenCodePlan) {
 		openCode, _ := provider.DescriptorFor(ProviderOpenCode)
 		return fmt.Errorf("ai_opencode_plan %q is not supported (supported: %s)", c.AIOpenCodePlan, strings.Join(openCode.Plans, ", "))
@@ -753,6 +765,19 @@ func (c *Config) Validate(projectRoot string) error {
 		return fmt.Errorf("attachments.max_file_bytes must not be negative")
 	}
 	return ValidateLabels(c.EffectiveLabels())
+}
+
+// validateAIBaseURL accepts an empty value or an absolute http(s) URL.
+func validateAIBaseURL(raw string) error {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("ai_base_url %q must be an http(s) URL", raw)
+	}
+	return nil
 }
 
 // validatePromptSize rejects a prompt whose UTF-8 payload exceeds limit bytes.

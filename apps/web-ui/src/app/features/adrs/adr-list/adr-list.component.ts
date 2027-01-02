@@ -27,6 +27,7 @@ import { AiAnswerCardComponent } from '../../../shared/ai-answer-card/ai-answer-
 import { LabelChipComponent } from '../../../shared/label-chip/label-chip.component';
 import { renderAnswerMarkdown } from '../../../shared/markdown/markdown-pipeline';
 import type { AdrStatus } from '../../../core/model/adr.model';
+import { providerIsKeyless } from '../../../core/model/config.model';
 
 export interface AdrRow {
   id: string;
@@ -543,7 +544,7 @@ export class AdrListComponent {
   readonly aiSearchAvailable = computed(() => {
     const config = this.config.currentConfig();
     const key = this.config.currentKeyStatus();
-    return config?.aiEnabled === true && key?.configured === true;
+    return config?.aiEnabled === true && (providerIsKeyless(config) || key?.configured === true);
   });
   readonly statuses = linkedSignal({
     source: this.qp,

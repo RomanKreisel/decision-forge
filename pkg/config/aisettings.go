@@ -20,7 +20,10 @@ type AISettings struct {
 
 	AIProvider     string `yaml:"ai_provider,omitempty"`
 	AIOpenCodePlan string `yaml:"ai_opencode_plan,omitempty"`
-	AIEnabled      bool   `yaml:"ai_enabled"`
+	// AIBaseURL is the connection address for Ollama and OpenAI-compatible
+	// providers. Empty falls back to the provider default or OLLAMA_HOST.
+	AIBaseURL string `yaml:"ai_base_url,omitempty"`
+	AIEnabled bool   `yaml:"ai_enabled"`
 	// AIKeyScope selects the global or project-scoped keychain account.
 	AIKeyScope string `yaml:"ai_key_scope,omitempty"`
 
@@ -56,6 +59,7 @@ type AISettings struct {
 var aiSettingsKeys = []string{
 	"ai_provider",
 	"ai_opencode_plan",
+	"ai_base_url",
 	"ai_enabled",
 	"ai_key_scope",
 	"ai_embedding_model",
@@ -166,6 +170,7 @@ func (a *AISettings) applyToMapping(mapping *yaml.Node) error {
 		{key: "version", value: 1},
 		{key: "ai_provider", value: a.AIProvider},
 		{key: "ai_opencode_plan", value: a.AIOpenCodePlan},
+		{key: "ai_base_url", value: a.AIBaseURL},
 		{key: "ai_enabled", value: a.AIEnabled},
 		{key: "ai_key_scope", value: a.AIKeyScope},
 		{key: "ai_embedding_model", value: a.AIEmbeddingModel},

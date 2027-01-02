@@ -29,8 +29,9 @@ func (h *APIHandler) resolveAI(ctx context.Context, opts aiRuntimeOptions) (*aiR
 	return resolveAIWithConfig(ctx, h.projectRoot, cfg, h.secrets, h.aiFactory, h.aiClient, opts)
 }
 
-// resolveAICatalog resolves the provider catalog without enabling AI or reading
-// a key. An empty provider is a distinct, user-actionable error.
+// resolveAICatalog resolves the provider catalog without enabling AI. An empty
+// provider is a distinct, user-actionable error. The key and connection address
+// are read best-effort so authenticated compatible endpoints can list models.
 func (h *APIHandler) resolveAICatalog(ctx context.Context) (*aiRuntime, error) {
 	if h.projectRoot == "" {
 		return nil, errAIProviderMissing
@@ -39,12 +40,12 @@ func (h *APIHandler) resolveAICatalog(ctx context.Context) (*aiRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return h.resolveAICatalogFor(ctx, cfg.AIProvider, cfg.AIOpenCodePlan)
+	return h.resolveAICatalogFor(ctx, cfg, cfg.AIProvider, cfg.AIOpenCodePlan, cfg.AIBaseURL)
 }
 
-// resolveAICatalogFor resolves a catalog for an explicit provider/plan, so a
-// staged provider change can be validated before it is saved.
-func (h *APIHandler) resolveAICatalogFor(ctx context.Context, name, plan string) (*aiRuntime, error) {
+// resolveAICatalogFor resolves a catalog for an explicit provider/plan/baseURL,
+// so a staged provider change can be validated before it is saved.
+func (h *APIHandler) resolveAICatalogFor(ctx context.Context, cfg *config.Config, name, plan, baseURL string) (*aiRuntime, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, errAIProviderMissing
@@ -55,7 +56,17 @@ func (h *APIHandler) resolveAICatalogFor(ctx context.Context, name, plan string)
 	if strings.TrimSpace(plan) == "" {
 		plan = config.ProviderDefaultPlan(name)
 	}
-	return buildAIRuntimeWithFactory(ctx, h.aiFactory, h.aiClient, aiRuntimeFactoryConfig{Provider: name, Plan: plan})
+	baseURL = strings.TrimSpace(baseURL)
+	key := ""
+	if cfg != nil {
+		if baseURL == "" && cfg.AIProvider == name {
+			baseURL = cfg.AIBaseURL
+		}
+		key = optionalProviderKeyFromStore(cfg, name, h.secrets)
+	}
+	return buildAIRuntimeWithFactory(ctx, h.aiFactory, h.aiClient, aiRuntimeFactoryConfig{
+		Provider: name, Plan: plan, Key: key, BaseURL: baseURL,
+	})
 }
 
 // resolveAICatalogInput chooses the catalog provider: an explicit query value
@@ -64,13 +75,17 @@ func (h *APIHandler) resolveAICatalogInput(ctx context.Context, input *api.ListA
 	if strings.TrimSpace(input.Provider) == "" {
 		return h.resolveAICatalog(ctx)
 	}
-	plan := strings.TrimSpace(input.Plan)
-	if plan == "" && config.ProviderDefaultPlan(input.Provider) != "" && h.projectRoot != "" {
-		if cfg, err := h.loadConfig(); err == nil && cfg.AIProvider == input.Provider {
-			plan = cfg.AIOpenCodePlan
+	var cfg *config.Config
+	if h.projectRoot != "" {
+		if loaded, err := h.loadConfig(); err == nil {
+			cfg = loaded
 		}
 	}
-	return h.resolveAICatalogFor(ctx, input.Provider, plan)
+	plan := strings.TrimSpace(input.Plan)
+	if plan == "" && config.ProviderDefaultPlan(input.Provider) != "" && cfg != nil && cfg.AIProvider == input.Provider {
+		plan = cfg.AIOpenCodePlan
+	}
+	return h.resolveAICatalogFor(ctx, cfg, input.Provider, plan, input.BaseURL)
 }
 
 // errAIModelsUnavailable is the stable prefix the Settings UI recognizes when a
@@ -87,12 +102,11 @@ func (h *APIHandler) validateAIModelSelection(ctx context.Context, next, previou
 	if !next.AIEnabled || strings.TrimSpace(next.AIProvider) == "" {
 		return nil
 	}
-	if config.ProviderKeyless(next.AIProvider) {
-		// Keyless providers have no external catalog; tests and demos may use
-		// arbitrary model IDs.
+	if descriptor, ok := config.ProviderDescriptorFor(next.AIProvider); !ok || !descriptor.HasCatalog {
+		// Providers without a catalog (fake) accept arbitrary model IDs.
 		return nil
 	}
-	rt, err := h.resolveAICatalogFor(ctx, next.AIProvider, next.AIOpenCodePlan)
+	rt, err := h.resolveAICatalogFor(ctx, next, next.AIProvider, next.AIOpenCodePlan, next.AIBaseURL)
 	if err != nil || rt.Catalog == nil {
 		return nil
 	}

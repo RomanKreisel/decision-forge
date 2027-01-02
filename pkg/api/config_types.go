@@ -50,15 +50,18 @@ type AIProviderDefaultsBody struct {
 // Settings provider picker so adding a provider does not require editing a
 // hardcoded client list.
 type AIProviderDescriptorBody struct {
-	ID            string                 `json:"id" doc:"Stable provider identifier"`
-	LabelKey      string                 `json:"labelKey,omitempty" doc:"UI translation key for the provider label"`
-	KeyURL        string                 `json:"keyURL,omitempty" doc:"Provider page where an API key can be created or managed"`
-	Defaults      AIProviderDefaultsBody `json:"defaults" doc:"Default models for this provider"`
-	DefaultPlan   string                 `json:"defaultPlan,omitempty" doc:"Default plan for providers with selectable plans"`
-	Plans         []string               `json:"plans,omitempty" doc:"Supported plans for this provider"`
-	PlanLabelKeys map[string]string      `json:"planLabelKeys,omitempty" doc:"UI translation keys for each supported plan"`
-	Selectable    bool                   `json:"selectable" doc:"Whether the provider is offered in the Settings picker"`
-	Keyless       bool                   `json:"keyless,omitempty" doc:"Whether the provider needs no API key (tests/demo only)"`
+	ID              string                 `json:"id" doc:"Stable provider identifier"`
+	LabelKey        string                 `json:"labelKey,omitempty" doc:"UI translation key for the provider label"`
+	KeyURL          string                 `json:"keyURL,omitempty" doc:"Provider page where an API key can be created or managed"`
+	Defaults        AIProviderDefaultsBody `json:"defaults" doc:"Default models for this provider"`
+	DefaultPlan     string                 `json:"defaultPlan,omitempty" doc:"Default plan for providers with selectable plans"`
+	Plans           []string               `json:"plans,omitempty" doc:"Supported plans for this provider"`
+	PlanLabelKeys   map[string]string      `json:"planLabelKeys,omitempty" doc:"UI translation keys for each supported plan"`
+	Selectable      bool                   `json:"selectable" doc:"Whether the provider is offered in the Settings picker"`
+	Keyless         bool                   `json:"keyless,omitempty" doc:"Whether the provider needs no API key (local Ollama, tests/demo)"`
+	HasCatalog      bool                   `json:"hasCatalog,omitempty" doc:"Whether the provider exposes a live model catalog"`
+	DefaultBaseURL  string                 `json:"defaultBaseUrl,omitempty" doc:"Default connection address shown in Settings"`
+	RequiresBaseURL bool                   `json:"requiresBaseUrl,omitempty" doc:"Whether aiBaseUrl must be configured for this provider"`
 }
 
 // WebSearchProviderDescriptorBody is read-only web-search provider metadata
@@ -79,6 +82,7 @@ type ConfigBody struct {
 	Labels                       []string                          `json:"labels" doc:"Project label taxonomy; an empty list disables labels"`
 	AIProvider                   string                            `json:"aiProvider" doc:"Selected AI provider; empty until the user chooses one"`
 	AIOpencodePlan               string                            `json:"aiOpencodePlan" doc:"OpenCode plan used when aiProvider is opencode"`
+	AIBaseURL                    string                            `json:"aiBaseUrl" required:"false" doc:"Connection address for Ollama or an OpenAI-compatible provider"`
 	AIKeyScope                   string                            `json:"aiKeyScope" enum:"global,project" doc:"Keychain account scope for the selected provider (global or project)"`
 	AIProviderDefaults           map[string]AIProviderDefaultsBody `json:"aiProviderDefaults" required:"false" doc:"Read-only per-provider model defaults"`
 	AIEnabled                    bool                              `json:"aiEnabled" doc:"Whether project AI features are enabled"`
@@ -149,8 +153,9 @@ type UpdateConfigBody struct {
 	// The provider is validated by config.Validate so an empty value (no
 	// provider chosen) is accepted; a schema enum would reject it before the
 	// handler can apply the no-default-provider contract.
-	AIProvider           string  `json:"aiProvider" doc:"Selected AI provider (openrouter, opencode, or fake); empty until the user chooses one"`
+	AIProvider           string  `json:"aiProvider" doc:"Selected AI provider (openrouter, opencode, ollama, openai-compatible, or fake); empty until the user chooses one"`
 	AIOpencodePlan       string  `json:"aiOpencodePlan" required:"false" doc:"OpenCode plan used when aiProvider is opencode (go or payg); empty means go"`
+	AIBaseURL            string  `json:"aiBaseUrl" required:"false" doc:"Connection address for Ollama or an OpenAI-compatible provider"`
 	AIKeyScope           string  `json:"aiKeyScope" required:"false" doc:"Keychain account scope for the selected provider (global or project); empty means global"`
 	AIEnabled            bool    `json:"aiEnabled" doc:"Whether project AI features are enabled"`
 	AIEmbeddingModel     string  `json:"aiEmbeddingModel" doc:"Embedding model used to embed complete ADRs and chat search queries"`

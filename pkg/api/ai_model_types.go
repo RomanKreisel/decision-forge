@@ -21,6 +21,7 @@ type ListAIModelsInput struct {
 	Query    string `query:"q" required:"false" doc:"Case-insensitive search over model ID, name, and description"`
 	Provider string `query:"provider" required:"false" doc:"Provider to browse; empty uses the saved ai_provider"`
 	Plan     string `query:"plan" required:"false" doc:"OpenCode plan to browse; empty uses the saved plan or the default"`
+	BaseURL  string `query:"baseUrl" required:"false" doc:"Connection address override for a staged Ollama or OpenAI-compatible provider"`
 }
 
 // ListAIModelsOutput is a list of models with the requested capability.

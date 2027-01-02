@@ -302,6 +302,36 @@ describe('ChatStateService model availability', () => {
     );
   });
 
+  it('offers chat for a keyless provider and still validates its catalog', async () => {
+    const config = chatConfigMock('llama3.2:1b');
+    const current = config.resource.value();
+    current!.config.aiProvider = 'ollama';
+    current!.config.aiProviderDescriptors = [{
+      id: 'ollama',
+      labelKey: 'settings.providerOllama',
+      selectable: true,
+      keyless: true,
+      hasCatalog: true,
+      defaults: {
+        chatModel: 'llama3.2:1b',
+        summaryModel: 'llama3.2:1b',
+        searchModel: 'llama3.2:1b',
+        embeddingModel: 'nomic-embed-text',
+      },
+    }];
+    config.listAiModels.mockResolvedValue([
+      { id: 'llama3.2:1b', name: 'llama3.2:1b', contextLength: 131072, promptPricePerToken: '0', completionPricePerToken: '0', available: true },
+    ]);
+    TestBed.configureTestingModule({ providers: chatServiceProviders(config, mocks) });
+    const service = TestBed.inject(ChatStateService);
+
+    expect(service.available()).toBe(true);
+    await service.refreshModelOptions();
+    expect(service.chatModelUnavailable()).toBe(false);
+    expect(await service.setChatModel('missing-model')).toBe(false);
+    expect(service.modelNotice()).toBe('errors.chat.modelUnavailable');
+  });
+
   it('does not block chat when the catalog cannot be read', async () => {
     const config = chatConfigMock('retired/chat');
     config.listAiModels.mockRejectedValue(new Error('offline'));

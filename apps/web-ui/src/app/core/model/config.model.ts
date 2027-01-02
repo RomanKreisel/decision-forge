@@ -33,6 +33,26 @@ export type ProjectConfig = Omit<
   webSearchProviderDescriptors: WebSearchProviderDescriptor[];
 };
 
+/** Whether the configured provider needs no API key (local Ollama or fake). */
+export function providerIsKeyless(config: ProjectConfig | undefined): boolean {
+  if (config === undefined) {
+    return false;
+  }
+  return (config.aiProviderDescriptors ?? []).find(descriptor => descriptor.id === config.aiProvider)?.keyless === true;
+}
+
+/**
+ * Whether the configured provider exposes a live model catalog. Descriptors
+ * without the server flag predate keyless catalogs, so only keyless ones lack one.
+ */
+export function providerHasCatalog(config: ProjectConfig | undefined): boolean {
+  if (config === undefined) {
+    return false;
+  }
+  const descriptor = (config.aiProviderDescriptors ?? []).find(candidate => candidate.id === config.aiProvider);
+  return descriptor?.hasCatalog ?? descriptor?.keyless !== true;
+}
+
 /** Read-only model defaults for one provider. */
 export interface AiProviderDefaults {
   chatModel: string;
@@ -49,6 +69,7 @@ export interface ProjectConfigUpdate {
   templates: ProjectConfigTemplate[];
   aiProvider: string;
   aiOpencodePlan?: string;
+  aiBaseUrl?: string;
   aiKeyScope?: 'global' | 'project';
   aiEnabled: boolean;
   watcherEnabled?: boolean | null;

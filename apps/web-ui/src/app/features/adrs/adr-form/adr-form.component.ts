@@ -57,7 +57,7 @@ import { LintFindingsComponent } from '../../../shared/lint-findings/lint-findin
 import { AttachmentsPanelComponent } from '../attachments-panel/attachments-panel.component';
 import type { AdrDetail, AdrListItem, AdrRole, AdrRoleMember, AdrStatus, Finding, RoleMember } from '../../../core/model/adr.model';
 import { ADR_ROLES } from '../../../core/model/adr.model';
-import type { ProjectConfigTemplate } from '../../../core/model/config.model';
+import { providerIsKeyless, type ProjectConfigTemplate } from '../../../core/model/config.model';
 
 export const ISO_DATE_FORMATS: MatDateFormats = {
   parse: {
@@ -502,7 +502,7 @@ export class AdrFormComponent implements OnInit, CanDeactivateComponent {
   readonly aiAvailable = computed(() => {
     const config = this.configService.currentConfig();
     const key = this.configService.currentKeyStatus();
-    return config?.aiEnabled === true && key?.configured === true;
+    return config?.aiEnabled === true && (providerIsKeyless(config) || key?.configured === true);
   });
   readonly extraLabels = computed(() => {
     const available = this.availableLabels();

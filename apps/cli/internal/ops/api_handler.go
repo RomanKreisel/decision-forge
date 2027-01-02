@@ -815,15 +815,18 @@ func configToBody(cfg *config.Config) api.ConfigBody {
 			planLabelKeys[plan] = key
 		}
 		providerDescriptors = append(providerDescriptors, api.AIProviderDescriptorBody{
-			ID:            descriptor.ID,
-			LabelKey:      descriptor.LabelKey,
-			KeyURL:        descriptor.KeyURL,
-			Defaults:      defaultsBody,
-			DefaultPlan:   descriptor.DefaultPlan,
-			Plans:         append([]string(nil), descriptor.Plans...),
-			PlanLabelKeys: planLabelKeys,
-			Selectable:    descriptor.Selectable,
-			Keyless:       descriptor.Keyless,
+			ID:              descriptor.ID,
+			LabelKey:        descriptor.LabelKey,
+			KeyURL:          descriptor.KeyURL,
+			Defaults:        defaultsBody,
+			DefaultPlan:     descriptor.DefaultPlan,
+			Plans:           append([]string(nil), descriptor.Plans...),
+			PlanLabelKeys:   planLabelKeys,
+			Selectable:      descriptor.Selectable,
+			Keyless:         descriptor.Keyless,
+			HasCatalog:      descriptor.HasCatalog,
+			DefaultBaseURL:  descriptor.DefaultBaseURL,
+			RequiresBaseURL: descriptor.RequiresBaseURL,
 		})
 	}
 	webSearchProviderDescriptors := make([]api.WebSearchProviderDescriptorBody, 0, len(config.WebSearchProviders))
@@ -847,6 +850,7 @@ func configToBody(cfg *config.Config) api.ConfigBody {
 		Labels:                  cfg.EffectiveLabels(),
 		AIProvider:              cfg.AIProvider,
 		AIOpencodePlan:          cfg.AIOpenCodePlan,
+		AIBaseURL:               cfg.AIBaseURL,
 		AIKeyScope:              cfg.AIKeyScope,
 		AIProviderDefaults:      providerDefaults,
 		AIEnabled:               cfg.AIEnabled,
@@ -991,6 +995,7 @@ func (h *APIHandler) UpdateConfig(ctx context.Context, input *api.UpdateConfigIn
 	}
 	cfg.AIProvider = input.Body.AIProvider
 	cfg.AIOpenCodePlan = input.Body.AIOpencodePlan
+	cfg.AIBaseURL = strings.TrimSpace(input.Body.AIBaseURL)
 	cfg.AIKeyScope = input.Body.AIKeyScope
 	cfg.AIEnabled = input.Body.AIEnabled
 	cfg.AIEmbeddingModel = input.Body.AIEmbeddingModel

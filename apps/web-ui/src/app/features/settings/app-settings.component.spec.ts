@@ -139,6 +139,34 @@ const loadedConfig: ProjectConfig = {
       },
     },
     {
+      id: 'ollama',
+      labelKey: 'settings.providerOllama',
+      selectable: true,
+      keyless: true,
+      hasCatalog: true,
+      defaultBaseUrl: 'http://localhost:11434',
+      defaults: {
+        chatModel: 'llama3.2:1b',
+        summaryModel: 'llama3.2:1b',
+        searchModel: 'llama3.2:1b',
+        embeddingModel: 'nomic-embed-text',
+      },
+    },
+    {
+      id: 'openai-compatible',
+      labelKey: 'settings.providerOpenAICompatible',
+      selectable: true,
+      keyless: true,
+      hasCatalog: true,
+      requiresBaseUrl: true,
+      defaults: {
+        chatModel: '',
+        summaryModel: '',
+        searchModel: '',
+        embeddingModel: '',
+      },
+    },
+    {
       id: 'fake',
       labelKey: 'settings.providerFake',
       selectable: false,
@@ -151,7 +179,7 @@ const loadedConfig: ProjectConfig = {
       },
     },
   ],
-  supportedAiProviders: ['openrouter', 'opencode', 'fake'],
+  supportedAiProviders: ['openrouter', 'opencode', 'ollama', 'openai-compatible', 'fake'],
   webSearchProviders: ['wikipedia', 'tavily'],
   webSearchProviderDescriptors: [
     {
@@ -472,6 +500,7 @@ describe('AppSettingsComponent', () => {
         ],
         aiProvider: 'openrouter',
         aiOpencodePlan: 'go',
+        aiBaseUrl: '',
         aiKeyScope: 'global',
         aiEnabled: false,
         watcherEnabled: true,
@@ -531,6 +560,7 @@ describe('AppSettingsComponent', () => {
         templates: loadedConfig.templates,
         aiProvider: 'openrouter',
         aiOpencodePlan: 'go',
+        aiBaseUrl: '',
         aiKeyScope: 'global',
         aiEnabled: false,
         watcherEnabled: true,
@@ -778,6 +808,67 @@ describe('AppSettingsComponent', () => {
 
     expect(component.modelSelectionInvalid()).toBe(false);
     expect(configService.updateConfig).toHaveBeenCalled();
+  });
+
+  it('enables the keyless Ollama provider with its catalog and optional key section', async () => {
+    configService.listAiModels.mockImplementation(async (role: string) => role === 'embedding'
+      ? [{ id: 'nomic-embed-text', name: 'nomic-embed-text', contextLength: 2048, promptPricePerToken: '0', completionPricePerToken: '0', available: true }]
+      : [{ id: 'llama3.2:1b', name: 'llama3.2:1b', contextLength: 131072, promptPricePerToken: '0', completionPricePerToken: '0', available: true }]);
+    loadConfig({
+      ...loadedConfig,
+      aiProvider: 'ollama',
+      aiEnabled: true,
+      aiChatModel: 'llama3.2:1b',
+      aiSummaryModel: 'llama3.2:1b',
+      aiSearchModel: 'llama3.2:1b',
+      aiEmbeddingModel: 'nomic-embed-text',
+    });
+    await vi.waitFor(() => expect(component.aiProvider()).toBe('ollama'));
+    showPersonal();
+    keyStatusResource.setValue({ provider: 'ollama', scope: 'global', configured: false });
+    (component as unknown as { takeSnapshot(): void }).takeSnapshot();
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(component.chatModelState()).toBe('ok'));
+    expect(component.aiControlsEnabled()).toBe(true);
+    expect(component.modelSelectionInvalid()).toBe(false);
+    expect(component.canTestConnection()).toBe(true);
+    expect(fixture.nativeElement.querySelector('.key-section')).toBeTruthy();
+    expect(query<HTMLInputElement>('#aiBaseUrl').placeholder).toBe('http://localhost:11434');
+  });
+
+  it('shows and saves the editable Base URL for connection providers', async () => {
+    configService.listAiModels.mockImplementation(async (role: string) => role === 'embedding'
+      ? [{ id: 'nomic-embed-text', name: 'nomic-embed-text', contextLength: 2048, promptPricePerToken: '0', completionPricePerToken: '0', available: true }]
+      : [{ id: 'llama3.2:1b', name: 'llama3.2:1b', contextLength: 131072, promptPricePerToken: '0', completionPricePerToken: '0', available: true }]);
+    loadConfig({
+      ...loadedConfig,
+      aiProvider: 'ollama',
+      aiBaseUrl: 'http://localhost:11434',
+      aiEnabled: true,
+      aiChatModel: 'llama3.2:1b',
+      aiSummaryModel: 'llama3.2:1b',
+      aiSearchModel: 'llama3.2:1b',
+      aiEmbeddingModel: 'nomic-embed-text',
+    });
+    await vi.waitFor(() => expect(component.aiProvider()).toBe('ollama'));
+    showPersonal();
+    keyStatusResource.setValue({ provider: 'ollama', scope: 'global', configured: false });
+    (component as unknown as { takeSnapshot(): void }).takeSnapshot();
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(component.chatModelState()).toBe('ok'));
+
+    const input = query<HTMLInputElement>('#aiBaseUrl');
+    expect(input.value).toBe('http://localhost:11434');
+    input.value = 'http://192.168.1.5:11434';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    configService.updateConfig.mockClear();
+    await component.save();
+    expect(configService.updateConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ aiProvider: 'ollama', aiBaseUrl: 'http://192.168.1.5:11434' }),
+      expect.any(String),
+    );
   });
 
   it('defaults the cap policy on and explains turning it off', () => {

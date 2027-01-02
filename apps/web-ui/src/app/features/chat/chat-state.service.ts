@@ -9,7 +9,7 @@ import { isNetworkLevelError } from '../../core/network-status.service';
 import { ConfigService } from '../../core/config.service';
 import { DataRefreshService } from '../../core/data-refresh.service';
 import { PreconditionFailedError } from '../../core/errors';
-import type { AIModelOption, ProjectConfig } from '../../core/model/config.model';
+import { providerHasCatalog, providerIsKeyless, type AIModelOption } from '../../core/model/config.model';
 import { HTTP_CONFLICT, HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_SERVICE_UNAVAILABLE } from '../../core/http-status';
 import { LogService } from '../../core/log.service';
 import { ChangesService } from '../../core/changes.service';
@@ -19,14 +19,6 @@ import { ChatWindowService } from './chat-window.service';
 
 /** Upper bound for messages queued behind an active run. */
 const MAX_QUEUED_MESSAGES = 10;
-
-/** Keyless providers (test/demo) have no remote catalog to validate against. */
-function providerIsKeyless(config: ProjectConfig | undefined): boolean {
-  if (config === undefined) {
-    return false;
-  }
-  return config.aiProviderDescriptors.find(descriptor => descriptor.id === config.aiProvider)?.keyless === true;
-}
 
 /** One file entry carried by a `change.applied` event. */
 export interface ChatChangeFile {
@@ -238,14 +230,20 @@ export class ChatStateService {
   /** Model header shows the configured model, or the last run's while loading. */
   readonly headerModel = computed(() => this.chatModel() || this.activeModel());
 
-  /** Chat is offered when the project has AI enabled and a stored key. */
-  readonly available = computed(
-    () =>
-      this.configService.config.hasValue() &&
-      this.configService.config.value()?.config.aiEnabled === true &&
-      this.configService.keyStatus.hasValue() &&
-      this.configService.keyStatus.value()?.configured === true,
-  );
+  /** Chat is offered when AI is enabled and the provider has a key or needs none. */
+  readonly available = computed(() => {
+    const config = this.configService.config.hasValue()
+      ? this.configService.config.value()?.config
+      : undefined;
+    if (config?.aiEnabled !== true) {
+      return false;
+    }
+    if (providerIsKeyless(config)) {
+      return true;
+    }
+    return this.configService.keyStatus.hasValue() &&
+      this.configService.keyStatus.value()?.configured === true;
+  });
 
   /** Chat-capable models offered by the provider catalog (empty when offline). */
   readonly modelOptions = signal<AIModelOption[]>([]);
@@ -267,7 +265,7 @@ export class ChatStateService {
    */
   readonly chatModelUnavailable = computed(() => {
     const config = this.configService.currentConfig();
-    if (config?.aiEnabled !== true || config.aiProvider === '' || providerIsKeyless(config)) {
+    if (config?.aiEnabled !== true || config.aiProvider === '' || !providerHasCatalog(config)) {
       return false;
     }
     if (!this.modelCatalogReady() || this.modelCatalogError()) {
@@ -305,7 +303,7 @@ export class ChatStateService {
     if (id === '' || resource === undefined || this.modelSaving()) {
       return false;
     }
-    if (this.modelCatalogReady() && !this.modelCatalogError() && !providerIsKeyless(resource.config)) {
+    if (this.modelCatalogReady() && !this.modelCatalogError() && providerHasCatalog(resource.config)) {
       const selected = this.modelOptions().find(model => model.id === id);
       if (selected === undefined || selected.available === false) {
         this.modelNotice.set('errors.chat.modelUnavailable');

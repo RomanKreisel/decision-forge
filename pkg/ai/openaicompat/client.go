@@ -52,21 +52,39 @@ func WithHTTPClient(httpClient *http.Client) ClientOption {
 	}
 }
 
+// WithAllowEmptyKey permits requests without an API key. It is used by local
+// servers (Ollama) and user-configured compatible endpoints where auth is
+// optional; hosted provider clients keep the default fail-closed behavior.
+func WithAllowEmptyKey() ClientOption {
+	return func(c *Client) { c.allowEmptyKey = true }
+}
+
 // ChatOptions carries optional request metadata for chat completions.
 // SessionID is sent as x-opencode-session when non-empty; MaxTokens bounds the
 // response for the connection-test request only.
 type ChatOptions struct {
 	SessionID string
 	MaxTokens int
+	// ReasoningEffort is sent as reasoning_effort when non-empty. Ollama uses
+	// "none" to keep tiny thinking models from spending the budget on reasoning.
+	ReasoningEffort string
 }
 
 // Client calls an OpenAI-compatible endpoint using an optional API key.
 // Catalog requests are made through Get and may be public; chat and embedding
 // requests require the key.
 type Client struct {
-	baseURL    string
-	apiKey     string
-	httpClient *http.Client
+	baseURL       string
+	apiKey        string
+	allowEmptyKey bool
+	httpClient    *http.Client
+}
+
+func (c *Client) keyError() error {
+	if c.allowEmptyKey || strings.TrimSpace(c.apiKey) != "" {
+		return nil
+	}
+	return errors.New("provider API key is not configured")
 }
 
 // New creates a shared OpenAI-compatible client. Callers should not log apiKey.
@@ -142,8 +160,8 @@ type embeddingsResponse struct {
 
 // EmbeddingsWithUsage is Embeddings plus provider-reported token usage.
 func (c *Client) EmbeddingsWithUsage(ctx context.Context, model string, inputs []string) ([][]float64, Usage, error) {
-	if strings.TrimSpace(c.apiKey) == "" {
-		return nil, Usage{}, errors.New("provider API key is not configured")
+	if err := c.keyError(); err != nil {
+		return nil, Usage{}, err
 	}
 	if len(inputs) == 0 {
 		return nil, Usage{}, errors.New("at least one embedding input is required")
@@ -202,17 +220,18 @@ type chatCompletionResponse struct {
 // ChatCompletionWithUsage is ChatCompletion plus provider-reported token usage
 // and optional request metadata.
 func (c *Client) ChatCompletionWithUsage(ctx context.Context, model string, messages []ChatMessage, jsonResponseFormat bool, opts ChatOptions) (string, Usage, error) {
-	if strings.TrimSpace(c.apiKey) == "" {
-		return "", Usage{}, errors.New("provider API key is not configured")
+	if err := c.keyError(); err != nil {
+		return "", Usage{}, err
 	}
 	request := struct {
-		Model          string              `json:"model"`
-		Messages       []ChatMessage       `json:"messages"`
-		Temperature    float64             `json:"temperature"`
-		Stream         bool                `json:"stream"`
-		MaxTokens      int                 `json:"max_tokens,omitzero"`
-		ResponseFormat *responseFormatBody `json:"response_format,omitempty"`
-	}{Model: model, Messages: messages, Temperature: 0, Stream: false, MaxTokens: opts.MaxTokens}
+		Model           string              `json:"model"`
+		Messages        []ChatMessage       `json:"messages"`
+		Temperature     float64             `json:"temperature"`
+		Stream          bool                `json:"stream"`
+		MaxTokens       int                 `json:"max_tokens,omitzero"`
+		ReasoningEffort string              `json:"reasoning_effort,omitempty"`
+		ResponseFormat  *responseFormatBody `json:"response_format,omitempty"`
+	}{Model: model, Messages: messages, Temperature: 0, Stream: false, MaxTokens: opts.MaxTokens, ReasoningEffort: opts.ReasoningEffort}
 	if jsonResponseFormat {
 		request.ResponseFormat = &responseFormatBody{Type: "json_object"}
 	}
@@ -250,16 +269,17 @@ type probeChatResponse struct {
 // connection test. Unlike ChatCompletionWithUsage it accepts an empty content
 // string as success and reports the finish reason.
 func (c *Client) ProbeChatCompletion(ctx context.Context, model string, messages []ChatMessage, opts ChatOptions) (CompletionProbe, error) {
-	if strings.TrimSpace(c.apiKey) == "" {
-		return CompletionProbe{}, errors.New("provider API key is not configured")
+	if err := c.keyError(); err != nil {
+		return CompletionProbe{}, err
 	}
 	request := struct {
-		Model       string        `json:"model"`
-		Messages    []ChatMessage `json:"messages"`
-		Temperature float64       `json:"temperature"`
-		Stream      bool          `json:"stream"`
-		MaxTokens   int           `json:"max_tokens,omitzero"`
-	}{Model: model, Messages: messages, Temperature: 0, Stream: false, MaxTokens: opts.MaxTokens}
+		Model           string        `json:"model"`
+		Messages        []ChatMessage `json:"messages"`
+		Temperature     float64       `json:"temperature"`
+		Stream          bool          `json:"stream"`
+		MaxTokens       int           `json:"max_tokens,omitzero"`
+		ReasoningEffort string        `json:"reasoning_effort,omitempty"`
+	}{Model: model, Messages: messages, Temperature: 0, Stream: false, MaxTokens: opts.MaxTokens, ReasoningEffort: opts.ReasoningEffort}
 	response, err := c.postChat[probeChatResponse](ctx, "/chat/completions", request, opts)
 	if err != nil {
 		return CompletionProbe{}, err

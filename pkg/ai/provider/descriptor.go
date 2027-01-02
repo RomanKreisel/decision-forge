@@ -5,9 +5,11 @@ import "slices"
 // Built-in provider identifiers. Config and API layers use these constants so
 // provider metadata has one source of truth.
 const (
-	IDOpenRouter = "openrouter"
-	IDOpenCode   = "opencode"
-	IDFake       = "fake"
+	IDOpenRouter       = "openrouter"
+	IDOpenCode         = "opencode"
+	IDOllama           = "ollama"
+	IDOpenAICompatible = "openai-compatible"
+	IDFake             = "fake"
 )
 
 // ModelDefaults is the provider-neutral default model set for one provider.
@@ -32,7 +34,14 @@ type Descriptor struct {
 	PlanLabelKeys map[string]string
 	Selectable    bool
 	Keyless       bool
-	Defaults      ModelDefaults
+	// HasCatalog marks providers with a live model catalog. Keyless providers
+	// like Ollama still have one; only the scripted fake provider does not.
+	HasCatalog bool
+	// DefaultBaseURL is shown as the Settings placeholder for an editable
+	// connection; RequiresBaseURL rejects an empty ai_base_url.
+	DefaultBaseURL  string
+	RequiresBaseURL bool
+	Defaults        ModelDefaults
 }
 
 var descriptors = []Descriptor{
@@ -42,6 +51,7 @@ var descriptors = []Descriptor{
 		EnvKey:     "OPENROUTER_API_KEY",
 		KeyURL:     "https://openrouter.ai/keys",
 		Selectable: true,
+		HasCatalog: true,
 		Defaults: ModelDefaults{
 			ChatModel:      "openai/gpt-6-luna",
 			SummaryModel:   "openai/gpt-6-luna",
@@ -59,12 +69,36 @@ var descriptors = []Descriptor{
 		PlanLabels:    map[string]string{"go": "Go", "payg": "pay-as-you-go"},
 		PlanLabelKeys: map[string]string{"go": "settings.opencodePlan.go", "payg": "settings.opencodePlan.payg"},
 		Selectable:    true,
+		HasCatalog:    true,
 		Defaults: ModelDefaults{
 			ChatModel:      "gpt-6-luna",
 			SummaryModel:   "gpt-6-luna",
 			SearchModel:    "gpt-6-luna",
 			EmbeddingModel: "text-embedding-3-small",
 		},
+	},
+	{
+		ID:             IDOllama,
+		LabelKey:       "settings.providerOllama",
+		Selectable:     true,
+		Keyless:        true,
+		HasCatalog:     true,
+		DefaultBaseURL: "http://localhost:11434",
+		Defaults: ModelDefaults{
+			ChatModel:      "llama3.2:1b",
+			SummaryModel:   "llama3.2:1b",
+			SearchModel:    "llama3.2:1b",
+			EmbeddingModel: "nomic-embed-text",
+		},
+	},
+	{
+		ID:              IDOpenAICompatible,
+		LabelKey:        "settings.providerOpenAICompatible",
+		EnvKey:          "OPENAI_API_KEY",
+		Selectable:      true,
+		Keyless:         true,
+		HasCatalog:      true,
+		RequiresBaseURL: true,
 	},
 	{
 		ID:         IDFake,

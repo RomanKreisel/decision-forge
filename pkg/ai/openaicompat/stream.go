@@ -165,19 +165,20 @@ func (s *ChatStream) Close() {
 // is governed by the request context, because a stream may be legitimately
 // active for minutes.
 func (c *Client) StreamChatCompletion(ctx context.Context, model string, messages []ChatMessage, tools []ToolSchema, opts ChatOptions) (*ChatStream, error) {
-	if strings.TrimSpace(c.apiKey) == "" {
-		return nil, &StreamError{Message: "provider API key is not configured"}
+	if err := c.keyError(); err != nil {
+		return nil, &StreamError{Message: err.Error()}
 	}
 	body := struct {
-		Model         string        `json:"model"`
-		Messages      []ChatMessage `json:"messages"`
-		Tools         []ToolSchema  `json:"tools,omitempty"`
-		Stream        bool          `json:"stream"`
-		MaxTokens     int           `json:"max_tokens,omitzero"`
-		StreamOptions struct {
+		Model           string        `json:"model"`
+		Messages        []ChatMessage `json:"messages"`
+		Tools           []ToolSchema  `json:"tools,omitempty"`
+		Stream          bool          `json:"stream"`
+		MaxTokens       int           `json:"max_tokens,omitzero"`
+		ReasoningEffort string        `json:"reasoning_effort,omitempty"`
+		StreamOptions   struct {
 			IncludeUsage bool `json:"include_usage"`
 		} `json:"stream_options"`
-	}{Model: model, Messages: messages, Tools: tools, Stream: true, MaxTokens: opts.MaxTokens}
+	}{Model: model, Messages: messages, Tools: tools, Stream: true, MaxTokens: opts.MaxTokens, ReasoningEffort: opts.ReasoningEffort}
 	body.StreamOptions.IncludeUsage = true
 	encoded, err := json.Marshal(body)
 	if err != nil {

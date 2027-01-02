@@ -6,7 +6,7 @@ import (
 )
 
 func TestDescriptorsExposeStableBuiltIns(t *testing.T) {
-	if got, want := ProviderIDs(), []string{IDOpenRouter, IDOpenCode, IDFake}; len(got) != len(want) {
+	if got, want := ProviderIDs(), []string{IDOpenRouter, IDOpenCode, IDOllama, IDOpenAICompatible, IDFake}; len(got) != len(want) {
 		t.Fatalf("ProviderIDs() = %v, want %v", got, want)
 	} else {
 		for i := range want {
@@ -17,8 +17,8 @@ func TestDescriptorsExposeStableBuiltIns(t *testing.T) {
 	}
 
 	descriptors := Descriptors()
-	if len(descriptors) != 3 {
-		t.Fatalf("Descriptors() returned %d entries, want 3", len(descriptors))
+	if len(descriptors) != 5 {
+		t.Fatalf("Descriptors() returned %d entries, want 5", len(descriptors))
 	}
 	// Callers must not be able to mutate the registry through the returned slice.
 	descriptors[0].ID = "mutated"
@@ -45,8 +45,23 @@ func TestDescriptorsExposeStableBuiltIns(t *testing.T) {
 		t.Fatalf("openCode plan support wrong for %v", opencode.Plans)
 	}
 
+	ollama, ok := DescriptorFor(IDOllama)
+	if !ok || !ollama.Selectable || !ollama.Keyless || !ollama.HasCatalog ||
+		ollama.DefaultBaseURL == "" || ollama.RequiresBaseURL ||
+		!openrouter.HasCatalog || !opencode.HasCatalog {
+		t.Fatalf("ollama descriptor = %+v, ok=%v", ollama, ok)
+	}
+	if ollama.Defaults.ChatModel == "" || ollama.Defaults.EmbeddingModel == "" {
+		t.Fatalf("ollama defaults incomplete: %+v", ollama.Defaults)
+	}
+
+	compatible, ok := DescriptorFor(IDOpenAICompatible)
+	if !ok || !compatible.Selectable || !compatible.Keyless || !compatible.HasCatalog || !compatible.RequiresBaseURL || compatible.EnvKey == "" {
+		t.Fatalf("openai-compatible descriptor = %+v, ok=%v", compatible, ok)
+	}
+
 	fake, ok := DescriptorFor(IDFake)
-	if !ok || fake.Selectable || !fake.Keyless {
+	if !ok || fake.Selectable || !fake.Keyless || fake.HasCatalog {
 		t.Fatalf("fake descriptor = %+v, ok=%v", fake, ok)
 	}
 

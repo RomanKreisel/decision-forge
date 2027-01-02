@@ -156,6 +156,32 @@ embedding model and keep it. The stable default is
 credits, the catalog may offer free embedding variants, but they are not a
 long-term stable choice and switching models requires rebuilding embeddings.
 
+### Try AI locally with Ollama
+
+For fully local, keyless AI, install [Ollama](https://ollama.com/) and pull a
+small chat model plus an embedding model:
+
+```bash
+ollama pull llama3.2:1b
+ollama pull nomic-embed-text
+```
+
+In Settings → AI, choose **Ollama**, enable AI, and save. The defaults match
+those two models, and the model pickers come from the local catalog. No API key
+is needed; connection tests check that the local server answers and that the
+selected chat model completes a tiny prompt. The **Base URL** field overrides
+`http://localhost:11434` when Ollama runs on another port or host; leaving it
+empty uses `OLLAMA_HOST` or the local default. Chat requests use a 16384-token
+Ollama context by default (`OLLAMA_CONTEXT_LENGTH` overrides it) because Ollama's
+4096 default truncates the assistant prompt and tools. On a CPU-only machine the
+first reply can take minutes while that prompt is processed; later turns reuse
+the prompt cache.
+
+For other local or hosted OpenAI-compatible servers (LM Studio, vLLM, llama.cpp,
+gateways), choose **OpenAI-compatible API**, enter the API root including any
+path prefix (for example `http://localhost:1234/v1`), optionally save an API key,
+and pick models from the `/v1/models` catalog.
+
 ## CLI commands
 
 The rest of the CLI covers the common local workflows:

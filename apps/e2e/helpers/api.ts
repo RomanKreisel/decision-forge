@@ -70,6 +70,9 @@ export interface AiProviderDescriptor {
   keyURL?: string;
   selectable: boolean;
   keyless?: boolean;
+  hasCatalog?: boolean;
+  defaultBaseUrl?: string;
+  requiresBaseUrl?: boolean;
 }
 
 export interface WebSearchProviderDescriptor {
@@ -84,8 +87,9 @@ export interface ConfigBody {
   projectId: string;
   adrDir: string;
   labels: string[] | null;
-  aiProvider: '' | 'openrouter' | 'opencode' | 'fake';
+  aiProvider: '' | 'openrouter' | 'opencode' | 'ollama' | 'openai-compatible' | 'fake';
   aiOpencodePlan: 'go' | 'payg';
+  aiBaseUrl?: string;
   aiKeyScope: 'global' | 'project';
   aiProviderDefaults?: Record<string, AiProviderDefaults>;
   aiProviderDescriptors?: AiProviderDescriptor[] | null;
@@ -116,6 +120,7 @@ export type ConfigUpdate = Pick<ConfigBody,
   | 'adrDir'
   | 'aiProvider'
   | 'aiOpencodePlan'
+  | 'aiBaseUrl'
   | 'aiKeyScope'
   | 'aiEnabled'
   | 'sidecarAutoUpdate'
@@ -344,6 +349,7 @@ export async function updateConfig(
     labels: body.labels,
     aiProvider: body.aiProvider ?? 'openrouter',
     aiOpencodePlan: body.aiOpencodePlan ?? 'go',
+    aiBaseUrl: body.aiBaseUrl ?? '',
     aiKeyScope: body.aiKeyScope ?? 'global',
     templates: body.templates ?? [],
     aiEnabled: body.aiEnabled ?? false,
